@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <!-- Stone-textured petrified mask overlay -->
+  <rect x="20" y="28" width="88" height="76" rx="28" fill="#D8CFC4" stroke="#4A3525" stroke-width="5"/>
+  <!-- Chiseled heavy brow -->
+  <path d="M28 50 H54 M74 50 H100" stroke="#4A3525" stroke-width="6" stroke-linecap="round"/>
+  <!-- Blank shocked stone eyes -->
+  <circle cx="41" cy="61" r="7" fill="#F7EFE2" stroke="#4A3525" stroke-width="4"/>
+  <circle cx="87" cy="61" r="7" fill="#F7EFE2" stroke="#4A3525" stroke-width="4"/>
+  <circle cx="41" cy="61" r="2.2" fill="#4A3525"/>
+  <circle cx="87" cy="61" r="2.2" fill="#4A3525"/>
+  <!-- Stiff rectangle-oval mouth -->
+  <rect x="52" y="79" width="24" height="12" rx="6" fill="#8C5E35" stroke="#4A3525" stroke-width="4"/>
+  <!-- Stone cracks -->
+  <path d="M36 29 L42 40 L37 47" stroke="#4A3525" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M96 84 L88 92 L92 102" stroke="#4A3525" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

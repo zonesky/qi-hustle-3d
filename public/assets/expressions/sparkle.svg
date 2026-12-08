@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <!-- Rosy cheeks -->
+  <ellipse cx="28" cy="78" rx="11" ry="6.5" fill="#E85D4A" opacity="0.45"/>
+  <ellipse cx="100" cy="78" rx="11" ry="6.5" fill="#E85D4A" opacity="0.45"/>
+  <!-- Left star eye -->
+  <path d="M40 34 L46 50 L62 52 L49 62 L53 78 L40 69 L27 78 L31 62 L18 52 L34 50 Z" fill="#F4B942" stroke="#4A3525" stroke-width="4.5" stroke-linejoin="round"/>
+  <circle cx="37" cy="53" r="3.5" fill="#FFF8EE"/>
+  <!-- Right star eye -->
+  <path d="M88 34 L94 50 L110 52 L97 62 L101 78 L88 69 L75 78 L79 62 L66 52 L82 50 Z" fill="#F4B942" stroke="#4A3525" stroke-width="4.5" stroke-linejoin="round"/>
+  <circle cx="85" cy="53" r="3.5" fill="#FFF8EE"/>
+  <!-- Happy w-mouth -->
+  <path d="M49 84 Q56 94 64 85 Q72 94 79 84" stroke="#4A3525" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Accent sparkles -->
+  <path d="M18 24 L21 31 L28 34 L21 37 L18 44 L15 37 L8 34 L15 31 Z" fill="#FFF3C4" stroke="#4A3525" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M110 22 L112 27 L117 29 L112 31 L110 36 L108 31 L103 29 L108 27 Z" fill="#FFF3C4" stroke="#4A3525" stroke-width="2.5" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <!-- Glowing diamond flying sword -->
+  <g transform="rotate(-20 64 64)">
+    <!-- Soft spirit aura -->
+    <ellipse cx="64" cy="64" rx="54" ry="18" fill="#A8D8EA" opacity="0.35"/>
+    <!-- Sword blade (faceted cyan-diamond) -->
+    <path d="M14 64 L32 50 H92 V78 H32 Z" fill="#A8D8EA" stroke="#4A3525" stroke-width="4.5" stroke-linejoin="round"/>
+    <path d="M18 64 L34 55 H90 V64 Z" fill="#E4F4FA"/>
+    <path d="M22 64 H90" stroke="#4A3525" stroke-width="3" stroke-linecap="round"/>
+    <!-- Gold crossguard -->
+    <rect x="88" y="43" width="12" height="42" rx="6" fill="#F4B942" stroke="#4A3525" stroke-width="4.5"/>
+    <!-- Hilt -->
+    <rect x="100" y="57" width="16" height="14" rx="5" fill="#8C5E35" stroke="#4A3525" stroke-width="4"/>
+    <!-- Pommel & vermilion tassel -->
+    <circle cx="117" cy="64" r="6" fill="#F4B942" stroke="#4A3525" stroke-width="4"/>
+    <path d="M117 70 C119 80 113 88 117 95" stroke="#E85D4A" stroke-width="4.5" stroke-linecap="round"/>
+  </g>
+</svg>

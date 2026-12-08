@@ -1,0 +1,75 @@
+[
+  {
+    "id": "bobo",
+    "name": "波波",
+    "gender": "female",
+    "pronoun": "她",
+    "role": "protagonist",
+    "appearanceTags": ["矮圓Q彈麻糬少女感", "無害閃亮大眼與微暈腮紅", "頭頂小芽或可愛緞帶", "綠色便利店圍裙"],
+    "speechStyle": "軟萌簡短的擬聲詞與可愛語助詞，遇到奧客或雷劫會瞬間委屈大哭",
+    "catchphrases": ["嗚哇——！", "波波會努力的！"],
+    "triggerPoints": {
+      "happy": "客人稱讚可愛、看到亮晶晶的靈石或大筆小費",
+      "panic": "盤面卡死、雷劫劈下來、被包租婆或奧客兇"
+    }
+  },
+  {
+    "id": "ahong",
+    "name": "阿宏",
+    "gender": "male",
+    "pronoun": "他",
+    "role": "protagonist",
+    "appearanceTags": ["微駝背社畜男生站姿", "道袍混搭綠色便利店圍裙", "腰掛特大雞腿保溫便當盒", "認命死魚眼"],
+    "speechStyle": "認命吐槽的台灣社畜口吻，常把雞腿便當、加蛋與準時下班掛在嘴邊",
+    "catchphrases": ["我的雞腿便當要涼了！", "這點靈石連加滷蛋都不夠..."],
+    "triggerPoints": {
+      "happy": "準時下班吃到熱騰騰的排骨或特大雞腿便當",
+      "panic": "便當被打翻、被催債或遇到尖峰狂搖雪克時刻"
+    }
+  },
+  {
+    "id": "dandan",
+    "name": "旦旦",
+    "gender": "female",
+    "pronoun": "她",
+    "role": "vip_friend",
+    "appearanceTags": ["高挑時髦富婆名媛站姿", "華麗皮草滾邊道袍", "全身自帶柔焦金光", "貼滿水鑽的違停飛劍"],
+    "speechStyle": "優雅豪氣又愛吃瓜的姊姊口吻，動不動就拿靈石解決問題",
+    "catchphrases": ["不用找了，紅單拿靈石貼回去就好啦～", "欸你們知道隔壁長老的八卦嗎？"],
+    "triggerPoints": {
+      "happy": "喝到高階珍珠仙奶、坐在紅塑膠凳上聽全宗門狗血八卦",
+      "panic": "飛劍水鑽掉了一顆、錯過最新一期外門八卦"
+    },
+    "signatureJokerId": "joker_dandan_blackcard"
+  },
+  {
+    "id": "mimi",
+    "name": "米米",
+    "gender": "female",
+    "pronoun": "她",
+    "role": "vip_friend",
+    "appearanceTags": ["微醺歪斜軟爛少女站姿", "雙頰泛紅眼神迷離", "抱著比頭還大的58度靈氣不鏽鋼保溫杯"],
+    "speechStyle": "微醺隨性、語氣上揚，喝嗨了就愛亂混酒跟爆料內門黑幕",
+    "catchphrases": ["這不是熱茶，是58度醉仙高粱啦！", "來來來，把這杯跟丹藥混在一起搖！"],
+    "triggerPoints": {
+      "happy": "喝到烈酒特調、成功把黑暗料理外送整到朋友",
+      "panic": "保溫杯空了、宗門宣布限酒令"
+    },
+    "signatureJokerId": "joker_mimi_thermos"
+  },
+  {
+    "id": "danny",
+    "name": "丹尼",
+    "gender": "male",
+    "pronoun": "他",
+    "role": "vip_friend",
+    "appearanceTags": ["寬肩精實胸肌輪廓（粗線條反差版）", "微開道袍領口", "深邃放電雙眼", "肩上與腳邊黏著軟爛靈貓"],
+    "speechStyle": "溫柔體貼帶點自然放電，但一提到貓咪就會瞬間融化成盲目貓奴",
+    "catchphrases": ["主子今天想喝無糖靈氣貓草奶嗎？", "抱歉，牠踩在我胸口所以我不能動"],
+    "triggerPoints": {
+      "happy": "看到靈貓翻肚皮、收到貓草特調",
+      "panic": "流浪靈貓淋到雷劫雨"
+    },
+    "signatureJokerId": "joker_danny_cats"
+  }
+]

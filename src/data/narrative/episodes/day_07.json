@@ -1,0 +1,78 @@
+[
+  {
+    "id": "ep_day_07_intro",
+    "category": "stage_intro",
+    "triggerCondition": { "day": 7 },
+    "title": "月終大劫：煉氣三層檢定考",
+    "summary": "包租婆靈龜、內門監考長老與月終雷劫同時上門，全員應援衝刺十二萬靈石。",
+    "lines": [
+      {
+        "speakerId": "ahong",
+        "expression": "rage_shake",
+        "bubble": "exclamation",
+        "text": "左邊包租婆拿封條、右邊監考長老查衛生，天上還劈月終雷劫！",
+        "sfx": "sfx_thunder_zap",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "crying",
+        "bubble": "sweat",
+        "text": "嗚哇——！目標十二萬靈石！波波今天要把賣萌開到最大馬力！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "mimi",
+        "expression": "blush_drunk",
+        "bubble": "music",
+        "text": "別怕！我跟旦旦、丹尼全都在櫃檯外幫你們搖旗吶喊加倍率！",
+        "sfx": "sfx_shaker_shake",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "dandan",
+        "expression": "sparkle",
+        "bubble": "money",
+        "text": "撐過今晚就能保住小店兼逃過上界無薪實習，給我衝呀！",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "board"
+      }
+    ]
+  },
+  {
+    "id": "ep_day_07_clear",
+    "category": "stage_clear",
+    "triggerCondition": { "day": 7 },
+    "title": "免死金牌與 24H 無盡大夜班",
+    "summary": "監考長老喝到特調當場頒發免死金牌，巷口靈茶舖正式開啟 24 小時無盡大夜班。",
+    "lines": [
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "十二萬靈石達標！監考長老喝完仙奶感動到發免死金牌給我們了！",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "money",
+        "text": "不用被送上界當電池，還能把洞府月租清掉一半，今晚加兩隻雞腿！",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "danny",
+        "expression": "sparkle",
+        "bubble": "music",
+        "text": "夜班招牌點亮了，巷口靈茶舖 24 小時無盡大夜班正式開張！",
+        "sfx": "sfx_char_meow",
+        "cameraFocus": "street"
+      }
+    ],
+    "rewards": {
+      "achievementPoints": 150
+    }
+  }
+]

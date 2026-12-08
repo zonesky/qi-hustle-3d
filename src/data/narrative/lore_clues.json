@@ -1,0 +1,26 @@
+[
+  {
+    "id": "clue_master_fried_chicken",
+    "title": "師父根本沒飛升",
+    "fact": "包租婆靈龜親眼看見師父在對面外門夜市買鹽酥雞被城管追，他只是捲款跑路。",
+    "revealedInEpisodeId": "ep_day_01_clear"
+  },
+  {
+    "id": "clue_bald_immortal",
+    "title": "高冷劍仙的假髮危機",
+    "fact": "外門偶像高冷劍仙的飄逸長髮其實是假髮，還被雷風吹飛掛在招牌上。",
+    "revealedInEpisodeId": "ep_day_02_intro"
+  },
+  {
+    "id": "clue_thunder_leaflet",
+    "title": "連鎖丹藥行搶客戰",
+    "fact": "對面內門連鎖丹藥行趁梅雨季派小弟發傳單搶客，還偷放雷雨預報假消息。",
+    "revealedInEpisodeId": "ep_day_03_clear"
+  },
+  {
+    "id": "clue_ascension_battery",
+    "title": "飛升黑幕玉簡",
+    "fact": "外門打工仔考過煉氣三層後，會被打包送上界進行 24H 無薪發電實習。",
+    "revealedInEpisodeId": "ep_day_05_clear"
+  }
+]

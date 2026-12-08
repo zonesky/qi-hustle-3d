@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.venv/
+.env
+.env.*.local
+*.log
+.DS_Store
+qa_output/
+__pycache__/
+*.pyc
+raw_assets/stitch/
+*:Zone.Identifier

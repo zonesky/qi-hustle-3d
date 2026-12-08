@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <!-- Warm wooden Taiwanese bento box -->
+  <rect x="20" y="34" width="88" height="66" rx="14" fill="#C89B6E" stroke="#4A3525" stroke-width="5"/>
+  <!-- Inner white rice bed -->
+  <rect x="28" y="42" width="72" height="50" rx="9" fill="#FFF8EE" stroke="#4A3525" stroke-width="3.5"/>
+  <!-- Braised chicken drumstick -->
+  <path d="M36 64 C36 52 52 46 66 52 C74 56 76 68 68 76 C56 84 36 78 36 64 Z" fill="#F7A072" stroke="#4A3525" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M68 70 L82 78" stroke="#F7EFE2" stroke-width="7" stroke-linecap="round"/>
+  <path d="M68 70 L82 78" stroke="#4A3525" stroke-width="3.5" stroke-linecap="round"/>
+  <!-- Golden egg & greens -->
+  <circle cx="84" cy="56" r="10" fill="#F4B942" stroke="#4A3525" stroke-width="3.5"/>
+  <ellipse cx="52" cy="82" rx="12" ry="6" fill="#8CD790" stroke="#4A3525" stroke-width="3.5"/>
+  <!-- Red rubber band strap -->
+  <path d="M20 67 H108" stroke="#E85D4A" stroke-width="4" stroke-dasharray="10 6" stroke-linecap="round"/>
+</svg>

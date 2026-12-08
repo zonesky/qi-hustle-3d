@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <!-- Radiant golden merit halo -->
+  <circle cx="64" cy="64" r="46" fill="#FFF3C4" opacity="0.55"/>
+  <!-- Outer sun-petal rays -->
+  <path d="M64 10 L70 22 L82 14 L82 27 L96 24 L91 37 L106 39 L97 50 L111 57 L99 64 L111 71 L97 78 L106 89 L91 91 L96 104 L82 101 L82 114 L70 106 L64 118 L58 106 L46 114 L46 101 L32 104 L37 91 L22 89 L31 78 L17 71 L29 64 L17 57 L31 50 L22 39 L37 37 L32 24 L46 27 L46 14 L58 22 Z" fill="#F4B942" stroke="#4A3525" stroke-width="4" stroke-linejoin="round"/>
+  <!-- Inner glowing ring -->
+  <circle cx="64" cy="64" r="32" fill="#FFF8EE" stroke="#4A3525" stroke-width="4"/>
+  <circle cx="64" cy="64" r="23" fill="none" stroke="#F4B942" stroke-width="4" stroke-dasharray="6 6" stroke-linecap="round"/>
+  <!-- Floating merit sparkles -->
+  <path d="M22 24 L25 30 L31 33 L25 36 L22 42 L19 36 L13 33 L19 30 Z" fill="#FFF3C4" stroke="#4A3525" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M106 24 L108 29 L113 31 L108 33 L106 38 L104 33 L99 31 L104 29 Z" fill="#FFF3C4" stroke="#4A3525" stroke-width="3" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,624 @@
+import {
+  COSMETIC_ITEMS,
+  DEFAULT_LOADOUTS,
+  EPISODES_BY_ID,
+  JOKERS_BY_ID,
+  LAYOUTS_BY_ID,
+  MAX_JOKER_SLOTS_CAP,
+  SHOP_BOOSTERS_BY_ID,
+  SHOP_RENOVATIONS,
+  SLOT_UNLOCK_COST,
+  STARTERS_BY_ID,
+  getDifficultyTier,
+  getRecipeUpgradeCost,
+  getRenovationCost,
+  getStageForDay,
+  getTuning,
+  getUnlockedFeaturesForDay,
+  hasGuidesForDay,
+  pickGachaCosmetic,
+} from '../../data';
+import {
+  calculateOrderScore as _unusedCalcOrderScore,
+  detectSoftlock,
+  fulfillOrder,
+  generateOrdersForStage,
+  getComboMultiplier,
+  getOrderComboIncrement,
+  getOverdraftConfig,
+  initializeStageBoard,
+  nextFloat,
+  reorderJokers as engineReorderJokers,
+  rollShopJokers,
+} from '../../engine';
+import { audioManager } from '../../audio/audioManager';
+import {
+  type GameSliceCreator,
+  type GameStoreState,
+  checkImmediateSettlement,
+  clearScoreAnimTimers,
+  extractBoardItemIds,
+  getEffectiveSpawners,
+  loadMetaUnlocked,
+  mergeDiscoveredItems,
+  pushScoreAnimTimer,
+  saveMetaRetention,
+  writeAtomicSnapshot,
+} from '../storeHelpers';
+
+let lastScoreBreakdownTimer: number | null = null;
+function scheduleClearLastScoreBreakdown(clearFn: () => void): void {
+  if (lastScoreBreakdownTimer !== null) {
+    window.clearTimeout(lastScoreBreakdownTimer);
+  }
+  lastScoreBreakdownTimer = window.setTimeout(() => {
+    lastScoreBreakdownTimer = null;
+    clearFn();
+  }, 2200);
+}
+
+export type EconomySlice = Pick<
+  GameStoreState,
+  | 'submitOrder'
+  | 'skipScoreAnimation'
+  | 'reorderJokers'
+  | 'proceedToShop'
+  | 'buyShopJoker'
+  | 'sellJoker'
+  | 'upgradeRecipe'
+  | 'buyShopBooster'
+  | 'unlockFifthJokerSlot'
+  | 'rerollShop'
+  | 'proceedToNextDay'
+  | 'pullGacha'
+  | 'equipCosmetic'
+  | 'upgradeRenovation'
+>;
+
+export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => ({
+  submitOrder: (orderId, preferredCell = null) => {
+    const state = get();
+    if (state.phase !== 'IDLE' && state.phase !== 'DRAGGING') return;
+
+    const currentComboMult = getComboMultiplier(state.comboCount, state.jokers);
+    const res = fulfillOrder({
+      board: state.board,
+      orders: state.orders,
+      orderId,
+      day: state.day,
+      activeSpawners: getEffectiveSpawners(state.day, state.starterId),
+      jokers: state.jokers,
+      recipeLevels: state.recipeLevels,
+      starterId: state.starterId,
+      stepsLeft: state.stepsLeft,
+      isFeverActive: state.feverRemainingMs > 0,
+      teaBrickActive: state.teaBrickCharges > 0,
+      comboMult: currentComboMult,
+      preferredCell,
+      prng: state.prngState,
+    });
+
+    if (!res.success || !res.breakdown) {
+      if (state.phase === 'DRAGGING') {
+        set({ phase: 'IDLE', draggingFrom: null, dragHoveredOrderId: null });
+      }
+      return;
+    }
+
+    const breakdown = res.breakdown;
+    const nextTeaBrickCharges = state.teaBrickCharges > 0 ? state.teaBrickCharges - 1 : 0;
+    const nextComboCount = state.comboCount + getOrderComboIncrement(state.jokers);
+
+    const finishResolution = () => {
+      clearScoreAnimTimers();
+      const latest = get();
+      if (latest.pendingStageScoreDelta !== 0) {
+        set({
+          stageScore: latest.stageScore + latest.pendingStageScoreDelta,
+          pendingStageScoreDelta: 0,
+        });
+      }
+      const cur = get();
+      const settlePatch = checkImmediateSettlement(cur);
+      if (settlePatch) {
+        set(settlePatch);
+        writeAtomicSnapshot(get());
+        return;
+      }
+
+      const overdraftCfg = getOverdraftConfig(cur.jokers);
+      const report = detectSoftlock({
+        board: cur.board,
+        orders: cur.orders,
+        stepsLeft: cur.stepsLeft,
+        flipTableUsed: cur.flipTableUsed,
+        maxOverdraftSteps: overdraftCfg.maxOverdraftSteps,
+      });
+
+      set({
+        phase: 'IDLE',
+        scoreAnimStage: 'IDLE',
+        activeJokerHighlightIndex: null,
+        activeJokerStepIndex: null,
+        resolvingBreakdown: null,
+        pendingStageScoreDelta: 0,
+        softlockWarning: report.highlightRecycleBin,
+      });
+      writeAtomicSnapshot(get());
+      get().flushPendingQueue();
+    };
+
+    const bonusSteps = breakdown.toppingBonusSteps ?? 0;
+    const bonusGold = breakdown.toppingBonusGold ?? 0;
+    const bonusFever = breakdown.toppingBonusFever ?? 0;
+    const nextFeverCharge =
+      state.feverRemainingMs > 0
+        ? state.feverCharge
+        : Math.min(100, state.feverCharge + 20 + bonusFever);
+
+    if (breakdown.jokerSteps.length === 0) {
+      set({
+        board: res.board,
+        orders: res.orders,
+        prngState: res.prng,
+        teaBrickCharges: nextTeaBrickCharges,
+        comboCount: nextComboCount,
+        stepsLeft: state.stepsLeft + bonusSteps,
+        shopGold: state.shopGold + bonusGold,
+        stageScore: state.stageScore + breakdown.finalScore,
+        feverCharge: nextFeverCharge,
+        resolvingBreakdown: null,
+        lastScoreBreakdown: breakdown,
+        pendingStageScoreDelta: 0,
+        scoreAnimStage: 'IDLE',
+        activeJokerHighlightIndex: null,
+        activeJokerStepIndex: null,
+        highlightedSpawnerId: null,
+        draggingFrom: null,
+        dragHoveredOrderId: null,
+        selectedOrderId: null,
+      });
+      scheduleClearLastScoreBreakdown(() => {
+        set({ lastScoreBreakdown: null });
+      });
+      finishResolution();
+      get().advanceCoachEvent('submit_order');
+      return;
+    }
+
+    set({
+      board: res.board,
+      orders: res.orders,
+      prngState: res.prng,
+      teaBrickCharges: nextTeaBrickCharges,
+      comboCount: nextComboCount,
+      stepsLeft: state.stepsLeft + bonusSteps,
+      shopGold: state.shopGold + bonusGold,
+      feverCharge: nextFeverCharge,
+      resolvingBreakdown: breakdown,
+      lastScoreBreakdown: null,
+      pendingStageScoreDelta: breakdown.finalScore,
+      highlightedSpawnerId: null,
+      draggingFrom: null,
+      dragHoveredOrderId: null,
+      selectedOrderId: null,
+      phase: 'RESOLVING_MERGE',
+      scoreAnimStage: 'BASE',
+      activeJokerHighlightIndex: null,
+      activeJokerStepIndex: null,
+    });
+
+    get().advanceCoachEvent('submit_order');
+
+    const { jokerHighlightStepMs, jokerSettleDelayMs } = getTuning();
+    const baseDurationMs = 350;
+    const skipStepMs = Math.max(180, Math.round(jokerHighlightStepMs * 0.38));
+    clearScoreAnimTimers();
+
+    let t = baseDurationMs;
+    let triggeredCount = 0;
+
+    breakdown.jokerSteps.forEach((step, i) => {
+      const triggerAt = t;
+      if (step.triggered) {
+        triggeredCount += 1;
+      }
+      const comboStep = triggeredCount;
+      const timerId = window.setTimeout(() => {
+        if (step.triggered) {
+          audioManager.playSfx('sfx_joker_trigger', { comboStep });
+        }
+        set({
+          scoreAnimStage: 'JOKER',
+          activeJokerHighlightIndex: step.slotIndex,
+          activeJokerStepIndex: i,
+        });
+      }, triggerAt);
+      pushScoreAnimTimer(timerId);
+      t += step.triggered ? jokerHighlightStepMs : skipStepMs;
+    });
+
+    if ((breakdown.rushMult ?? 1) > 1 || breakdown.feverMult > 1) {
+      const postAt = t;
+      const postCombo = triggeredCount + 1;
+      const postTimer = window.setTimeout(() => {
+        audioManager.playSfx('sfx_joker_trigger', { comboStep: postCombo });
+        set({
+          scoreAnimStage: 'POST_MULT',
+          activeJokerHighlightIndex: null,
+          activeJokerStepIndex: null,
+        });
+      }, postAt);
+      pushScoreAnimTimer(postTimer);
+      t += 380;
+    }
+
+    const finalSlamTimer = window.setTimeout(() => {
+      const cur = get();
+      audioManager.playSfx('sfx_coin_cascade');
+      set({
+        stageScore: cur.stageScore + cur.pendingStageScoreDelta,
+        pendingStageScoreDelta: 0,
+        scoreAnimStage: 'FINAL',
+        activeJokerHighlightIndex: null,
+        activeJokerStepIndex: null,
+        lastScoreBreakdown: breakdown,
+      });
+      scheduleClearLastScoreBreakdown(() => {
+        set({ lastScoreBreakdown: null });
+      });
+    }, t);
+    pushScoreAnimTimer(finalSlamTimer);
+
+    const endTimer = window.setTimeout(finishResolution, t + jokerSettleDelayMs);
+    pushScoreAnimTimer(endTimer);
+  },
+
+  skipScoreAnimation: () => {
+    const state = get();
+    if (state.phase !== 'RESOLVING_MERGE') return;
+    clearScoreAnimTimers();
+    const committedScore = state.stageScore + state.pendingStageScoreDelta;
+    const finalBreakdown = state.resolvingBreakdown ?? state.lastScoreBreakdown;
+    set({
+      stageScore: committedScore,
+      pendingStageScoreDelta: 0,
+      lastScoreBreakdown: finalBreakdown,
+      scoreAnimStage: 'IDLE',
+      activeJokerHighlightIndex: null,
+      activeJokerStepIndex: null,
+      resolvingBreakdown: null,
+    });
+    if (finalBreakdown) {
+      scheduleClearLastScoreBreakdown(() => {
+        set({ lastScoreBreakdown: null });
+      });
+    }
+    const settlePatch = checkImmediateSettlement(get());
+    if (settlePatch) {
+      set(settlePatch);
+      writeAtomicSnapshot(get());
+      return;
+    }
+    set({ phase: 'IDLE' });
+    writeAtomicSnapshot(get());
+    get().flushPendingQueue();
+  },
+
+  reorderJokers: (fromIndex, toIndex) => {
+    const state = get();
+    const next = engineReorderJokers(state.jokers, fromIndex, toIndex);
+    set({ jokers: next });
+    if (state.phase === 'IDLE') {
+      writeAtomicSnapshot(get());
+    }
+  },
+
+  proceedToShop: () => {
+    const state = get();
+    const starter = STARTERS_BY_ID[state.starterId];
+    const rolled = rollShopJokers({
+      prng: state.prngState,
+      preferredLine: starter.preferredLine,
+      ownedJokers: state.jokers,
+      prdShopRerollMisses: state.prdShopRerollMisses,
+      day: state.day,
+    });
+    set({
+      phase: 'SHOP_PHASE',
+      settlement: null,
+      lastScoreBreakdown: null,
+      shopOfferings: rolled.offers.map((o) => o.id),
+      shopRerollCount: 0,
+      prdShopRerollMisses: rolled.prdShopRerollMisses,
+      prngState: rolled.prng,
+    });
+  },
+
+  buyShopJoker: (jokerId) => {
+    const state = get();
+    const def = JOKERS_BY_ID[jokerId];
+    if (!def || state.jokers.length >= state.maxJokerSlots || state.shopGold < def.costGold) return;
+    set({
+      jokers: [...state.jokers, jokerId],
+      shopGold: state.shopGold - def.costGold,
+      shopOfferings: state.shopOfferings.filter((id) => id !== jokerId),
+    });
+  },
+
+  sellJoker: (slotIndex) => {
+    const state = get();
+    const jId = state.jokers[slotIndex];
+    const def = JOKERS_BY_ID[jId];
+    if (!def) return;
+    const refund = Math.floor(def.costGold * 0.5);
+    const next = [...state.jokers];
+    next.splice(slotIndex, 1);
+    set({ jokers: next, shopGold: state.shopGold + refund });
+  },
+
+  upgradeRecipe: (line) => {
+    const state = get();
+    const currentLv = state.recipeLevels[line] ?? 1;
+    const cost = getRecipeUpgradeCost(line, currentLv);
+    if (state.shopGold < cost) return;
+    const nextLevels = { ...state.recipeLevels };
+    const prefix = line === 'tea' ? 'tea_' : 'alchemy_';
+    for (let lv = 1; lv <= 6; lv++) {
+      const id = `${prefix}${lv}`;
+      nextLevels[id] = (nextLevels[id] ?? 1) + 1;
+    }
+    nextLevels[line] = currentLv + 1;
+    set({
+      shopGold: state.shopGold - cost,
+      recipeLevels: nextLevels,
+    });
+  },
+
+  buyShopBooster: (boosterId) => {
+    const state = get();
+    const def = SHOP_BOOSTERS_BY_ID[boosterId];
+    if (!def || state.pendingBoosters.includes(boosterId) || state.shopGold < def.costGold) return;
+    set({
+      shopGold: state.shopGold - def.costGold,
+      pendingBoosters: [...state.pendingBoosters, boosterId],
+    });
+  },
+
+  unlockFifthJokerSlot: () => {
+    const state = get();
+    if (state.maxJokerSlots >= MAX_JOKER_SLOTS_CAP || state.shopGold < SLOT_UNLOCK_COST) return;
+    set({
+      shopGold: state.shopGold - SLOT_UNLOCK_COST,
+      maxJokerSlots: MAX_JOKER_SLOTS_CAP,
+    });
+  },
+
+  rerollShop: () => {
+    const state = get();
+    const cost = 2 + state.shopRerollCount;
+    if (state.shopGold < cost) return;
+    const starter = STARTERS_BY_ID[state.starterId];
+    const rolled = rollShopJokers({
+      prng: state.prngState,
+      preferredLine: starter.preferredLine,
+      ownedJokers: state.jokers,
+      prdShopRerollMisses: state.prdShopRerollMisses,
+      day: state.day,
+    });
+    set({
+      shopGold: state.shopGold - cost,
+      shopOfferings: rolled.offers.map((o) => o.id),
+      shopRerollCount: state.shopRerollCount + 1,
+      prdShopRerollMisses: rolled.prdShopRerollMisses,
+      prngState: rolled.prng,
+    });
+  },
+
+  proceedToNextDay: () => {
+    const state = get();
+    const nextDay = state.day + 1;
+    const stage = getStageForDay(nextDay);
+    const layout = LAYOUTS_BY_ID[stage.layoutId];
+    const built = initializeStageBoard({
+      layout,
+      activeSpawners: stage.activeSpawners,
+      starterId: state.starterId,
+      prng: state.prngState,
+      pendingBoosters: state.pendingBoosters,
+    });
+    const boosterToast =
+      state.pendingBoosters.length > 0
+        ? state.pendingBoosters
+            .map((id) => `${SHOP_BOOSTERS_BY_ID[id]?.emoji ?? '✨'} ${SHOP_BOOSTERS_BY_ID[id]?.name ?? id}生效！`)
+            .join(' ')
+        : null;
+    const ord = generateOrdersForStage({
+      day: nextDay,
+      activeSpawners: getEffectiveSpawners(nextDay, state.starterId),
+      prng: built.prng,
+    });
+    const metaUnlocked = loadMetaUnlocked();
+    const features = metaUnlocked
+      ? getUnlockedFeaturesForDay(7)
+      : getUnlockedFeaturesForDay(nextDay);
+    const introEp = stage.introEpisodeId ? EPISODES_BY_ID[stage.introEpisodeId] : null;
+    const tierCfg = getDifficultyTier(state.selectedDifficultyTier);
+
+    const hasInsurance = state.pendingBoosters.includes('booster_step_insurance');
+    const hasTeaBrick = state.pendingBoosters.includes('booster_tea_brick');
+
+    set({
+      day: nextDay,
+      prngState: ord.nextPrng,
+      board: built.board,
+      rows: built.rows,
+      cols: built.cols,
+      stepsLeft: Math.max(1, stage.maxSteps + tierCfg.stepModifier),
+      stageScore: 0,
+      targetScore: Math.round(stage.targetScore * tierCfg.targetScoreMult),
+      orders: ord.orders,
+      stepTickCount: 0,
+      flipTableUsed: false,
+      pendingBoosters: [],
+      activeInsuranceSteps: hasInsurance ? 2 : 0,
+      teaBrickCharges: hasTeaBrick ? 3 : 0,
+      streetEventsTriggeredToday: 0,
+      overdraftStepsUsed: 0,
+      comboCount: 0,
+      stepRefundsThisStage: 0,
+      feverRemainingMs: 0,
+      feverFreeSpawnsLeft: 0,
+      freeMovesLeft: 3,
+      coachCurrentStep: 0,
+      coachDismissedForRun: false,
+      lastMergeFx: null,
+      lastActionToast: boosterToast,
+      unlockedUiFeatures: features,
+      discoveredItemIds: mergeDiscoveredItems(
+        state.discoveredItemIds,
+        extractBoardItemIds(built.board)
+      ),
+      lastScoreBreakdown: null,
+      highlightedSpawnerId: null,
+      activeEpisode: introEp ?? null,
+      dialogueLineIndex: 0,
+      activeDayGuideDay:
+        !introEp && hasGuidesForDay(nextDay) && !state.seenGuideDays.includes(nextDay)
+          ? nextDay
+          : null,
+      phase: introEp ? 'DIALOGUE_LOCK' : 'IDLE',
+    });
+
+    if (!introEp) {
+      writeAtomicSnapshot(get());
+    }
+  },
+
+  pullGacha: () => {
+    const state = get();
+    if (state.gachaTickets < 1) return;
+
+    const { value: roll, nextPrng } = nextFloat(state.prngState);
+    const result = pickGachaCosmetic(roll, state.ownedCosmeticIds);
+    const nextOwned = result.isDuplicate
+      ? state.ownedCosmeticIds
+      : [...state.ownedCosmeticIds, result.item.id];
+    const nextGold = state.shopGold + result.refundCoins;
+    const nextTickets = state.gachaTickets - 1;
+
+    audioManager.duckBgm(true);
+    audioManager.playSfx('sfx_gacha_crank');
+    if (result.item.rarity === 'SSR') {
+      window.setTimeout(() => {
+        audioManager.playSfx('sfx_gacha_ssr');
+      }, 250);
+    }
+    window.setTimeout(() => {
+      audioManager.duckBgm(false);
+    }, 1200);
+
+    set({
+      prngState: nextPrng,
+      gachaTickets: nextTickets,
+      ownedCosmeticIds: nextOwned,
+      shopGold: nextGold,
+      lastGachaPull: result,
+    });
+
+    saveMetaRetention({
+      unlockedDifficultyTier: state.unlockedDifficultyTier,
+      selectedDifficultyTier: state.selectedDifficultyTier,
+      gachaTickets: nextTickets,
+      ownedCosmeticIds: nextOwned,
+      characterLoadouts: state.characterLoadouts,
+      shopRenovations: state.shopRenovations,
+    });
+
+    if (state.phase === 'IDLE') {
+      writeAtomicSnapshot(get());
+    }
+  },
+
+  equipCosmetic: (charId, slot, cosmeticId) => {
+    const state = get();
+    if (cosmeticId !== null) {
+      const def = COSMETIC_ITEMS.find((c) => c.id === cosmeticId);
+      if (!def || def.slot !== slot) return;
+      const isDefault = DEFAULT_LOADOUTS[charId]?.equipped[slot] === cosmeticId;
+      if (!state.ownedCosmeticIds.includes(cosmeticId) && !isDefault) return;
+      if (
+        def.compatibility !== 'universal' &&
+        !def.compatibility.exclusiveCharacterIds.includes(charId)
+      ) {
+        return;
+      }
+    }
+
+    const prevLoadout = state.characterLoadouts[charId] ?? {
+      characterId: charId,
+      equipped: {},
+    };
+    const nextEquipped = { ...prevLoadout.equipped };
+    if (cosmeticId === null) {
+      delete nextEquipped[slot];
+    } else {
+      nextEquipped[slot] = cosmeticId;
+    }
+
+    const nextLoadouts = {
+      ...state.characterLoadouts,
+      [charId]: {
+        characterId: charId,
+        equipped: nextEquipped,
+      },
+    };
+
+    audioManager.playSfx('sfx_ui_click');
+    set({ characterLoadouts: nextLoadouts });
+    saveMetaRetention({
+      unlockedDifficultyTier: state.unlockedDifficultyTier,
+      selectedDifficultyTier: state.selectedDifficultyTier,
+      gachaTickets: state.gachaTickets,
+      ownedCosmeticIds: state.ownedCosmeticIds,
+      characterLoadouts: nextLoadouts,
+      shopRenovations: state.shopRenovations,
+    });
+  },
+
+  upgradeRenovation: (id) => {
+    const state = get();
+    const reno = SHOP_RENOVATIONS.find((r) => r.id === id);
+    if (!reno) return;
+    const currentLevel = state.shopRenovations[id] ?? 0;
+    if (currentLevel >= reno.maxLevel) return;
+    const cost = getRenovationCost(id, currentLevel);
+    if (cost <= 0 || state.shopGold < cost) return;
+
+    const nextRenovations = {
+      ...state.shopRenovations,
+      [id]: currentLevel + 1,
+    };
+    const nextGold = state.shopGold - cost;
+
+    audioManager.playSfx('sfx_coin_cascade');
+    set({
+      shopGold: nextGold,
+      shopRenovations: nextRenovations,
+      lastActionToast: `${reno.iconEmoji} ${reno.name} 升至 Lv.${currentLevel + 1}！`,
+    });
+
+    saveMetaRetention({
+      unlockedDifficultyTier: state.unlockedDifficultyTier,
+      selectedDifficultyTier: state.selectedDifficultyTier,
+      gachaTickets: state.gachaTickets,
+      ownedCosmeticIds: state.ownedCosmeticIds,
+      characterLoadouts: state.characterLoadouts,
+      shopRenovations: nextRenovations,
+    });
+
+    if (state.phase === 'IDLE') {
+      writeAtomicSnapshot(get());
+    }
+  },
+});

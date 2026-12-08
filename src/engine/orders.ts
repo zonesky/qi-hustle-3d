@@ -1,0 +1,503 @@
+import { ALL_TOPPING_IDS, ITEMS, ITEMS_BY_ID, JOKERS, SPAWNERS_BY_ID } from '../data';
+import type {
+  BoardCell,
+  CustomerOrder,
+  GridCoord,
+  ItemLine,
+  ItemTopping,
+  JokerDefinition,
+  OrderRequirement,
+  OrderSlotType,
+  PrngState,
+  ScoreBreakdown,
+  StarterId,
+} from '../types/board';
+import { cloneBoard, getPlayableCells } from './board';
+import { nextFloat, pickOne, shuffleArray } from './prng';
+import { calculateOrderScore } from './scoring';
+
+const CUSTOMERS = [
+  { id: 'cust_sword_immortal', name: '高冷脫髮劍仙' },
+  { id: 'cust_landlady', name: '包租婆靈龜' },
+  { id: 'cust_dandan', name: '金主旦旦' },
+  { id: 'cust_mimi', name: '微醺米米' },
+  { id: 'cust_danny', name: '愛貓丹尼' },
+] as const;
+
+export function getAllowedItemLines(
+  activeSpawners: Array<'spawner_tea' | 'spawner_alchemy'>
+): ItemLine[] {
+  const lines: ItemLine[] = [];
+  if (activeSpawners.includes('spawner_tea')) lines.push('tea');
+  if (activeSpawners.includes('spawner_alchemy')) lines.push('alchemy');
+  if (
+    activeSpawners.includes('spawner_tea') &&
+    activeSpawners.includes('spawner_alchemy')
+  ) {
+    lines.push('dark_cuisine');
+  }
+  return lines;
+}
+
+function getItemsByLineAndLevel(line: ItemLine, minLevel: number, maxLevel: number) {
+  return ITEMS.filter(
+    (it) => it.line === line && it.level >= minLevel && it.level <= maxLevel
+  );
+}
+
+export function generateOrderForSlot(params: {
+  slotType: OrderSlotType;
+  day: number;
+  activeSpawners: Array<'spawner_tea' | 'spawner_alchemy'>;
+  prng: PrngState;
+  orderIndex?: number;
+  excludeCustomerIds?: string[];
+}): { order: CustomerOrder; nextPrng: PrngState } {
+  const { slotType, day, activeSpawners, prng, orderIndex = 0, excludeCustomerIds } = params;
+  const allowedLines = getAllowedItemLines(activeSpawners);
+  const baseLines = allowedLines.filter((l) => l === 'tea' || l === 'alchemy');
+  const safeBaseLines: ItemLine[] = baseLines.length > 0 ? baseLines : ['tea'];
+
+  let currentPrng = prng;
+  const availableCustomers = excludeCustomerIds?.length
+    ? CUSTOMERS.filter((c) => !excludeCustomerIds.includes(c.id))
+    : CUSTOMERS;
+  const customerPool = availableCustomers.length > 0 ? availableCustomers : CUSTOMERS;
+  const { item: customer, nextPrng: p1 } = pickOne(currentPrng, customerPool);
+  currentPrng = p1;
+
+  const requirements: OrderRequirement[] = [];
+  let bonusChips = 0;
+
+  if (slotType === 'quick') {
+    const { item: line, nextPrng: p2 } = pickOne(currentPrng, safeBaseLines);
+    currentPrng = p2;
+    const pool = getItemsByLineAndLevel(line, 2, 3);
+    const { item: chosen, nextPrng: p3 } = pickOne(currentPrng, pool);
+    currentPrng = p3;
+    requirements.push({ itemId: chosen.id, count: 1 });
+    bonusChips = 0;
+  } else if (slotType === 'main') {
+    const { item: line, nextPrng: p2 } = pickOne(currentPrng, safeBaseLines);
+    currentPrng = p2;
+    const targetLevel = day <= 2 ? 3 : day <= 5 ? 4 : 5;
+    const pool = getItemsByLineAndLevel(line, targetLevel, targetLevel);
+    const { item: chosen, nextPrng: p3 } = pickOne(currentPrng, pool);
+    currentPrng = p3;
+    requirements.push({ itemId: chosen.id, count: 1 });
+    bonusChips = 0;
+  } else {
+    // bounty slot
+    const canDark = allowedLines.includes('dark_cuisine');
+    if (day >= 4 && canDark) {
+      const darkPool = ITEMS.filter((it) => it.line === 'dark_cuisine');
+      const { item: chosen, nextPrng: p2 } = pickOne(currentPrng, darkPool);
+      currentPrng = p2;
+      requirements.push({ itemId: chosen.id, count: 1 });
+      bonusChips = 80 + day * 15;
+    } else {
+      const { item: lineA, nextPrng: p2 } = pickOne(currentPrng, safeBaseLines);
+      currentPrng = p2;
+      const { item: lineB, nextPrng: p3 } = pickOne(currentPrng, safeBaseLines);
+      currentPrng = p3;
+      const maxLv = day <= 2 ? 2 : 3;
+      const poolA = getItemsByLineAndLevel(lineA, 2, maxLv);
+      const poolB = getItemsByLineAndLevel(lineB, 2, maxLv);
+      const { item: itemA, nextPrng: p4 } = pickOne(currentPrng, poolA);
+      currentPrng = p4;
+      const { item: itemB, nextPrng: p5 } = pickOne(currentPrng, poolB);
+      currentPrng = p5;
+
+      if (itemA.id === itemB.id) {
+        requirements.push({ itemId: itemA.id, count: 2 });
+      } else {
+        requirements.push({ itemId: itemA.id, count: 1 });
+        requirements.push({ itemId: itemB.id, count: 1 });
+      }
+      bonusChips = 50 + day * 10;
+    }
+  }
+
+  let rushStepsLeft: number | undefined;
+  let rushMult: number | undefined;
+  if (day >= 2 && slotType === 'quick') {
+    const { value, nextPrng: pRush } = nextFloat(currentPrng);
+    currentPrng = pRush;
+    if (value < 0.55) {
+      rushStepsLeft = 5;
+      rushMult = 1.5;
+    }
+  } else if (day >= 3 && slotType === 'main') {
+    const { value, nextPrng: pRush } = nextFloat(currentPrng);
+    currentPrng = pRush;
+    if (value < 0.35) {
+      rushStepsLeft = 6;
+      rushMult = 1.5;
+    }
+  }
+
+  let preferredTopping: ItemTopping | undefined;
+  if (day >= 2) {
+    const { value: wishRoll, nextPrng: pWish } = nextFloat(currentPrng);
+    currentPrng = pWish;
+    if (wishRoll < 0.45) {
+      const pickedWish = pickOne(currentPrng, ALL_TOPPING_IDS);
+      currentPrng = pickedWish.nextPrng;
+      preferredTopping = pickedWish.item;
+    }
+  }
+
+  return {
+    order: {
+      id: `order_d${day}_${slotType}_${currentPrng.calls}_${orderIndex}`,
+      slotType,
+      customerId: customer.id,
+      customerName: customer.name,
+      requirements,
+      bonusChips,
+      fulfilled: false,
+      ...(rushStepsLeft !== undefined ? { rushStepsLeft, rushMult } : {}),
+      ...(preferredTopping !== undefined ? { preferredTopping } : {}),
+    },
+    nextPrng: currentPrng,
+  };
+}
+
+/**
+ * Decrement active rush order step timers by 1; gracefully downgrade to normal order at 0.
+ */
+export function tickOrderRushTimers(orders: CustomerOrder[]): CustomerOrder[] {
+  return orders.map((order) => {
+    if (order.rushStepsLeft === undefined || order.rushStepsLeft <= 0) {
+      return order;
+    }
+    const nextSteps = order.rushStepsLeft - 1;
+    if (nextSteps <= 0) {
+      const { rushStepsLeft: _rsl, rushMult: _rm, ...rest } = order;
+      return rest;
+    }
+    return {
+      ...order,
+      rushStepsLeft: nextSteps,
+    };
+  });
+}
+
+/**
+ * Generate the 3-slot order board for a stage.
+ */
+export function generateOrdersForStage(params: {
+  day: number;
+  activeSpawners: Array<'spawner_tea' | 'spawner_alchemy'>;
+  prng: PrngState;
+}): { orders: CustomerOrder[]; nextPrng: PrngState } {
+  const slots: OrderSlotType[] = ['quick', 'main', 'bounty'];
+  const orders: CustomerOrder[] = [];
+  let currentPrng = params.prng;
+
+  for (let i = 0; i < slots.length; i++) {
+    const res = generateOrderForSlot({
+      slotType: slots[i],
+      day: params.day,
+      activeSpawners: params.activeSpawners,
+      prng: currentPrng,
+      orderIndex: i,
+      excludeCustomerIds: orders.map((o) => o.customerId),
+    });
+    orders.push(res.order);
+    currentPrng = res.nextPrng;
+  }
+
+  return { orders, nextPrng: currentPrng };
+}
+
+/**
+ * Compute the terrain/infusion multiplier of a single board cell for value-based auto-pick.
+ */
+export function getCellValueMultiplier(
+  cell: BoardCell,
+  preferredTopping?: ItemTopping
+): number {
+  let mult = 1.0;
+  const terrainReady = (cell.terrainCooldown ?? 0) === 0;
+  if (cell.spiritInfused && terrainReady) {
+    mult *= 1.5;
+  }
+  if (
+    terrainReady &&
+    cell.terrain === 'TOXIC_MIST' &&
+    cell.itemId &&
+    ITEMS_BY_ID[cell.itemId]?.line === 'dark_cuisine'
+  ) {
+    mult *= 3.0;
+  }
+  const toppings = cell.toppings ?? [];
+  if (toppings.includes('boba')) {
+    mult *= 1.35;
+  }
+  if (preferredTopping && toppings.includes(preferredTopping)) {
+    mult *= 1.4;
+  }
+  return mult;
+}
+
+/**
+ * Check if an order can be fulfilled using unlocked items on playable cells.
+ * When preferredCell is provided, that cell must be a valid non-spawner item needed by the order
+ * and is consumed first; remaining requirements pick the highest-value cells deterministically.
+ */
+export function canFulfillOrder(
+  board: BoardCell[][],
+  order: CustomerOrder,
+  preferredCell?: GridCoord | null
+): {
+  canFulfill: boolean;
+  matchedCells: BoardCell[];
+} {
+  if (order.fulfilled) {
+    return { canFulfill: false, matchedCells: [] };
+  }
+
+  const available = getPlayableCells(board).filter(
+    (c) =>
+      c.obstacle === 'NONE' &&
+      !c.isLocked &&
+      c.itemId !== null &&
+      !SPAWNERS_BY_ID[c.itemId]
+  );
+
+  const usedCoords = new Set<string>();
+  const matchedCells: BoardCell[] = [];
+  const remainingByReq = order.requirements.map((req) => ({
+    itemId: req.itemId,
+    needed: req.count,
+  }));
+
+  if (preferredCell) {
+    const pref = available.find(
+      (c) => c.row === preferredCell.row && c.col === preferredCell.col
+    );
+    if (!pref || !pref.itemId) {
+      return { canFulfill: false, matchedCells: [] };
+    }
+    const matchingReq = remainingByReq.find(
+      (r) => r.itemId === pref.itemId && r.needed > 0
+    );
+    if (!matchingReq) {
+      return { canFulfill: false, matchedCells: [] };
+    }
+    usedCoords.add(`${pref.row},${pref.col}`);
+    matchedCells.push(pref);
+    matchingReq.needed -= 1;
+  }
+
+  for (const req of remainingByReq) {
+    if (req.needed <= 0) continue;
+    const candidates = available
+      .filter((cell) => {
+        const key = `${cell.row},${cell.col}`;
+        return !usedCoords.has(key) && cell.itemId === req.itemId;
+      })
+      .sort((a, b) => {
+        const diff =
+          getCellValueMultiplier(b, order.preferredTopping) -
+          getCellValueMultiplier(a, order.preferredTopping);
+        if (diff !== 0) return diff;
+        if (a.row !== b.row) return a.row - b.row;
+        return a.col - b.col;
+      });
+
+    if (candidates.length < req.needed) {
+      return { canFulfill: false, matchedCells: [] };
+    }
+
+    for (let i = 0; i < req.needed; i++) {
+      const cell = candidates[i];
+      usedCoords.add(`${cell.row},${cell.col}`);
+      matchedCells.push(cell);
+    }
+  }
+
+  return { canFulfill: true, matchedCells };
+}
+
+export interface FulfillOrderResult {
+  success: boolean;
+  board: BoardCell[][];
+  orders: CustomerOrder[];
+  breakdown: ScoreBreakdown | null;
+  prng: PrngState;
+}
+
+/**
+ * Fulfill a customer order (0 steps), score via Joker pipeline, and refresh the slot.
+ */
+export function fulfillOrder(params: {
+  board: BoardCell[][];
+  orders: CustomerOrder[];
+  orderId: string;
+  day: number;
+  activeSpawners: Array<'spawner_tea' | 'spawner_alchemy'>;
+  jokers: string[];
+  recipeLevels: Record<string, number>;
+  starterId: StarterId;
+  stepsLeft: number;
+  isFeverActive: boolean;
+  teaBrickActive?: boolean;
+  coopResonanceMult?: number;
+  comboMult?: number;
+  preferredCell?: GridCoord | null;
+  prng: PrngState;
+}): FulfillOrderResult {
+  const targetOrder = params.orders.find((o) => o.id === params.orderId);
+  if (!targetOrder) {
+    return {
+      success: false,
+      board: params.board,
+      orders: params.orders,
+      breakdown: null,
+      prng: params.prng,
+    };
+  }
+
+  const check = canFulfillOrder(params.board, targetOrder, params.preferredCell);
+  if (!check.canFulfill) {
+    return {
+      success: false,
+      board: params.board,
+      orders: params.orders,
+      breakdown: null,
+      prng: params.prng,
+    };
+  }
+
+  const scoreRes = calculateOrderScore({
+    order: targetOrder,
+    matchedCells: check.matchedCells,
+    board: params.board,
+    jokers: params.jokers,
+    recipeLevels: params.recipeLevels,
+    starterId: params.starterId,
+    stepsLeft: params.stepsLeft,
+    isFeverActive: params.isFeverActive,
+    teaBrickActive: params.teaBrickActive,
+    coopResonanceMult: params.coopResonanceMult,
+    comboMult: params.comboMult,
+    prng: params.prng,
+  });
+
+  const nextBoard = cloneBoard(params.board);
+  for (const cell of check.matchedCells) {
+    const target = nextBoard[cell.row][cell.col];
+    const terrainTriggered =
+      (target.terrainCooldown ?? 0) === 0 &&
+      ((target.terrain === 'SPIRIT_VEIN' && Boolean(target.spiritInfused)) ||
+        (target.terrain === 'TOXIC_MIST' &&
+          Boolean(target.itemId && ITEMS_BY_ID[target.itemId]?.line === 'dark_cuisine')));
+    if (terrainTriggered) {
+      target.terrainCooldown = 3;
+    }
+    target.itemId = null;
+    target.spiritInfused = false;
+    target.toppings = undefined;
+  }
+
+  const replacement = generateOrderForSlot({
+    slotType: targetOrder.slotType,
+    day: params.day,
+    activeSpawners: params.activeSpawners,
+    prng: scoreRes.nextPrng,
+    excludeCustomerIds: params.orders
+      .filter((o) => o.id !== params.orderId)
+      .map((o) => o.customerId),
+  });
+
+  const nextOrders = params.orders.map((o) =>
+    o.id === params.orderId ? replacement.order : o
+  );
+
+  return {
+    success: true,
+    board: nextBoard,
+    orders: nextOrders,
+    breakdown: scoreRes.breakdown,
+    prng: replacement.nextPrng,
+  };
+}
+
+/**
+ * Roll shop Jokers with rarity weighting by day and PRD guarantee:
+ * - Day 1–2: 25% rare, Day 3–4: 40% rare, Day 5+: 55% rare.
+ * - If 2 consecutive rolls had no Joker matching preferredLine, the 3rd roll guarantees at least 1.
+ */
+export function rollShopJokers(params: {
+  prng: PrngState;
+  preferredLine: 'tea' | 'alchemy' | 'dark_cuisine' | 'any';
+  ownedJokers: string[];
+  prdShopRerollMisses: number;
+  day?: number;
+  count?: number;
+}): {
+  offers: JokerDefinition[];
+  prdShopRerollMisses: number;
+  prng: PrngState;
+} {
+  const count = params.count ?? 3;
+  const day = params.day ?? 1;
+  const rareChance = day <= 2 ? 0.25 : day <= 4 ? 0.4 : 0.55;
+
+  const available = JOKERS.filter((j) => !params.ownedJokers.includes(j.id));
+  const pool = available.length >= count ? available : [...JOKERS];
+
+  let currentPrng = params.prng;
+  let remaining = [...pool];
+  const offers: JokerDefinition[] = [];
+
+  for (let i = 0; i < count && remaining.length > 0; i++) {
+    const { value: roll, nextPrng } = nextFloat(currentPrng);
+    currentPrng = nextPrng;
+    const wantRare = roll < rareChance;
+    const rarePool = remaining.filter((j) => j.rarity === 'rare');
+    const commonPool = remaining.filter((j) => j.rarity === 'common');
+    const bucket =
+      wantRare && rarePool.length > 0
+        ? rarePool
+        : !wantRare && commonPool.length > 0
+          ? commonPool
+          : remaining;
+
+    const { items: shuffledBucket, nextPrng: afterShuffle } = shuffleArray(currentPrng, bucket);
+    currentPrng = afterShuffle;
+    const picked = shuffledBucket[0];
+    offers.push(picked);
+    remaining = remaining.filter((j) => j.id !== picked.id);
+  }
+
+  const isPreferred = (j: JokerDefinition) =>
+    params.preferredLine === 'any' || j.preferredLine === params.preferredLine;
+
+  let hasPreferred = offers.some(isPreferred);
+
+  if (!hasPreferred && params.prdShopRerollMisses >= 2) {
+    const preferredPool = pool.filter(
+      (j) => isPreferred(j) && !offers.some((o) => o.id === j.id)
+    );
+    const fallbackPreferred = preferredPool.length > 0 ? preferredPool : pool.filter(isPreferred);
+    if (fallbackPreferred.length > 0) {
+      const { items: shuffledPref, nextPrng: afterPref } = shuffleArray(currentPrng, fallbackPreferred);
+      currentPrng = afterPref;
+      offers[0] = shuffledPref[0];
+      hasPreferred = true;
+    }
+  }
+
+  return {
+    offers,
+    prdShopRerollMisses: hasPreferred ? 0 : params.prdShopRerollMisses + 1,
+    prng: currentPrng,
+  };
+}
+
+export function getItemNameForDisplay(itemId: string): string {
+  return ITEMS_BY_ID[itemId]?.name ?? itemId;
+}

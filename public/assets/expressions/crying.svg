@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <!-- Waterfall tears -->
+  <path d="M29 63 C25 78 24 98 28 112 C32 117 44 117 48 112 C51 98 50 78 47 63 Z" fill="#A8D8EA" stroke="#4A3525" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M81 63 C78 78 77 98 80 112 C84 117 96 117 100 112 C104 98 103 78 99 63 Z" fill="#A8D8EA" stroke="#4A3525" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M35 72 V102" stroke="#F7EFE2" stroke-width="3" stroke-linecap="round"/>
+  <path d="M87 72 V102" stroke="#F7EFE2" stroke-width="3" stroke-linecap="round"/>
+  <!-- Tightly shut >< eyes -->
+  <path d="M26 48 L47 57 L26 65" stroke="#4A3525" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M102 48 L81 57 L102 65" stroke="#4A3525" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Wobbly crying mouth -->
+  <path d="M51 86 Q64 74 77 86 Q77 99 64 99 Q51 99 51 86 Z" fill="#E85D4A" stroke="#4A3525" stroke-width="4.5" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,71 @@
+[
+  {
+    "id": "ep_day_06_intro",
+    "category": "stage_intro",
+    "triggerCondition": { "day": 6 },
+    "title": "妖獸團購襲擊：外門夜市大混戰",
+    "summary": "大胃王妖獸團組團打卡坐垮紅塑膠凳，丹尼出動貓咪與好友飛劍共鬥支援。",
+    "lines": [
+      {
+        "speakerId": "bobo",
+        "expression": "crying",
+        "bubble": "exclamation",
+        "text": "嗚哇！大胃王妖獸團看網紅推薦衝進來，紅塑膠凳坐垮三張了！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "danny",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "別怕，我帶了貓咪大軍來安撫秩序，牠們最會治暴躁妖獸了。",
+        "sfx": "sfx_char_meow",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "dandan",
+        "expression": "deadpan",
+        "bubble": "money",
+        "text": "號碼牌發起來！四萬靈石的大團單，姊幫你們盯住排隊動線。",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "rage_shake",
+        "bubble": "anger",
+        "text": "街坊好友快用飛劍空投珍珠過來！小妖還在桌面上亂跑偷吃啊！",
+        "sfx": "sfx_shaker_shake",
+        "cameraFocus": "board"
+      }
+    ]
+  },
+  {
+    "id": "ep_day_06_clear",
+    "category": "stage_clear",
+    "triggerCondition": { "day": 6 },
+    "title": "夜市團購平安落幕",
+    "summary": "靠飛劍支援與連擊撐過四萬靈石大團單，還意外煉出焦香雷劈珍珠。",
+    "lines": [
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "太好了！四萬靈石團單全數交齊，妖獸們都喝到翻肚皮了！",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "連焦香雷劈珍珠都被她們搶光，明天月終大劫應該穩了吧？",
+        "cameraFocus": "counter"
+      }
+    ],
+    "rewards": {
+      "unlockRecipeId": "recipe_thunder_boba",
+      "achievementPoints": 100
+    }
+  }
+]

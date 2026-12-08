@@ -1,0 +1,79 @@
+[
+  {
+    "id": "ep_day_05_intro",
+    "category": "stage_intro",
+    "triggerCondition": { "day": 5 },
+    "title": "寒冰停電夜：靈力費催繳與結冰便當",
+    "summary": "師父欠繳靈力費導致聚靈陣斷電，店裡降到零下十度，朋友們冒雪來送暖。",
+    "lines": [
+      {
+        "speakerId": "bobo",
+        "expression": "crying",
+        "bubble": "sweat",
+        "text": "嗚嗚好冷……聚靈陣被靈力公司斷電，波波快凍成冰麻糬了！",
+        "sfx": "sfx_char_gasp",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "rage_shake",
+        "bubble": "anger",
+        "text": "師父到底欠幾個月靈力費！連我的特大雞腿便當都結冰了啦！",
+        "sfx": "sfx_char_petrify",
+        "cameraFocus": "board"
+      },
+      {
+        "speakerId": "dandan",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "別慌，姊跟丹尼帶了暖暖包跟熱飲原料來支援你們破冰！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "danny",
+        "expression": "sparkle",
+        "bubble": "exclamation",
+        "text": "先把熱靈茶湊齊融化冰塊，今晚一萬五千靈石一定撐得過去。",
+        "sfx": "sfx_char_meow",
+        "cameraFocus": "counter"
+      }
+    ]
+  },
+  {
+    "id": "ep_day_05_clear",
+    "category": "stage_clear",
+    "triggerCondition": { "day": 5 },
+    "title": "地板下的飛升黑幕玉簡",
+    "summary": "修好聚靈陣時挖出師父藏在地板的玉簡，揭露外門打工仔飛升其實是去上界當電池。",
+    "lines": [
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "exclamation",
+        "text": "聚靈陣總算復電了！欸，地板縫裡這枚發亮玉簡是師父藏的嗎？",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "board"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "petrified",
+        "bubble": "sweat",
+        "text": "裡面說考過煉氣三層的人，全都會被送上界當無薪發電電池？！",
+        "sfx": "sfx_char_gasp",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "rage_shake",
+        "bubble": "anger",
+        "text": "難怪師父死都不肯飛升跑去買鹽酥雞，上界比外門還血汗啊！",
+        "cameraFocus": "counter"
+      }
+    ],
+    "rewards": {
+      "unlockClueId": "clue_ascension_battery",
+      "achievementPoints": 100
+    }
+  }
+]

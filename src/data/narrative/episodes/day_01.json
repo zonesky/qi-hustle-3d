@@ -1,0 +1,77 @@
+[
+  {
+    "id": "ep_day_01_intro",
+    "category": "stage_intro",
+    "triggerCondition": { "day": 1 },
+    "title": "破店開張：師父跑路了",
+    "summary": "師父捲款跑路留下 80 萬靈石貸款與破木棚，波波與阿宏被包租婆靈龜上門催租。",
+    "lines": [
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "師父留這張破符紙說去飛升，結果把八十萬靈石學貸丟給我們。",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "crying",
+        "bubble": "exclamation",
+        "text": "嗚哇——！包租婆靈龜扛著大算盤走過來了啦！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "rage_shake",
+        "bubble": "anger",
+        "text": "今天沒湊到三百靈石訂金，我晚餐的雞腿便當就要飛了！",
+        "cameraFocus": "board"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "沒事！波波用無敵賣萌拖時間，阿宏快搖飲料！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "counter"
+      }
+    ]
+  },
+  {
+    "id": "ep_day_01_clear",
+    "category": "stage_clear",
+    "triggerCondition": { "day": 1 },
+    "title": "包租婆的夜市目擊情報",
+    "summary": "湊齊 300 靈石訂金，包租婆靈龜喝完靈茶後爆料師父昨晚在夜市買鹽酥雞。",
+    "lines": [
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "money",
+        "text": "三百靈石湊齊了！請包租婆奶奶喝杯無糖青靈茶！",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "等等，包租婆說她昨天根本看到師父在對面買鹽酥雞被城管追？",
+        "sfx": "sfx_char_gasp",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "crying",
+        "bubble": "exclamation",
+        "text": "嗚哇！難怪洞府月租帳單還夾著九層塔！",
+        "sfx": "sfx_char_pop"
+      }
+    ],
+    "rewards": {
+      "unlockClueId": "clue_master_fried_chicken",
+      "achievementPoints": 30
+    }
+  }
+]

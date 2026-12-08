@@ -1,0 +1,326 @@
+import { EPISODES_BY_ID, getUnlockedFeaturesForDay, hasGuidesForDay } from '../../data';
+import { cloneBoard, getPlayableCells } from '../../engine';
+import {
+  META_UNLOCKED_KEY,
+  STORAGE_KEY,
+  type GameSliceCreator,
+  type GameStoreState,
+  saveMetaRetention,
+  writeAtomicSnapshot,
+} from '../storeHelpers';
+
+const CLEAR_TRANSIENT_OVERLAYS = {
+  showStarterSelect: false,
+  showRecipeBook: false,
+  showGachaDressing: false,
+  activeEpisode: null,
+  activeDayGuideDay: null,
+  settlement: null,
+  inspectedTarget: null,
+  softlockWarning: false,
+} as const;
+
+export type DebugSlice = Pick<
+  GameStoreState,
+  | 'debugJumpDay'
+  | 'debugJumpSection'
+  | 'debugSpawnItem'
+  | 'debugSetObstacle'
+  | 'debugAddJoker'
+  | 'debugAddResources'
+  | 'debugTriggerDialogue'
+  | 'debugTriggerSoftlock'
+  | 'debugClearSave'
+  | 'setIs3dMode'
+>;
+
+export const createDebugSlice: GameSliceCreator<DebugSlice> = (set, get) => ({
+  debugJumpDay: (day) => {
+    const targetDay = Math.max(1, Math.floor(day));
+    get().startNewRun(get().starterId, targetDay);
+    set({
+      ...CLEAR_TRANSIENT_OVERLAYS,
+      phase: 'IDLE',
+      activeDayGuideDay: hasGuidesForDay(targetDay) ? targetDay : null,
+      unlockedUiFeatures: getUnlockedFeaturesForDay(Math.max(7, targetDay)),
+    });
+    writeAtomicSnapshot(get());
+  },
+
+  debugJumpSection: (targetId) => {
+    const ensureRunBoard = (preferredDay?: number) => {
+      const cur = get();
+      if (cur.board.length === 0) {
+        cur.startNewRun(cur.starterId, preferredDay ?? Math.max(1, cur.day));
+      }
+      return get();
+    };
+
+    switch (targetId) {
+      case 'title': {
+        set({
+          ...CLEAR_TRANSIENT_OVERLAYS,
+          phase: 'TITLE_LOCKED',
+          lastActionToast: 'Debug 跳轉：標題鐵捲門',
+        });
+        return true;
+      }
+
+      case 'starter_select': {
+        set({
+          ...CLEAR_TRANSIENT_OVERLAYS,
+          phase: 'IDLE',
+          showStarterSelect: true,
+          lastActionToast: 'Debug 跳轉：開局選流派',
+        });
+        return true;
+      }
+
+      case 'stage_settle_win':
+      case 'stage_settle_lose': {
+        const s = ensureRunBoard();
+        const won = targetId === 'stage_settle_win';
+        const stageScore = won
+          ? Math.max(s.stageScore, s.targetScore + 150)
+          : Math.floor(s.targetScore * 0.6);
+        const baseSalary = won ? 30 + s.day * 5 : 10;
+        const stepBonus = won ? Math.max(0, s.stepsLeft) * 2 : 0;
+        const interestBonus = won ? Math.min(25, Math.floor(s.shopGold / 10)) : 0;
+        const overTargetBonus =
+          won && s.targetScore > 0 && stageScore > s.targetScore
+            ? Math.min(5, Math.floor(((stageScore - s.targetScore) / s.targetScore) / 0.25))
+            : 0;
+        set({
+          ...CLEAR_TRANSIENT_OVERLAYS,
+          phase: 'STAGE_SETTLE',
+          stageScore,
+          unlockedUiFeatures: getUnlockedFeaturesForDay(Math.max(7, s.day)),
+          settlement: {
+            won,
+            day: s.day,
+            stageScore,
+            targetScore: s.targetScore,
+            baseSalary,
+            stepBonus,
+            interestBonus,
+            overTargetBonus,
+            overdraftStepsUsed: 0,
+            overdraftPenalty: 0,
+            overdraftInterest: 0,
+            totalGoldEarned: baseSalary + stepBonus + interestBonus + overTargetBonus,
+          },
+          lastActionToast: won ? 'Debug 跳轉：日結算通關' : 'Debug 跳轉：日結算失敗',
+        });
+        return true;
+      }
+
+      case 'shop': {
+        const s = ensureRunBoard();
+        set({
+          ...CLEAR_TRANSIENT_OVERLAYS,
+          shopGold: Math.max(s.shopGold, 500),
+          unlockedUiFeatures: getUnlockedFeaturesForDay(Math.max(8, s.day)),
+        });
+        get().proceedToShop();
+        set({ lastActionToast: 'Debug 跳轉：購買商店（已補 500 金）' });
+        return true;
+      }
+
+      case 'day_1':
+      case 'day_7_boss':
+      case 'endless': {
+        const targetDay = targetId === 'day_1' ? 1 : targetId === 'day_7_boss' ? 7 : 8;
+        get().startNewRun(get().starterId, targetDay);
+        const next = get();
+        set({
+          ...CLEAR_TRANSIENT_OVERLAYS,
+          phase: 'IDLE',
+          stepsLeft: targetId === 'endless' ? Math.max(next.stepsLeft, 25) : next.stepsLeft,
+          unlockedUiFeatures: getUnlockedFeaturesForDay(Math.max(7, targetDay)),
+          lastActionToast:
+            targetId === 'endless'
+              ? 'Debug 跳轉：無盡模式 Day 8'
+              : `Debug 跳轉：Day ${targetDay}`,
+        });
+        writeAtomicSnapshot(get());
+        return true;
+      }
+
+      case 'fever': {
+        ensureRunBoard();
+        set({
+          ...CLEAR_TRANSIENT_OVERLAYS,
+          phase: 'IDLE',
+          feverRemainingMs: 0,
+          feverFreeSpawnsLeft: 0,
+          feverCharge: 100,
+        });
+        get().activateFever();
+        set({ lastActionToast: 'Debug 跳轉：Fever 爆氣（8秒 / 8次免步保連）' });
+        return true;
+      }
+
+      case 'gacha': {
+        const s = get();
+        const nextTickets = Math.max(s.gachaTickets, 10);
+        set({
+          ...CLEAR_TRANSIENT_OVERLAYS,
+          phase: s.phase === 'TITLE_LOCKED' ? 'IDLE' : s.phase,
+          gachaTickets: nextTickets,
+          unlockedUiFeatures: getUnlockedFeaturesForDay(Math.max(8, s.day)),
+        });
+        const updated = get();
+        saveMetaRetention({
+          unlockedDifficultyTier: updated.unlockedDifficultyTier,
+          selectedDifficultyTier: updated.selectedDifficultyTier,
+          gachaTickets: updated.gachaTickets,
+          ownedCosmeticIds: updated.ownedCosmeticIds,
+          characterLoadouts: updated.characterLoadouts,
+          shopRenovations: updated.shopRenovations,
+        });
+        get().setShowGachaDressing(true);
+        set({ lastActionToast: 'Debug 跳轉：扭蛋衣櫃（已補 10 券）' });
+        return true;
+      }
+
+      case 'recipe_book': {
+        const s = get();
+        set({
+          ...CLEAR_TRANSIENT_OVERLAYS,
+          phase: s.phase === 'TITLE_LOCKED' ? 'IDLE' : s.phase,
+        });
+        get().setShowRecipeBook(true);
+        set({ lastActionToast: 'Debug 跳轉：食譜圖鑑' });
+        return true;
+      }
+
+      case 'day_guide': {
+        const s = ensureRunBoard();
+        const guideDay = hasGuidesForDay(s.day) ? s.day : 2;
+        set({
+          ...CLEAR_TRANSIENT_OVERLAYS,
+          phase: 'IDLE',
+          activeDayGuideDay: guideDay,
+          lastActionToast: `Debug 跳轉：Day ${guideDay} 新手引導`,
+        });
+        return true;
+      }
+
+      case 'art_sandbox': {
+        set({
+          ...CLEAR_TRANSIENT_OVERLAYS,
+          lastActionToast: 'Debug 跳轉：美術沙盒',
+        });
+        if (typeof window !== 'undefined') {
+          window.history.pushState({}, '', '/art-sandbox');
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        }
+        return true;
+      }
+
+      case 'diorama_3d': {
+        const cur = get();
+        const prevGold = cur.shopGold;
+        const prevTickets = cur.gachaTickets;
+        if (cur.board.length === 0 || cur.phase === 'TITLE_LOCKED' || cur.day !== 1) {
+          cur.startNewRun(cur.starterId, 1);
+        }
+        const next = get();
+        set({
+          ...CLEAR_TRANSIENT_OVERLAYS,
+          phase: 'IDLE',
+          is3dMode: true,
+          stepsLeft: Math.max(next.stepsLeft, 20),
+          shopGold: Math.max(next.shopGold, prevGold),
+          gachaTickets: Math.max(next.gachaTickets, prevTickets),
+          unlockedUiFeatures: getUnlockedFeaturesForDay(Math.max(7, next.day)),
+          lastActionToast: 'Debug 跳轉：3D 微縮紙雕模式',
+        });
+        writeAtomicSnapshot(get());
+        return true;
+      }
+
+      default:
+        return false;
+    }
+  },
+
+  debugSpawnItem: (itemId) => {
+    const state = get();
+    const empty = getPlayableCells(state.board).find(
+      (c) => c.itemId === null && c.obstacle === 'NONE'
+    );
+    if (!empty) return;
+    const nextBoard = cloneBoard(state.board);
+    nextBoard[empty.row][empty.col].itemId = itemId;
+    set({ board: nextBoard, lastActionToast: `Debug 生成 ${itemId}` });
+    writeAtomicSnapshot(get());
+  },
+
+  debugSetObstacle: (row, col, obstacle) => {
+    const state = get();
+    const cell = state.board[row]?.[col];
+    if (!cell || cell.terrain === 'VOID') return;
+    const nextBoard = cloneBoard(state.board);
+    nextBoard[row][col].obstacle = obstacle;
+    nextBoard[row][col].isLocked = obstacle !== 'NONE';
+    set({ board: nextBoard });
+    writeAtomicSnapshot(get());
+  },
+
+  debugAddJoker: (jokerId) => {
+    const state = get();
+    if (state.jokers.length >= 5) return;
+    const nextJokers = [...state.jokers, jokerId];
+    set({
+      jokers: nextJokers,
+      maxJokerSlots: Math.max(state.maxJokerSlots, nextJokers.length),
+    });
+    writeAtomicSnapshot(get());
+  },
+
+  debugAddResources: (stepsDelta, goldDelta, feverDelta) => {
+    const state = get();
+    set({
+      stepsLeft: Math.max(0, state.stepsLeft + stepsDelta),
+      shopGold: Math.max(0, state.shopGold + goldDelta),
+      feverCharge: Math.min(100, Math.max(0, state.feverCharge + feverDelta)),
+    });
+    writeAtomicSnapshot(get());
+  },
+
+  debugTriggerDialogue: (episodeId) => {
+    const ep = EPISODES_BY_ID[episodeId];
+    if (!ep) return;
+    set({ phase: 'DIALOGUE_LOCK', activeEpisode: ep, dialogueLineIndex: 0 });
+  },
+
+  debugTriggerSoftlock: () => {
+    const state = get();
+    const nextBoard = state.board.map((r) =>
+      r.map((c) =>
+        c.terrain === 'VOID' || c.itemId
+          ? { ...c }
+          : { ...c, itemId: 'tea_1' }
+      )
+    );
+    set({ board: nextBoard, softlockWarning: true, lastActionToast: 'Debug 模擬滿格死局' });
+    writeAtomicSnapshot(get());
+  },
+
+  debugClearSave: () => {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(STORAGE_KEY);
+      window.localStorage.removeItem(META_UNLOCKED_KEY);
+    }
+    get().startNewRun('starter_boba_king', 1);
+    set({ phase: 'TITLE_LOCKED' });
+  },
+
+  setIs3dMode: (enabled) => {
+    set({
+      is3dMode: enabled,
+      lastActionToast: enabled ? '已切換至 3D 微縮紙雕模式' : '已切回 2D 經典模式',
+    });
+  },
+});

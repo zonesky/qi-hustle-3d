@@ -1,0 +1,31 @@
+{
+  "defaults": {
+    "dragThresholdPx": 8,
+    "tapMaxDurationMs": 150,
+    "idleHintDelayMs": 5000,
+    "jokerHighlightStepMs": 560,
+    "jokerSettleDelayMs": 550,
+    "hapticPulseMs": 15,
+    "sfxMaxPlaybackRate": 1.6
+  },
+  "presets": {
+    "default": {
+      "dragThresholdPx": 8,
+      "tapMaxDurationMs": 150,
+      "idleHintDelayMs": 5000,
+      "jokerHighlightStepMs": 180,
+      "jokerSettleDelayMs": 220,
+      "hapticPulseMs": 15,
+      "sfxMaxPlaybackRate": 1.6
+    },
+    "snappy": {
+      "dragThresholdPx": 6,
+      "tapMaxDurationMs": 140,
+      "idleHintDelayMs": 3500,
+      "jokerHighlightStepMs": 320,
+      "jokerSettleDelayMs": 320,
+      "hapticPulseMs": 12,
+      "sfxMaxPlaybackRate": 1.6
+    }
+  }
+}

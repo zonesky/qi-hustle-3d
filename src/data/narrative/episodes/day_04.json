@@ -1,0 +1,71 @@
+[
+  {
+    "id": "ep_day_04_intro",
+    "category": "stage_intro",
+    "triggerCondition": { "day": 4 },
+    "title": "煉丹房大爆炸：微醺酒仙與臭豆腐丹",
+    "summary": "米米喝醉闖進後廚把 58 度靈酒倒進煉丹爐，炸出紫霧與臭豆腐味黑暗料理。",
+    "lines": [
+      {
+        "speakerId": "mimi",
+        "expression": "blush_drunk",
+        "bubble": "music",
+        "text": "來來來～這不是熱茶，是58度醉仙高粱，加進丹爐一定超香！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "crying",
+        "bubble": "exclamation",
+        "text": "嗚哇——！米米姊不要把高粱倒進去，鍋蓋要飛起來了啦！",
+        "sfx": "sfx_thunder_zap",
+        "cameraFocus": "board"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "petrified",
+        "bubble": "sweat",
+        "text": "整間店都是紫霧跟臭豆腐味，這鍋到底算飲料還是生化武器？",
+        "sfx": "sfx_char_petrify",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "mimi",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "超讚的啦！快合出黑暗料理踩飛劍外送去整隔壁朋友！",
+        "sfx": "sfx_char_gasp",
+        "cameraFocus": "street"
+      }
+    ],
+    "rewards": {
+      "unlockRecipeId": "recipe_stinky_elixir",
+      "achievementPoints": 70
+    }
+  },
+  {
+    "id": "ep_day_04_clear",
+    "category": "stage_clear",
+    "triggerCondition": { "day": 4 },
+    "title": "黑暗料理外送大成功",
+    "summary": "靠毒霧加乘與黑暗料理衝破 5,500 靈石，米米大笑發放扭蛋券。",
+    "lines": [
+      {
+        "speakerId": "mimi",
+        "expression": "blush_drunk",
+        "bubble": "money",
+        "text": "哈哈！隔壁道友喝完臭豆腐靈露直接石化，這張扭蛋券歸你們了！",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "五千五百靈石入帳，雖然味道很母湯，但加蛋錢有著落了。",
+        "cameraFocus": "counter"
+      }
+    ]
+  }
+]

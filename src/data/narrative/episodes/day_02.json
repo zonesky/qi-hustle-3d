@@ -1,0 +1,70 @@
+[
+  {
+    "id": "ep_day_02_intro",
+    "category": "stage_intro",
+    "triggerCondition": { "day": 2 },
+    "title": "午夜秘密客：鑲鑽飛劍與假髮危機",
+    "summary": "旦旦踩著違停鑲鑽飛劍登場爆料高冷劍仙禿頭，順手點高階靈茶當金主。",
+    "lines": [
+      {
+        "speakerId": "dandan",
+        "expression": "sparkle",
+        "bubble": "money",
+        "text": "紅單？拿靈石貼回去就好啦～先來杯最高級的靈珠仙奶！",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "嗚哇！（閃亮亮大眼緊盯旦旦的黑卡）",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "dandan",
+        "expression": "blush_drunk",
+        "bubble": "exclamation",
+        "text": "偷偷說，隔壁高冷劍仙剛剛假髮被雷風吹飛了喔。",
+        "sfx": "sfx_char_gasp"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "只要他肯付生髮丹的錢，今晚我便當就能加兩顆滷蛋了。",
+        "cameraFocus": "board"
+      }
+    ],
+    "rewards": {
+      "unlockClueId": "clue_bald_immortal",
+      "unlockRecipeId": "recipe_scalp_tea",
+      "achievementPoints": 50
+    }
+  },
+  {
+    "id": "ep_day_02_clear",
+    "category": "stage_clear",
+    "triggerCondition": { "day": 2 },
+    "title": "金主的批發市場入場券",
+    "summary": "旦旦滿意地喝完仙奶，順手替茶舖介紹外門批發市場的鎮店之寶攤位。",
+    "lines": [
+      {
+        "speakerId": "dandan",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "這杯太好喝了！姊帶你們去批發市場挑幾件鎮店之寶。",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "money",
+        "text": "有金主照應真的差好多，終於不用啃白飯配空氣了。",
+        "cameraFocus": "counter"
+      }
+    ]
+  }
+]

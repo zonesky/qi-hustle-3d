@@ -1,0 +1,70 @@
+[
+  {
+    "id": "ep_day_03_intro",
+    "category": "stage_intro",
+    "triggerCondition": { "day": 3 },
+    "title": "梅雨雷劫季：違停飛劍與瘋狂雪克",
+    "summary": "梅雨雷劫降臨，丹尼抱著淋濕的流浪靈貓衝進店裡躲雨，瞬間吸引整條街修士。",
+    "lines": [
+      {
+        "speakerId": "danny",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "抱歉借躲個雨，外面雷劫雨太大，主子毛都淋濕了。",
+        "sfx": "sfx_char_meow",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "exclamation",
+        "text": "天啊！是丹尼跟軟爛靈貓！門外突然排滿客人了！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "rage_shake",
+        "bubble": "anger",
+        "text": "全街都在喊渡劫快樂水去冰無糖，我的雪克手要斷了啦！",
+        "sfx": "sfx_shaker_shake",
+        "cameraFocus": "board"
+      },
+      {
+        "speakerId": "danny",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "抱歉，牠踩在我胸口所以我不能動，只能幫你們加油了。",
+        "sfx": "sfx_char_meow"
+      }
+    ]
+  },
+  {
+    "id": "ep_day_03_clear",
+    "category": "stage_clear",
+    "triggerCondition": { "day": 3 },
+    "title": "趕跑連鎖丹藥行發傳單小弟",
+    "summary": "瘋狂雪克度過梅雨尖峰，還把對面連鎖丹藥行偷發傳單的小弟趕跑。",
+    "lines": [
+      {
+        "speakerId": "ahong",
+        "expression": "rage_shake",
+        "bubble": "music",
+        "text": "兩千兩百靈石達標！瘋狂搖搖杯果然是外門最強絕招！",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "deadpan",
+        "bubble": "exclamation",
+        "text": "對面連鎖丹藥行的小弟剛剛還想來貼傳單，被我們趕跑了！",
+        "cameraFocus": "street"
+      }
+    ],
+    "rewards": {
+      "unlockClueId": "clue_thunder_leaflet",
+      "achievementPoints": 60
+    }
+  }
+]

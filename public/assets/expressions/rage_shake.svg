@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <!-- Fiery cheeks -->
+  <ellipse cx="28" cy="76" rx="11" ry="6.5" fill="#E85D4A" opacity="0.65"/>
+  <ellipse cx="100" cy="76" rx="11" ry="6.5" fill="#E85D4A" opacity="0.65"/>
+  <!-- Furrowed angry brows & eyes -->
+  <path d="M24 44 L51 56" stroke="#4A3525" stroke-width="6.5" stroke-linecap="round"/>
+  <path d="M104 44 L77 56" stroke="#4A3525" stroke-width="6.5" stroke-linecap="round"/>
+  <circle cx="38" cy="61" r="6.5" fill="#4A3525"/>
+  <circle cx="90" cy="61" r="6.5" fill="#4A3525"/>
+  <circle cx="36" cy="59" r="2" fill="#F4B942"/>
+  <circle cx="88" cy="59" r="2" fill="#F4B942"/>
+  <!-- Jagged shouting mouth -->
+  <path d="M44 82 L54 77 L64 83 L74 77 L84 82 L80 98 L64 93 L48 98 Z" fill="#E85D4A" stroke="#4A3525" stroke-width="4.5" stroke-linejoin="round"/>
+  <!-- Anime anger vein mark -->
+  <path d="M96 20 Q100 28 92 31 M110 24 Q103 28 107 36 M94 38 Q101 34 106 41" stroke="#E85D4A" stroke-width="4.5" stroke-linecap="round"/>
+</svg>

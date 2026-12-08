@@ -1,0 +1,41 @@
+{
+  "version": "2.0.0-papercraft",
+  "goldenStyleRefPath": "raw_assets/golden_style_ref.png",
+  "styleInputRefs": [
+    "raw_assets/golden_style_ref.png",
+    "raw_assets/explore/papercraft/D-tea-icons-material.jpg"
+  ],
+  "forbiddenStyleRefs": [
+    "raw_assets/style_refs/papercraft/paper-ui.jpg",
+    "raw_assets/archive/golden_style_ref_gouache_v1.8.1.png",
+    "raw_assets/explore/papercraft/L-desktop-diorama-orders-v4.jpg",
+    "raw_assets/explore/papercraft/K2-mobile-diorama-orders-v4b.jpg"
+  ],
+  "styleInputInstruction": "The attached images are style references from one handmade paper world. Make a new image in exactly their visual language. Copy only the craft: thin flat die-cut cards, upright round things as two crossed cards, volumes as folded boxes, the flat printed illustration with its thin dark cut line, the matte fibre ground, the long lens and its one sharp band. Do not copy their scenes, layouts, palettes or subjects, and leave out the small figure in the straw hat.",
+  "outlineHex": "#4A3525",
+  "chromaKeyHex": "#FF00FF",
+  "palette": {
+    "paper": "#F7EFE2",
+    "woodLight": "#C89B6E",
+    "woodDark": "#8C5E35",
+    "vermilion": "#E85D4A",
+    "spiritGold": "#F4B942"
+  },
+  "styleDirection": {
+    "medium": "macro photograph of a handmade pop-up papercraft diorama: a cozy Taiwanese alley tea shop with a xianxia twist",
+    "material": "matte rigid cardstock; every piece a THIN FLAT die-cut card as thick as a playing card, printed with a flat layered illustration whose accents contrast with its base; volume only from two cards slotted crosswise or a folded box; chunky outlines with big countable motifs, nothing thin or spiky; nothing sculpted, rounded, moulded, clay, foam or felt",
+    "edges": "a thin dark cocoa brown (#4A3525) cut line at every silhouette and a pale highlight just inside it on the lit side only; never pure black (#000000)",
+    "paletteHierarchy": "warm xuan-paper cream (#F7EFE2) and light wood (#C89B6E) ground, dark wood (#8C5E35) props, vermilion (#E85D4A) and spirit gold (#F4B942) accents",
+    "lightingMood": "warm late-afternoon lantern key light from the top left, soft warm fill, soft shadows tinted warm brown, never grey",
+    "perspective": "diorama: long lens looking down at about 40 degrees, one sharp focus band with gentle tilt-shift blur above and below, the printed ground running past every edge; sprites and sheets: flat frontal scan of die-cut cards"
+  },
+  "stylePrefix": "Macro photograph of a handmade pop-up papercraft world, matte rigid cardstock, every piece a thin flat die-cut card as thick as a playing card printed with a flat layered illustration, volume only from slotted crossed cards or folded boxes, chunky readable outlines with big countable motifs, thin dark cocoa brown (#4A3525) cut line on every silhouette with a pale highlight on the lit side only, warm xuan-paper cream (#F7EFE2) and light wood (#C89B6E) palette with dark wood (#8C5E35) and vermilion (#E85D4A) and spirit gold (#F4B942) accents, warm top-left lantern light with soft warm-brown shadows, cozy Taiwanese alley tea shop with a playful xianxia twist",
+  "negativePrompt": "sculpted, moulded, clay, foam, felt, plush, rounded toy, thick blocks, glossy CG render, flat vector art, an even white or pale sticker rim around every piece, high-saturation neon potions, glossy fluorescent colors, glow, pure black #000000, sky, horizon, table, room around the model, book or page edge, border, text, letters, logos, watermark, neon cyberpunk",
+  "categoryFraming": {
+    "item_icon": "single centered die-cut paper card game item, flat frontal scan, full object inside frame with at least 12% margin on all sides, flat base edge, isolated on flat uniform #FF00FF solid magenta chroma-key background, no cast shadow, no perspective, no glow",
+    "character_base": "single full-body die-cut paper puppet character standing front-facing in neutral idle pose, flat frontal scan, full head-to-toe inside frame with at least 10% top and bottom margin, small paper stand tab at the feet, isolated on flat uniform #FF00FF solid magenta chroma-key background, no cast shadow",
+    "character_parts_sheet": "character design sheet of separate die-cut paper parts laid flat with wide gaps: head front, side and back in the top row, torso front, side and back in the middle row, arm, leg and one signature prop in the bottom row, flat frontal scan on a flat uniform #FF00FF solid magenta background, no cast shadow, no text",
+    "diorama_prop": "single pop-up papercraft tea-shop prop built from folded boxes and slotted cards, three-quarter view from slightly above, isolated on flat uniform #FF00FF solid magenta chroma-key background, no cast shadow",
+    "diorama_scene": "the pop-up paper tea shop at the play camera: long lens looking down at about 40 degrees, one sharp focus band with soft blur above and below, the printed paper ground fills the frame and runs past every edge"
+  }
+}
