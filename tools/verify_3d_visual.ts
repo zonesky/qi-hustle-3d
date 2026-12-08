@@ -24,7 +24,7 @@ async function main() {
 
   const viteProc: ChildProcess = spawn(
     'npx',
-    ['vite', '--port', String(PORT), '--strictPort'],
+    ['vite', '--port', String(PORT), '--strictPort', '--bypass-lock'],
     {
       stdio: 'ignore',
       detached: false,
@@ -57,10 +57,10 @@ async function main() {
     });
 
     try {
-      // 1. Desktop 1280x800 @2x
+      // 1. Desktop 1920x1080 @1x
       const desktopCtx = await browser.newContext({
-        viewport: { width: 1280, height: 800 },
-        deviceScaleFactor: 2,
+        viewport: { width: 1920, height: 1080 },
+        deviceScaleFactor: 1,
       });
       const page = await desktopCtx.newPage();
       page.on('console', (msg) => {
@@ -155,7 +155,84 @@ async function main() {
       });
 
       await page.waitForTimeout(450);
-      await page.screenshot({ path: 'qa_output/desktop_gameplay.png' });
+      await page.screenshot({ path: 'qa_output/desktop_1080p.png' });
+
+      // Spawn two items and capture MID-DRAG preview over a mergeable target cell
+      const dragCoords = await page.evaluate(() => {
+        const w = window as unknown as {
+          __qiGame: {
+            store: {
+              getState: () => {
+                board: Array<Array<{ row: number; col: number; itemId: string | null; isLocked: boolean; obstacle: string; terrain: string }>>;
+                tapCell: (r: number, c: number) => void;
+              };
+            };
+          };
+          __qiAnchors?: { cells: Record<string, { x: number; y: number; visible: boolean }> };
+        };
+        const st = w.__qiGame.store.getState();
+        let spawnerCoord: { row: number; col: number } | null = null;
+        for (const row of st.board) {
+          for (const cell of row) {
+            if (cell.itemId === 'spawner_tea') {
+              spawnerCoord = { row: cell.row, col: cell.col };
+            }
+          }
+        }
+        if (spawnerCoord) {
+          st.tapCell(spawnerCoord.row, spawnerCoord.col);
+          st.tapCell(spawnerCoord.row, spawnerCoord.col);
+          st.tapCell(spawnerCoord.row, spawnerCoord.col);
+        }
+        const st2 = w.__qiGame.store.getState();
+        const movableByItem = new Map<string, Array<{ row: number; col: number }>>();
+        let emptyTarget: { row: number; col: number } | null = null;
+        for (const row of st2.board) {
+          for (const cell of row) {
+            if (cell.terrain === 'VOID' || cell.isLocked || cell.obstacle !== 'NONE') continue;
+            if (!cell.itemId && !emptyTarget) {
+              emptyTarget = { row: cell.row, col: cell.col };
+            } else if (cell.itemId && !cell.itemId.startsWith('spawner_')) {
+              const list = movableByItem.get(cell.itemId) ?? [];
+              list.push({ row: cell.row, col: cell.col });
+              movableByItem.set(cell.itemId, list);
+            }
+          }
+        }
+        let from: { row: number; col: number } | null = null;
+        let to: { row: number; col: number } | null = null;
+        for (const list of movableByItem.values()) {
+          if (list.length >= 2) {
+            from = list[0];
+            to = list[1];
+            break;
+          }
+        }
+        if (!from) {
+          const firstList = movableByItem.values().next().value;
+          if (firstList && firstList.length > 0 && emptyTarget) {
+            from = firstList[0];
+            to = emptyTarget;
+          }
+        }
+        const anchors = w.__qiAnchors?.cells ?? {};
+        return {
+          from: from ? anchors[`${from.row},${from.col}`] ?? null : null,
+          to: to ? anchors[`${to.row},${to.col}`] ?? null : null,
+        };
+      });
+
+      await page.waitForTimeout(300);
+      if (dragCoords.from && dragCoords.to) {
+        await page.mouse.move(dragCoords.from.x, dragCoords.from.y);
+        await page.mouse.down();
+        await page.mouse.move(dragCoords.to.x, dragCoords.to.y, { steps: 12 });
+        await page.waitForTimeout(250);
+        await page.screenshot({ path: 'qa_output/desktop_drag_preview.png' });
+        await page.mouse.up();
+      } else {
+        await page.screenshot({ path: 'qa_output/desktop_drag_preview.png' });
+      }
 
       // Check Shop & Stage Settle Win
       await page.goto(`${BASE_URL}/?debug=1&jump=shop`, { waitUntil: 'networkidle' });
@@ -217,8 +294,8 @@ async function main() {
       if (
         consoleErrors.length > 0 ||
         pageErrors.length > 0 ||
-        desktopLayout.canvasWidth !== 1280 ||
-        desktopLayout.canvasHeight !== 800 ||
+        desktopLayout.canvasWidth !== 1920 ||
+        desktopLayout.canvasHeight !== 1080 ||
         mobileLayout.canvasWidth !== 390 ||
         mobileLayout.canvasHeight !== 844 ||
         mobileLayout.scrollWidth > mobileLayout.clientWidth ||

@@ -51,6 +51,25 @@ export function App() {
 
   const handleAnchorsUpdate = useCallback((next: SceneAnchorsSnapshot) => {
     setAnchors(next);
+    if (isDebugEnabled && typeof window !== 'undefined') {
+      (window as unknown as { __qiAnchors?: SceneAnchorsSnapshot }).__qiAnchors = next;
+    }
+  }, [isDebugEnabled]);
+
+  // Responsive UI scale factor (~1.0 on 390x844 mobile, ~1.15 on 1280x800, ~1.35-1.52 on 1080p-1440p)
+  useEffect(() => {
+    const updateUiScale = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const scale =
+        w < 640
+          ? 1
+          : Math.min(1.55, Math.max(1.0, 0.85 + Math.min(w / 1920, h / 1080) * 0.5));
+      document.documentElement.style.setProperty('--ui-scale', scale.toFixed(3));
+    };
+    updateUiScale();
+    window.addEventListener('resize', updateUiScale);
+    return () => window.removeEventListener('resize', updateUiScale);
   }, []);
 
   // Initialize Three.js Diorama Controller

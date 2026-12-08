@@ -17,7 +17,7 @@ export function StageSettleModal() {
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#362519]/50 p-4 backdrop-blur-[2px]">
       <div
         data-testid="stage-settle-modal"
-        className="flex w-full max-w-md flex-col items-center rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-6 text-[#4A3525] shadow-[0_10px_0_#4A3525]"
+        className="ui-modal-scale flex w-full max-w-md flex-col items-center rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-6 text-[#4A3525] shadow-[0_10px_0_#4A3525]"
       >
         <div className="mb-2 flex h-20 w-20 items-center justify-center rounded-2xl border-2 border-[#4A3525] bg-[#F5E6D3]">
           {shouldRenderRealAsset(iconEntry) ? (

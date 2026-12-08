@@ -43,7 +43,10 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-2.5 sm:p-4">
       <div className="flex items-start justify-between gap-2">
         {/* Top-Left Compact Handcrafted Wooden Plaque */}
-        <div className="pointer-events-auto flex flex-col gap-1.5">
+        <div
+          className="pointer-events-auto flex flex-col gap-1.5"
+          style={{ transform: 'scale(var(--ui-scale))', transformOrigin: 'top left' }}
+        >
           <div className="flex flex-wrap items-center gap-2 rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-3 py-2 shadow-[0_4px_0_#4A3525]">
             {/* Day Plaque */}
             <div className="flex items-center gap-1 rounded-xl border border-[#4A3525]/35 bg-[#C89B6E] px-2.5 py-0.5 text-xs font-black text-[#FFF8EE] tabular-nums sm:text-sm">
@@ -120,7 +123,10 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
         </div>
 
         {/* Top-Right Floating Circular Craft Buttons */}
-        <div className="pointer-events-auto relative flex items-center gap-2">
+        <div
+          className="pointer-events-auto relative flex items-center gap-2"
+          style={{ transform: 'scale(var(--ui-scale))', transformOrigin: 'top right' }}
+        >
           <button
             type="button"
             onClick={() => {

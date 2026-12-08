@@ -10,7 +10,7 @@ export function StarterSelectModal() {
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#362519]/50 p-4 backdrop-blur-[2px]">
-      <div className="flex max-h-[90dvh] w-full max-w-2xl flex-col rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-5 text-[#4A3525] shadow-[0_10px_0_#4A3525]">
+      <div className="ui-modal-scale flex max-h-[90dvh] w-full max-w-2xl flex-col rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-5 text-[#4A3525] shadow-[0_10px_0_#4A3525]">
         <div className="mb-3 text-center">
           <div className="inline-block rounded-full border border-[#4A3525] bg-[#F5E6D3] px-3 py-0.5 text-xs font-black">
             營業執照登記

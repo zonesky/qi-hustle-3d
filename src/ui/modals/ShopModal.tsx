@@ -40,7 +40,7 @@ export function ShopModal() {
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#362519]/50 p-3 backdrop-blur-[2px] sm:p-5">
       <div
         data-testid="shop-modal"
-        className="flex max-h-[92dvh] w-full max-w-3xl flex-col rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-4 text-[#4A3525] shadow-[0_10px_0_#4A3525] sm:p-6"
+        className="ui-modal-scale flex max-h-[92dvh] w-full max-w-3xl flex-col rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-4 text-[#4A3525] shadow-[0_10px_0_#4A3525] sm:p-6"
       >
         {/* Shop Header */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#4A3525]/20 pb-3">

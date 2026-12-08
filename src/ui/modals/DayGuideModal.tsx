@@ -14,7 +14,7 @@ export function DayGuideModal() {
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#362519]/45 p-4 backdrop-blur-[2px]">
       <div
         data-testid="day-guide-modal"
-        className="flex max-h-[85dvh] w-full max-w-lg flex-col rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-5 text-[#4A3525] shadow-[0_10px_0_#4A3525]"
+        className="ui-modal-scale flex max-h-[85dvh] w-full max-w-lg flex-col rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-5 text-[#4A3525] shadow-[0_10px_0_#4A3525]"
       >
         <div className="text-center">
           <span className="rounded-full border border-[#4A3525] bg-[#FFF3C4] px-3 py-0.5 text-xs font-black">
