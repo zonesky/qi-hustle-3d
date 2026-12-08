@@ -1,0 +1,523 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Coins, Gem } from 'lucide-react';
+import {
+  DARK_RECIPES_BY_RESULT_ID,
+  ITEMS_BY_ID,
+  JOKERS_BY_ID,
+  OBSTACLE_GUIDE_BY_ID,
+  SPAWNERS_BY_ID,
+  TERRAIN_GUIDE_BY_ID,
+  TOPPINGS_BY_ID,
+  getAssetEntry,
+  shouldRenderRealAsset,
+} from '../data';
+import {
+  canFulfillOrder,
+  estimateOrderScore,
+  findMergeGroupClusters,
+  formatCompactNumber,
+  getPlayableCells,
+} from '../engine';
+import type { SceneAnchorsSnapshot } from '../scene/DioramaGameController';
+import { useGameStore } from '../store/useGameStore';
+import type { GridCoord } from '../types/board';
+
+interface WorldAnchorsOverlayProps {
+  anchors: SceneAnchorsSnapshot | null;
+  hoveredJokerIndex: number | null;
+  onOrderDelivered?: (orderId: string) => void;
+}
+
+function AssetIcon({ assetKey, alt, className }: { assetKey: string; alt: string; className?: string }) {
+  const entry = getAssetEntry(assetKey);
+  if (shouldRenderRealAsset(entry)) {
+    return <img src={entry.path} alt={alt} className={className ?? 'h-7 w-7 object-contain'} />;
+  }
+  return <span className="text-lg leading-none">{entry.fallbackEmoji}</span>;
+}
+
+export function WorldAnchorsOverlay({
+  anchors,
+  hoveredJokerIndex,
+  onOrderDelivered,
+}: WorldAnchorsOverlayProps) {
+  const phase = useGameStore((s) => s.phase);
+  const board = useGameStore((s) => s.board);
+  const orders = useGameStore((s) => s.orders);
+  const jokers = useGameStore((s) => s.jokers);
+  const recipeLevels = useGameStore((s) => s.recipeLevels);
+  const starterId = useGameStore((s) => s.starterId);
+  const stepsLeft = useGameStore((s) => s.stepsLeft);
+  const teaBrickCharges = useGameStore((s) => s.teaBrickCharges);
+  const comboCount = useGameStore((s) => s.comboCount);
+  const unlockedUiFeatures = useGameStore((s) => s.unlockedUiFeatures);
+  const inspectedTarget = useGameStore((s) => s.inspectedTarget);
+  const lastMergeFx = useGameStore((s) => s.lastMergeFx);
+  const lastActionToast = useGameStore((s) => s.lastActionToast);
+  const softlockWarning = useGameStore((s) => s.softlockWarning);
+  const dragHoveredOrderId = useGameStore((s) => s.dragHoveredOrderId);
+
+  const submitOrder = useGameStore((s) => s.submitOrder);
+  const triggerGroupMerge = useGameStore((s) => s.triggerGroupMerge);
+  const drinkSpecialBrew = useGameStore((s) => s.drinkSpecialBrew);
+  const clearInspection = useGameStore((s) => s.clearInspection);
+  const setActionToast = useGameStore((s) => s.setActionToast);
+
+  // Two-step interactive group-merge selection state
+  const [groupSelectMode, setGroupSelectMode] = useState<{
+    kind: '3_TO_1' | '5_TO_2';
+    itemId: string;
+    candidates: GridCoord[];
+    selected: GridCoord[];
+  } | null>(null);
+
+  // Clear stale groupSelectMode if board changes
+  useEffect(() => {
+    setGroupSelectMode(null);
+  }, [board]);
+
+  // Auto-clear action toast
+  useEffect(() => {
+    if (!lastActionToast) return;
+    const t = window.setTimeout(() => setActionToast(null), 2600);
+    return () => window.clearTimeout(t);
+  }, [lastActionToast, setActionToast]);
+
+  const groupMergeEnabled = unlockedUiFeatures.includes('group_merge_3_5');
+  const clusters = useMemo(
+    () => (groupMergeEnabled && phase === 'IDLE' ? findMergeGroupClusters(board) : []),
+    [board, groupMergeEnabled, phase]
+  );
+
+  // Count available items on board for order progress
+  const itemCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const cell of getPlayableCells(board)) {
+      if (cell.obstacle === 'NONE' && !cell.isLocked && cell.itemId && !SPAWNERS_BY_ID[cell.itemId]) {
+        map.set(cell.itemId, (map.get(cell.itemId) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [board]);
+
+  if (!anchors) return null;
+
+  const isBoardPlayable = phase === 'IDLE' || phase === 'DRAGGING' || phase === 'FEVER_ACTIVE';
+
+  return (
+    <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
+      {/* 1. Customer Head-Mounted Order Bubbles */}
+      {isBoardPlayable &&
+        orders.slice(0, 3).map((order) => {
+          const pos = anchors.orders[order.id];
+          if (!pos || !pos.visible) return null;
+
+          const fulfillCheck = canFulfillOrder(board, order);
+          const ready = fulfillCheck.canFulfill;
+          const isDragHover = dragHoveredOrderId === order.id;
+
+          const est = estimateOrderScore({
+            order,
+            matchedCells: fulfillCheck.matchedCells,
+            board,
+            jokers,
+            recipeLevels,
+            starterId,
+            stepsLeft,
+            isFeverActive: phase === 'FEVER_ACTIVE',
+            teaBrickActive: teaBrickCharges > 0,
+            comboMult: comboCount > 1 ? 1 + (comboCount - 1) * 0.1 : 1,
+          });
+
+          const wishTopping = order.preferredTopping ? TOPPINGS_BY_ID[order.preferredTopping] : null;
+
+          return (
+            <button
+              key={order.id}
+              type="button"
+              data-testid={`order-bubble-${order.id}`}
+              onClick={() => {
+                if (ready) {
+                  submitOrder(order.id);
+                  onOrderDelivered?.(order.id);
+                }
+              }}
+              style={{
+                left: `${pos.x}px`,
+                top: `${pos.y}px`,
+                transform: 'translate(-50%, -100%)',
+              }}
+              className={`pointer-events-auto absolute flex flex-col items-center gap-0.5 rounded-2xl border-2 border-[#4A3525] px-1.5 py-1 text-xs text-[#4A3525] transition-transform sm:px-2.5 sm:py-1.5 ${
+                ready
+                  ? 'animate-bounce cursor-pointer bg-[#FFF3C4] shadow-[0_4px_0_#4A3525] ring-2 ring-[#E85D4A]'
+                  : isDragHover
+                  ? 'scale-105 bg-[#FFF8EE] shadow-[0_4px_0_#4A3525] ring-2 ring-[#F4B942]'
+                  : 'cursor-default bg-[#FFF8EE]/95 shadow-[0_3px_0_#4A3525]'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                {order.requirements.map((req, rIdx) => {
+                  const reqItem = ITEMS_BY_ID[req.itemId];
+                  const haveCount = Math.min(req.count, itemCounts.get(req.itemId) ?? 0);
+                  return (
+                    <div key={`${req.itemId}-${rIdx}`} className="flex items-center gap-1">
+                      {reqItem && (
+                        <AssetIcon
+                          assetKey={reqItem.assetKey}
+                          alt={reqItem.name}
+                          className="h-5 w-5 object-contain sm:h-7 sm:w-7"
+                        />
+                      )}
+                      <div className="flex flex-col items-start leading-tight">
+                        <span className="max-w-[56px] truncate text-xs font-black sm:max-w-[78px]">
+                          {reqItem?.shortLabel ?? reqItem?.name ?? '飲品'}
+                        </span>
+                        <span className="flex items-center gap-0.5 whitespace-nowrap text-xs font-bold tabular-nums text-[#4A3525]/85 sm:gap-1">
+                          <span>{haveCount}/{req.count}</span>
+                          {rIdx === 0 && (
+                            <>
+                              <Gem className="h-3 w-3 text-[#4A89B8]" />
+                              <span>{formatCompactNumber(est.minScore)}</span>
+                            </>
+                          )}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {(wishTopping || order.rushStepsLeft !== undefined || ready) && (
+                <div className="flex items-center gap-1 text-xs font-bold">
+                  {wishTopping && (
+                    <span className="rounded-full bg-[#EFE2CF] px-1.5 py-0.5 text-xs">
+                      {wishTopping.emoji}
+                    </span>
+                  )}
+                  {order.rushStepsLeft !== undefined && (
+                    <span className="rounded-full bg-[#F7A072] px-1.5 py-0.5 text-xs tabular-nums">
+                      ⚡{order.rushStepsLeft}步
+                    </span>
+                  )}
+                  {ready && (
+                    <span className="rounded-full bg-[#E85D4A] px-2 py-0.5 text-xs font-black text-[#FFF8EE]">
+                      交單
+                    </span>
+                  )}
+                </div>
+              )}
+            </button>
+          );
+        })}
+
+      {/* 2. 3D Recycle Bin Floating Tag */}
+      {isBoardPlayable && anchors.recycleBin.visible && (
+        <div
+          style={{
+            left: `${Math.min(
+              anchors.recycleBin.x,
+              (typeof window !== 'undefined' ? window.innerWidth : 1280) - 48
+            )}px`,
+            top: `${anchors.recycleBin.y}px`,
+            transform: 'translate(-50%, -100%)',
+          }}
+          className="absolute flex items-center gap-1 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#FFF8EE]/95 px-2 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-sm"
+        >
+          <span>回收 +1</span>
+          <Coins className="h-3 w-3 text-[#C27832]" />
+        </div>
+      )}
+
+      {/* 3. Cell Toppings & Terrain Cooldown Micro-Badges */}
+      {isBoardPlayable &&
+        board.map((row, r) =>
+          row.map((cell, c) => {
+            if (cell.terrain === 'VOID') return null;
+            const pos = anchors.cells[`${r},${c}`];
+            if (!pos || !pos.visible) return null;
+            const hasToppings = cell.toppings && cell.toppings.length > 0;
+            const hasCooldown = (cell.terrainCooldown ?? 0) > 0;
+            if (!hasToppings && !hasCooldown) return null;
+
+            return (
+              <div
+                key={`badge-${r}-${c}`}
+                style={{
+                  left: `${pos.x}px`,
+                  top: `${pos.y}px`,
+                  transform: 'translate(-50%, -125%)',
+                }}
+                className="absolute flex items-center gap-0.5"
+              >
+                {cell.toppings?.map((tId, idx) => (
+                  <span
+                    key={`${tId}-${idx}`}
+                    className="rounded-full border border-[#4A3525] bg-[#FFF8EE] px-1 text-xs leading-tight shadow-sm"
+                  >
+                    {TOPPINGS_BY_ID[tId]?.emoji}
+                  </span>
+                ))}
+                {hasCooldown && (
+                  <span className="rounded-full border border-[#4A3525] bg-[#E8D5BE] px-1.5 text-xs font-bold tabular-nums text-[#4A3525]">
+                    {cell.terrainCooldown}
+                  </span>
+                )}
+              </div>
+            );
+          })
+        )}
+
+      {/* 4. Group Merge Floating Pills (✨ 3合1 / ✨ 5合2) */}
+      {!groupSelectMode &&
+        clusters.map((cluster) => {
+          const pos = anchors.cells[`${cluster.anchor.row},${cluster.anchor.col}`];
+          if (!pos || !pos.visible) return null;
+
+          return (
+            <div
+              key={`cluster-${cluster.anchor.row}-${cluster.anchor.col}`}
+              style={{
+                left: `${pos.x}px`,
+                top: `${pos.y}px`,
+                transform: 'translate(-50%, -155%)',
+              }}
+              className="pointer-events-auto absolute flex items-center gap-1"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  triggerGroupMerge(cluster.anchor.row, cluster.anchor.col, '3_TO_1');
+                }}
+                className="rounded-full border-2 border-[#4A3525] bg-[#FFF3C4] px-2.5 py-0.5 text-xs font-black text-[#4A3525] shadow-[0_2px_0_#4A3525] hover:scale-105"
+              >
+                ✨ 3合1
+              </button>
+              {cluster.size >= 5 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGroupSelectMode({
+                      kind: '5_TO_2',
+                      itemId: cluster.itemId,
+                      candidates: cluster.cells,
+                      selected: cluster.consumedCells5,
+                    });
+                  }}
+                  className="rounded-full border-2 border-[#4A3525] bg-[#F4B942] px-2.5 py-0.5 text-xs font-black text-[#4A3525] shadow-[0_2px_0_#4A3525] hover:scale-105"
+                >
+                  ✨ 5合2
+                </button>
+              )}
+            </div>
+          );
+        })}
+
+      {/* Two-step Interactive Group-Merge Selection Highlights */}
+      {groupSelectMode && (
+        <>
+          {groupSelectMode.candidates.map((coord) => {
+            const pos = anchors.cells[`${coord.row},${coord.col}`];
+            if (!pos || !pos.visible) return null;
+            const selIdx = groupSelectMode.selected.findIndex(
+              (s) => s.row === coord.row && s.col === coord.col
+            );
+            const isSelected = selIdx >= 0;
+            return (
+              <button
+                key={`gsel-${coord.row}-${coord.col}`}
+                type="button"
+                onClick={() => {
+                  setGroupSelectMode((prev) => {
+                    if (!prev) return null;
+                    const exists = prev.selected.some(
+                      (s) => s.row === coord.row && s.col === coord.col
+                    );
+                    if (exists) {
+                      return {
+                        ...prev,
+                        selected: prev.selected.filter(
+                          (s) => !(s.row === coord.row && s.col === coord.col)
+                        ),
+                      };
+                    }
+                    const limit = prev.kind === '5_TO_2' ? 5 : 3;
+                    if (prev.selected.length >= limit) return prev;
+                    return { ...prev, selected: [...prev.selected, coord] };
+                  });
+                }}
+                style={{
+                  left: `${pos.x}px`,
+                  top: `${pos.y}px`,
+                  transform: 'translate(-50%, -120%)',
+                }}
+                className={`pointer-events-auto absolute rounded-full border-2 border-[#4A3525] px-2 py-0.5 text-xs font-black ${
+                  isSelected
+                    ? selIdx === 0
+                      ? 'bg-[#E85D4A] text-[#FFF8EE]'
+                      : 'bg-[#F4B942] text-[#4A3525]'
+                    : 'bg-[#FFF8EE] text-[#4A3525]'
+                }`}
+              >
+                {isSelected ? (selIdx === 0 ? '★1' : `✓${selIdx + 1}`) : '選取'}
+              </button>
+            );
+          })}
+          <div className="pointer-events-auto fixed bottom-6 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border-2 border-[#4A3525] bg-[#FFF8EE] px-4 py-2 shadow-[0_4px_0_#4A3525]">
+            <span className="text-xs font-bold text-[#4A3525]">
+              已選 {groupSelectMode.selected.length}/{groupSelectMode.kind === '5_TO_2' ? 5 : 3}
+            </span>
+            <button
+              type="button"
+              disabled={
+                groupSelectMode.selected.length !== (groupSelectMode.kind === '5_TO_2' ? 5 : 3)
+              }
+              onClick={() => {
+                const anchor = groupSelectMode.selected[0];
+                if (anchor) {
+                  triggerGroupMerge(
+                    anchor.row,
+                    anchor.col,
+                    groupSelectMode.kind,
+                    groupSelectMode.selected
+                  );
+                }
+                setGroupSelectMode(null);
+              }}
+              className="rounded-full border border-[#4A3525] bg-[#8CD790] px-3 py-1 text-xs font-black text-[#4A3525] disabled:opacity-45"
+            >
+              確認合成
+            </button>
+            <button
+              type="button"
+              onClick={() => setGroupSelectMode(null)}
+              className="rounded-full border border-[#4A3525] bg-[#E8D5BE] px-3 py-1 text-xs font-bold text-[#4A3525]"
+            >
+              取消
+            </button>
+          </div>
+        </>
+      )}
+
+      {/* 5. Inspected Item / Obstacle Compact Floating Chip */}
+      {inspectedTarget &&
+        anchors.cells[`${inspectedTarget.row},${inspectedTarget.col}`]?.visible && (() => {
+          const pos = anchors.cells[`${inspectedTarget.row},${inspectedTarget.col}`];
+          const itemDef = inspectedTarget.itemId ? ITEMS_BY_ID[inspectedTarget.itemId] : null;
+          const darkRecipe = inspectedTarget.itemId
+            ? DARK_RECIPES_BY_RESULT_ID[inspectedTarget.itemId]
+            : null;
+          const obsGuide =
+            inspectedTarget.obstacle && inspectedTarget.obstacle !== 'NONE'
+              ? OBSTACLE_GUIDE_BY_ID[inspectedTarget.obstacle]
+              : null;
+          const terrainGuide =
+            inspectedTarget.terrain === 'SPIRIT_VEIN' ||
+            inspectedTarget.terrain === 'SCORCHED' ||
+            inspectedTarget.terrain === 'TOXIC_MIST'
+              ? TERRAIN_GUIDE_BY_ID[inspectedTarget.terrain]
+              : null;
+
+          return (
+            <div
+              style={{
+                left: `${pos.x}px`,
+                top: `${pos.y}px`,
+                transform: 'translate(-50%, 16px)',
+              }}
+              className="pointer-events-auto absolute z-30 flex max-w-[240px] flex-col gap-1 rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE] p-2.5 text-xs text-[#4A3525] shadow-[0_4px_0_#4A3525]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-black">
+                  {itemDef
+                    ? `${itemDef.emoji} ${itemDef.name} (Lv.${itemDef.level})`
+                    : obsGuide
+                    ? `${obsGuide.icon} ${obsGuide.title}`
+                    : terrainGuide
+                    ? `${terrainGuide.icon} ${terrainGuide.title}`
+                    : '格子資訊'}
+                </span>
+                <button
+                  type="button"
+                  onClick={clearInspection}
+                  className="rounded-full bg-[#E8D5BE] px-1.5 py-0.5 text-xs font-bold"
+                >
+                  ✕
+                </button>
+              </div>
+              {itemDef && (
+                <p className="text-xs leading-snug text-[#4A3525]/85">{itemDef.description}</p>
+              )}
+              {obsGuide && (
+                <p className="text-xs leading-snug text-[#4A3525]/85">{obsGuide.description}</p>
+              )}
+              {terrainGuide && !obsGuide && (
+                <p className="text-xs leading-snug text-[#4A3525]/85">{terrainGuide.description}</p>
+              )}
+              {darkRecipe && (
+                <button
+                  type="button"
+                  onClick={() => drinkSpecialBrew(inspectedTarget.row, inspectedTarget.col)}
+                  className="mt-1 rounded-xl border border-[#4A3525] bg-[#C7A4E0] px-2.5 py-1 text-xs font-black text-[#4A3525]"
+                >
+                  🍹 喝掉發動：{darkRecipe.skillLabel}
+                </button>
+              )}
+            </div>
+          );
+        })()}
+
+      {/* 6. 3D Joker Tooltip Popover */}
+      {hoveredJokerIndex !== null &&
+        jokers[hoveredJokerIndex] &&
+        anchors.jokers[hoveredJokerIndex]?.visible && (() => {
+          const jDef = JOKERS_BY_ID[jokers[hoveredJokerIndex]];
+          const pos = anchors.jokers[hoveredJokerIndex];
+          if (!jDef) return null;
+          return (
+            <div
+              style={{
+                left: `${pos.x}px`,
+                top: `${pos.y}px`,
+                transform: 'translate(-50%, -115%)',
+              }}
+              className="absolute z-30 w-52 rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE] p-2.5 text-xs text-[#4A3525] shadow-[0_4px_0_#4A3525]"
+            >
+              <div className="font-black">{jDef.name}</div>
+              <div className="mt-0.5 text-xs leading-snug text-[#4A3525]/85">
+                {jDef.description}
+              </div>
+              <div className="mt-1 text-xs font-bold text-[#8C5E35]">左右拖曳可調整順序</div>
+            </div>
+          );
+        })()}
+
+      {/* 7. Floating Score Pop on Merge */}
+      {lastMergeFx &&
+        anchors.cells[`${lastMergeFx.row},${lastMergeFx.col}`]?.visible && (() => {
+          const pos = anchors.cells[`${lastMergeFx.row},${lastMergeFx.col}`];
+          return (
+            <div
+              key={lastMergeFx.id}
+              style={{
+                left: `${pos.x}px`,
+                top: `${pos.y - 36}px`,
+                transform: 'translate(-50%, -50%)',
+              }}
+              className="pointer-events-none absolute z-20 flex animate-bounce items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#FFF3C4] px-2.5 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-sm"
+            >
+              <span>+{lastMergeFx.score}</span>
+              <Gem className="h-3 w-3 text-[#4A89B8]" />
+              {lastMergeFx.badgeText ? <span>· {lastMergeFx.badgeText}</span> : null}
+            </div>
+          );
+        })()}
+
+      {/* 8. Action Toast / Softlock Banner */}
+      {(lastActionToast || softlockWarning) && (
+        <div className="pointer-events-none fixed bottom-5 left-1/2 z-30 -translate-x-1/2 rounded-full border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-4 py-1.5 text-xs font-black text-[#4A3525] shadow-[0_3px_0_#4A3525] sm:text-sm">
+          {softlockWarning ? '盤面擁擠，自動洗牌整理中！' : lastActionToast}
+        </div>
+      )}
+    </div>
+  );
+}

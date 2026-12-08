@@ -1,0 +1,50 @@
+import { audioManager } from '../../audio';
+import { getAssetEntry, shouldRenderRealAsset } from '../../data';
+import { useGameStore } from '../../store/useGameStore';
+
+export function TitleShutterModal() {
+  const phase = useGameStore((s) => s.phase);
+  const unlockShutter = useGameStore((s) => s.unlockShutter);
+
+  if (phase !== 'TITLE_LOCKED') return null;
+
+  const titleCup = getAssetEntry('diorama_title_cup');
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#362519]/45 p-4 backdrop-blur-[2px]">
+      <div className="flex w-full max-w-sm flex-col items-center rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-6 text-center text-[#4A3525] shadow-[0_10px_0_#4A3525]">
+        <div className="mb-2 rounded-full border border-[#4A3525] bg-[#C89B6E] px-3 py-0.5 text-xs font-black text-[#FFF8EE]">
+          巷口靈茶舖 · 2.5D 紙雕茶攤
+        </div>
+
+        <h1 className="text-2xl font-black tracking-tight sm:text-3xl">煉氣打工仔</h1>
+        <p className="mt-1 text-sm font-bold text-[#8C5E35]">搖勻靈茶、拼湊法寶、撐過七日天劫！</p>
+
+        <div className="my-5 flex h-32 w-32 items-center justify-center rounded-2xl border-2 border-[#4A3525]/30 bg-[#F5E6D3] p-3">
+          {shouldRenderRealAsset(titleCup) ? (
+            <img
+              src={titleCup.path}
+              alt="靈茶招牌杯"
+              className="h-full w-full object-contain drop-shadow-md"
+            />
+          ) : (
+            <span className="text-6xl">{titleCup.fallbackEmoji}</span>
+          )}
+        </div>
+
+        <button
+          type="button"
+          data-testid="title-open-btn"
+          onClick={() => {
+            void audioManager.unlock();
+            audioManager.playSfx('sfx_shutter_open');
+            unlockShutter();
+          }}
+          className="w-full cursor-pointer rounded-2xl border-2 border-[#4A3525] bg-[#F4B942] py-3.5 text-base font-black text-[#4A3525] shadow-[0_5px_0_#4A3525] transition-transform hover:scale-[1.02] active:translate-y-1"
+        >
+          拉起鐵捲門開張
+        </button>
+      </div>
+    </div>
+  );
+}

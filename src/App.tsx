@@ -1,3 +1,218 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { audioManager } from './audio';
+import { resolveStageBgm } from './audio/audioManager';
+import {
+  DioramaGameController,
+  type SceneAnchorsSnapshot,
+} from './scene/DioramaGameController';
+import { useGameStore } from './store/useGameStore';
+import { CornerHud } from './ui/CornerHud';
+import { DebugOverlay } from './ui/DebugOverlay';
+import { WorldAnchorsOverlay } from './ui/WorldAnchorsOverlay';
+import { DayGuideModal } from './ui/modals/DayGuideModal';
+import { DialogueModal } from './ui/modals/DialogueModal';
+import { GachaDressingModal } from './ui/modals/GachaDressingModal';
+import { RecipeBookModal } from './ui/modals/RecipeBookModal';
+import { ShopModal } from './ui/modals/ShopModal';
+import { StageSettleModal } from './ui/modals/StageSettleModal';
+import { StarterSelectModal } from './ui/modals/StarterSelectModal';
+import { TitleShutterModal } from './ui/modals/TitleShutterModal';
+
 export function App() {
-  return <div className="h-dvh w-screen overflow-hidden bg-[#362519]" />;
+  const canvasHostRef = useRef<HTMLDivElement | null>(null);
+  const controllerRef = useRef<DioramaGameController | null>(null);
+
+  const [anchors, setAnchors] = useState<SceneAnchorsSnapshot | null>(null);
+  const [hoveredJokerIndex, setHoveredJokerIndex] = useState<number | null>(null);
+  const [webglFailed, setWebglFailed] = useState(false);
+  const [debugDrawerOpen, setDebugDrawerOpen] = useState(false);
+
+  const isDebugEnabled = useMemo(() => {
+    if (import.meta.env.DEV) return true;
+    if (typeof window !== 'undefined') {
+      return new URLSearchParams(window.location.search).get('debug') === '1';
+    }
+    return false;
+  }, []);
+
+  const phase = useGameStore((s) => s.phase);
+  const day = useGameStore((s) => s.day);
+  const board = useGameStore((s) => s.board);
+  const rows = useGameStore((s) => s.rows);
+  const cols = useGameStore((s) => s.cols);
+  const starterId = useGameStore((s) => s.starterId);
+  const orders = useGameStore((s) => s.orders);
+  const jokers = useGameStore((s) => s.jokers);
+  const maxJokerSlots = useGameStore((s) => s.maxJokerSlots);
+  const lastMergeFx = useGameStore((s) => s.lastMergeFx);
+  const inspectedTarget = useGameStore((s) => s.inspectedTarget);
+  const hintPair = useGameStore((s) => s.hintPair);
+  const showGachaDressing = useGameStore((s) => s.showGachaDressing);
+
+  const handleAnchorsUpdate = useCallback((next: SceneAnchorsSnapshot) => {
+    setAnchors(next);
+  }, []);
+
+  // Initialize Three.js Diorama Controller
+  useEffect(() => {
+    const host = canvasHostRef.current;
+    if (!host) return;
+
+    const controller = new DioramaGameController(host, {
+      onTapCell: (row, col) => useGameStore.getState().tapCell(row, col),
+      onDropCell: (fr, fc, tr, tc) => useGameStore.getState().dropItem(fr, fc, tr, tc),
+      onRecycleCell: (row, col) => useGameStore.getState().recycleItem(row, col),
+      onSubmitOrder: (orderId, preferredCell) =>
+        useGameStore.getState().submitOrder(orderId, preferredCell),
+      onSelectOrder: (orderId) => useGameStore.getState().setSelectedOrderId(orderId),
+      onStartDragging: (row, col) => useGameStore.getState().startDragging(row, col),
+      onEndDragging: () => useGameStore.getState().endDragging(),
+      onHoverOrder: (orderId) => useGameStore.getState().setDragHoveredOrderId(orderId),
+      onReorderJokers: (fromIdx, toIdx) =>
+        useGameStore.getState().reorderJokers(fromIdx, toIdx),
+      onHoverJoker: (idx) => setHoveredJokerIndex(idx),
+      onAnchorsUpdate: handleAnchorsUpdate,
+      onWebGLFailed: () => setWebglFailed(true),
+    });
+
+    controllerRef.current = controller;
+
+    return () => {
+      controller.dispose();
+      controllerRef.current = null;
+    };
+  }, [handleAnchorsUpdate]);
+
+  // Sync game state to 3D diorama scene
+  useEffect(() => {
+    controllerRef.current?.syncState({
+      board,
+      rows,
+      cols,
+      starterId,
+      orders,
+      jokers,
+      maxJokerSlots,
+      isFeverActive: phase === 'FEVER_ACTIVE',
+      lastMergeFxId: lastMergeFx?.id ?? 0,
+      lastMergeCoord: lastMergeFx ? { row: lastMergeFx.row, col: lastMergeFx.col } : null,
+      inspectedCoord: inspectedTarget
+        ? { row: inspectedTarget.row, col: inspectedTarget.col }
+        : null,
+      hintPair,
+    });
+  }, [
+    board,
+    rows,
+    cols,
+    starterId,
+    orders,
+    jokers,
+    maxJokerSlots,
+    phase,
+    lastMergeFx,
+    inspectedTarget,
+    hintPair,
+  ]);
+
+  // Fever timer loop
+  useEffect(() => {
+    if (phase !== 'FEVER_ACTIVE') return;
+    let last = performance.now();
+    let raf = 0;
+    const step = (now: number) => {
+      const dt = now - last;
+      last = now;
+      useGameStore.getState().tickFever(dt);
+      if (useGameStore.getState().phase === 'FEVER_ACTIVE') {
+        raf = requestAnimationFrame(step);
+      }
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [phase]);
+
+  // ENV_TICK pendingQueue flush
+  useEffect(() => {
+    if (phase !== 'ENV_TICK') return;
+    const timer = window.setTimeout(() => {
+      useGameStore.getState().flushPendingQueue();
+    }, 280);
+    return () => window.clearTimeout(timer);
+  }, [phase]);
+
+  // Audio BGM & lifecycle wiring
+  useEffect(() => {
+    audioManager.init();
+    return () => {
+      audioManager.destroy();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (showGachaDressing) {
+      audioManager.playBgm('bgm_gacha', 400);
+      return;
+    }
+    if (phase === 'TITLE_LOCKED') {
+      audioManager.duckBgm(false);
+      audioManager.playBgm('bgm_title', 600);
+    } else if (phase === 'STAGE_SETTLE') {
+      audioManager.duckBgm(true);
+    } else if (phase === 'FEVER_ACTIVE') {
+      audioManager.duckBgm(false);
+      audioManager.playBgm('bgm_fever_shaker', 300);
+    } else {
+      audioManager.duckBgm(false);
+      audioManager.playBgm(resolveStageBgm(day), 500);
+    }
+  }, [phase, day, showGachaDressing]);
+
+  return (
+    <main className="relative h-dvh w-screen overflow-hidden bg-[#523724] select-none">
+      {/* 100% Fullscreen Edge-to-Edge Three.js WebGL Canvas */}
+      <div ref={canvasHostRef} className="absolute inset-0 h-full w-full" />
+
+      {/* Graceful WebGL Fallback */}
+      {webglFailed && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#362519]/90 p-6 text-center text-[#FFF8EE]">
+          <div className="max-w-sm rounded-3xl border-2 border-[#FFF8EE]/40 bg-[#4A3525] p-6">
+            <div className="text-3xl">🫖</div>
+            <h2 className="mt-2 text-lg font-black">無法啟動 3D 紙雕畫布</h2>
+            <p className="mt-1 text-xs leading-relaxed text-[#FFF8EE]/80">
+              請確認您的瀏覽器已開啟硬體加速或 WebGL 支援後重新整理頁面。
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* 3D-Projected Diegetic World Anchors (Order Bubbles, 3-to-1/5-to-2, Tooltips) */}
+      <WorldAnchorsOverlay
+        anchors={anchors}
+        hoveredJokerIndex={hoveredJokerIndex}
+        onOrderDelivered={(orderId) => controllerRef.current?.triggerOrderDeliveryFx(orderId)}
+      />
+
+      {/* Ultra-Minimal Floating Corner HUD */}
+      <CornerHud
+        isDebugEnabled={isDebugEnabled}
+        onToggleDebug={() => setDebugDrawerOpen((v) => !v)}
+      />
+
+      {/* Handcrafted Papercraft Modals */}
+      <TitleShutterModal />
+      <StarterSelectModal />
+      <DialogueModal />
+      <StageSettleModal />
+      <ShopModal />
+      <GachaDressingModal />
+      <RecipeBookModal />
+      <DayGuideModal />
+
+      {/* DEV / ?debug=1 Debug Drawer & window.__qiGame bridge */}
+      {isDebugEnabled && (
+        <DebugOverlay open={debugDrawerOpen} onClose={() => setDebugDrawerOpen(false)} />
+      )}
+    </main>
+  );
 }
