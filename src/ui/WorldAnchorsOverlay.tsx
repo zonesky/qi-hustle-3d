@@ -132,29 +132,33 @@ export function WorldAnchorsOverlay({
           const wishTopping = order.preferredTopping ? TOPPINGS_BY_ID[order.preferredTopping] : null;
 
           return (
-            <button
+            <div
               key={order.id}
-              type="button"
-              data-testid={`order-bubble-${order.id}`}
-              onClick={() => {
-                if (ready) {
-                  submitOrder(order.id);
-                  onOrderDelivered?.(order.id);
-                }
-              }}
               style={{
                 left: `${pos.x}px`,
                 top: `${pos.y}px`,
-                transform: 'translate(-50%, -100%)',
+                transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
+                transformOrigin: 'bottom center',
               }}
-              className={`pointer-events-auto absolute flex flex-col items-center gap-0.5 rounded-2xl border-2 border-[#4A3525] px-1.5 py-1 text-xs text-[#4A3525] transition-transform sm:px-2.5 sm:py-1.5 ${
-                ready
-                  ? 'animate-bounce cursor-pointer bg-[#FFF3C4] shadow-[0_4px_0_#4A3525] ring-2 ring-[#E85D4A]'
-                  : isDragHover
-                  ? 'scale-105 bg-[#FFF8EE] shadow-[0_4px_0_#4A3525] ring-2 ring-[#F4B942]'
-                  : 'cursor-default bg-[#FFF8EE]/95 shadow-[0_3px_0_#4A3525]'
-              }`}
+              className="pointer-events-none absolute"
             >
+              <button
+                type="button"
+                data-testid={`order-bubble-${order.id}`}
+                onClick={() => {
+                  if (ready) {
+                    submitOrder(order.id);
+                    onOrderDelivered?.(order.id);
+                  }
+                }}
+                className={`pointer-events-auto flex flex-col items-center gap-0.5 rounded-2xl border-2 border-[#4A3525] px-1.5 py-1 text-xs text-[#4A3525] transition-transform sm:px-2.5 sm:py-1.5 ${
+                  ready
+                    ? 'animate-bounce cursor-pointer bg-[#FFF3C4] shadow-[0_4px_0_#4A3525] ring-2 ring-[#E85D4A]'
+                    : isDragHover
+                    ? 'scale-105 bg-[#FFF8EE] shadow-[0_4px_0_#4A3525] ring-2 ring-[#F4B942]'
+                    : 'cursor-default bg-[#FFF8EE]/95 shadow-[0_3px_0_#4A3525]'
+                }`}
+              >
               <div className="flex flex-wrap items-center justify-center gap-1.5">
                 {order.requirements.map((req, rIdx) => {
                   const reqItem = ITEMS_BY_ID[req.itemId];
@@ -206,7 +210,8 @@ export function WorldAnchorsOverlay({
                   )}
                 </div>
               )}
-            </button>
+              </button>
+            </div>
           );
         })}
 
@@ -219,7 +224,8 @@ export function WorldAnchorsOverlay({
               (typeof window !== 'undefined' ? window.innerWidth : 1280) - 48
             )}px`,
             top: `${anchors.recycleBin.y}px`,
-            transform: 'translate(-50%, -100%)',
+            transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
+            transformOrigin: 'bottom center',
           }}
           className="absolute flex items-center gap-1 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#FFF8EE]/95 px-2 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-sm"
         >
@@ -245,7 +251,8 @@ export function WorldAnchorsOverlay({
                 style={{
                   left: `${pos.x}px`,
                   top: `${pos.y}px`,
-                  transform: 'translate(-50%, -125%)',
+                  transform: 'translate(-50%, -125%) scale(var(--ui-scale))',
+                  transformOrigin: 'bottom center',
                 }}
                 className="absolute flex items-center gap-0.5"
               >
@@ -279,7 +286,8 @@ export function WorldAnchorsOverlay({
               style={{
                 left: `${pos.x}px`,
                 top: `${pos.y}px`,
-                transform: 'translate(-50%, -155%)',
+                transform: 'translate(-50%, -155%) scale(var(--ui-scale))',
+                transformOrigin: 'bottom center',
               }}
               className="pointer-events-auto absolute flex items-center gap-1"
             >
@@ -348,7 +356,8 @@ export function WorldAnchorsOverlay({
                 style={{
                   left: `${pos.x}px`,
                   top: `${pos.y}px`,
-                  transform: 'translate(-50%, -120%)',
+                  transform: 'translate(-50%, -120%) scale(var(--ui-scale))',
+                  transformOrigin: 'bottom center',
                 }}
                 className={`pointer-events-auto absolute rounded-full border-2 border-[#4A3525] px-2 py-0.5 text-xs font-black ${
                   isSelected
@@ -362,7 +371,10 @@ export function WorldAnchorsOverlay({
               </button>
             );
           })}
-          <div className="pointer-events-auto fixed bottom-6 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border-2 border-[#4A3525] bg-[#FFF8EE] px-4 py-2 shadow-[0_4px_0_#4A3525]">
+          <div
+            style={{ transform: 'translateX(-50%) scale(var(--ui-scale))', transformOrigin: 'bottom center' }}
+            className="pointer-events-auto fixed bottom-6 left-1/2 flex items-center gap-2 rounded-full border-2 border-[#4A3525] bg-[#FFF8EE] px-4 py-2 shadow-[0_4px_0_#4A3525]"
+          >
             <span className="text-xs font-bold text-[#4A3525]">
               已選 {groupSelectMode.selected.length}/{groupSelectMode.kind === '5_TO_2' ? 5 : 3}
             </span>
@@ -422,7 +434,8 @@ export function WorldAnchorsOverlay({
               style={{
                 left: `${pos.x}px`,
                 top: `${pos.y}px`,
-                transform: 'translate(-50%, 16px)',
+                transform: 'translate(-50%, 16px) scale(var(--ui-scale))',
+                transformOrigin: 'top center',
               }}
               className="pointer-events-auto absolute z-30 flex max-w-[240px] flex-col gap-1 rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE] p-2.5 text-xs text-[#4A3525] shadow-[0_4px_0_#4A3525]"
             >
@@ -478,7 +491,8 @@ export function WorldAnchorsOverlay({
               style={{
                 left: `${pos.x}px`,
                 top: `${pos.y}px`,
-                transform: 'translate(-50%, -115%)',
+                transform: 'translate(-50%, -115%) scale(var(--ui-scale))',
+                transformOrigin: 'bottom center',
               }}
               className="absolute z-30 w-52 rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE] p-2.5 text-xs text-[#4A3525] shadow-[0_4px_0_#4A3525]"
             >
@@ -501,20 +515,26 @@ export function WorldAnchorsOverlay({
               style={{
                 left: `${pos.x}px`,
                 top: `${pos.y - 36}px`,
-                transform: 'translate(-50%, -50%)',
+                transform: 'translate(-50%, -50%) scale(var(--ui-scale))',
+                transformOrigin: 'center center',
               }}
-              className="pointer-events-none absolute z-20 flex animate-bounce items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#FFF3C4] px-2.5 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-sm"
+              className="pointer-events-none absolute z-20"
             >
-              <span>+{lastMergeFx.score}</span>
-              <Gem className="h-3 w-3 text-[#4A89B8]" />
-              {lastMergeFx.badgeText ? <span>· {lastMergeFx.badgeText}</span> : null}
+              <div className="flex animate-bounce items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#FFF3C4] px-2.5 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-sm">
+                <span>+{lastMergeFx.score}</span>
+                <Gem className="h-3 w-3 text-[#4A89B8]" />
+                {lastMergeFx.badgeText ? <span>· {lastMergeFx.badgeText}</span> : null}
+              </div>
             </div>
           );
         })()}
 
       {/* 8. Action Toast / Softlock Banner */}
       {(lastActionToast || softlockWarning) && (
-        <div className="pointer-events-none fixed bottom-5 left-1/2 z-30 -translate-x-1/2 rounded-full border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-4 py-1.5 text-xs font-black text-[#4A3525] shadow-[0_3px_0_#4A3525] sm:text-sm">
+        <div
+          style={{ transform: 'translateX(-50%) scale(var(--ui-scale))', transformOrigin: 'bottom center' }}
+          className="pointer-events-none fixed bottom-5 left-1/2 z-30 rounded-full border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-4 py-1.5 text-xs font-black text-[#4A3525] shadow-[0_3px_0_#4A3525] sm:text-sm"
+        >
           {softlockWarning ? '盤面擁擠，自動洗牌整理中！' : lastActionToast}
         </div>
       )}

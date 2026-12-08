@@ -12,7 +12,7 @@ export function TitleShutterModal() {
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#362519]/45 p-4 backdrop-blur-[2px]">
-      <div className="flex w-full max-w-sm flex-col items-center rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-6 text-center text-[#4A3525] shadow-[0_10px_0_#4A3525]">
+      <div className="ui-modal-scale flex w-full max-w-sm flex-col items-center rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-6 text-center text-[#4A3525] shadow-[0_10px_0_#4A3525]">
         <div className="mb-2 rounded-full border border-[#4A3525] bg-[#C89B6E] px-3 py-0.5 text-xs font-black text-[#FFF8EE]">
           巷口靈茶舖 · 2.5D 紙雕茶攤
         </div>

@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+:root {
+  --ui-scale: 1;
+}
+
 html,
 body,
 #root {
@@ -18,4 +22,12 @@ body,
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+@layer components {
+  .ui-modal-scale {
+    transform: scale(var(--ui-scale));
+    transform-origin: center center;
+    max-height: calc(92dvh / var(--ui-scale));
+  }
 }

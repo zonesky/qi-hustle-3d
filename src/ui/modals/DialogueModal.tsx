@@ -36,7 +36,7 @@ export function DialogueModal() {
       }}
     >
       <div
-        className="flex w-full max-w-xl items-center gap-3 rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-4 text-[#4A3525] shadow-[0_8px_0_#4A3525]"
+        className="ui-modal-scale origin-bottom flex w-full max-w-xl items-center gap-3 rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-4 text-[#4A3525] shadow-[0_8px_0_#4A3525]"
         onClick={(e) => {
           e.stopPropagation();
           audioManager.playSfx('sfx_ui_click');
