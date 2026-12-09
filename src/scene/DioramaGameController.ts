@@ -217,8 +217,8 @@ export class DioramaGameController {
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x9b8075);
-    this.scene.fog = new THREE.FogExp2(0x9b8075, 0.015);
+    this.scene.background = new THREE.Color(0xc8b39e);
+    this.scene.fog = new THREE.Fog(0xc8b39e, 26, 54);
 
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
@@ -230,12 +230,12 @@ export class DioramaGameController {
         powerPreference: 'high-performance',
         alpha: false,
       });
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
       this.renderer.setSize(width, height);
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 1.08;
+      this.renderer.toneMappingExposure = 1.04;
       this.renderer.domElement.style.display = 'block';
       this.renderer.domElement.style.width = '100%';
       this.renderer.domElement.style.height = '100%';
@@ -265,10 +265,10 @@ export class DioramaGameController {
   }
 
   private setupLighting(): void {
-    const hemi = new THREE.HemisphereLight(0xfff5e4, 0x7c6452, 1.02);
+    const hemi = new THREE.HemisphereLight(0xfff8ec, 0x6b5344, 0.88);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xffe9c8, 1.55);
+    const sun = new THREE.DirectionalLight(0xfff1dc, 1.72);
     sun.position.set(5.5, 11.5, 6.5);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -1093,9 +1093,9 @@ export class DioramaGameController {
       { x: -4.35, z: 1.15, rotY: 0.34 },
     ];
     const mobileCompact: Array<{ x: number; z: number; rotY: number }> = [
-      { x: -2.1, z: -2.42, rotY: 0.08 },
-      { x: 0.0, z: -2.52, rotY: 0.0 },
-      { x: 2.1, z: -2.42, rotY: -0.08 },
+      { x: -2.2, z: 5.0, rotY: 0.1 },
+      { x: 0.0, z: 5.1, rotY: 0.0 },
+      { x: 2.2, z: 5.0, rotY: -0.1 },
     ];
 
     const slots = this.isPortraitLayout ? mobileCompact : desktopQueue;
@@ -1105,7 +1105,8 @@ export class DioramaGameController {
       cust.group.position.set(slot.x, 0.01, slot.z);
       cust.group.rotation.y = slot.rotY;
       if (this.isPortraitLayout) {
-        cust.anchorWorld.set(slot.x, 1.66, slot.z);
+        // Anchor order bubbles cleanly below each customer's standee base so board & Jokers are 100% unobstructed
+        cust.anchorWorld.set(slot.x, 0.0, slot.z + 0.5);
       } else {
         // Anchor to the LEFT of each queued customer so order bubbles stack cleanly down the left lane
         cust.anchorWorld.set(slot.x - 0.68, 1.24, slot.z);
@@ -1167,15 +1168,22 @@ export class DioramaGameController {
     this.camera.updateProjectionMatrix();
 
     if (isPortrait) {
-      // Slightly steeper tilt & pulled back so full board + side recycle bin + customers fit cleanly
+      // Slightly steeper tilt & pulled back so shop counter + Jokers + board + bottom customers fit cleanly
       const distFactor = Math.max(1.0, 0.62 / Math.max(0.36, aspect));
-      this.baseCamPos.set(0.32, 18.0 * distFactor, 15.2 * distFactor);
-      this.baseCamLookAt.set(0.32, 0.25, -0.45);
+      this.baseCamPos.set(0.28, 18.2 * distFactor, 15.6 * distFactor);
+      this.baseCamLookAt.set(0.28, 0.2, 0.35);
     } else {
       // Desktop cozy 39° tilt-shift tabletop perspective (shows board, stall, roof tiles & alley horizon)
       const distScale = Math.max(1.0, 1.38 / Math.max(0.95, aspect));
       this.baseCamPos.set(0.18, 10.5 * distScale, 12.4 * distScale);
       this.baseCamLookAt.set(0.18, 0.82, -1.05);
+    }
+
+    // Keep fog strictly behind the diorama stage regardless of portrait/desktop camera distance
+    if (this.scene.fog instanceof THREE.Fog) {
+      const camDist = this.baseCamPos.distanceTo(this.baseCamLookAt);
+      this.scene.fog.near = camDist + 10;
+      this.scene.fog.far = camDist + 34;
     }
 
     this.camera.position.copy(this.baseCamPos);
