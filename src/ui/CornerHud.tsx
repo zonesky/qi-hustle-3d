@@ -40,14 +40,14 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
   };
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-2.5 sm:p-4">
+    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-2.5 sm:p-5">
       <div className="flex items-start justify-between gap-2">
         {/* Top-Left Compact Handcrafted Wooden Plaque */}
         <div
-          className="pointer-events-auto flex flex-col gap-1.5"
+          className="pointer-events-auto flex min-w-0 max-w-[calc(100%-148px)] flex-col gap-1.5 sm:max-w-none sm:shrink-0"
           style={{ transform: 'scale(var(--ui-scale))', transformOrigin: 'top left' }}
         >
-          <div className="flex flex-wrap items-center gap-2 rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-3 py-2 shadow-[0_4px_0_#4A3525]">
+          <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-2.5 py-1.5 shadow-[0_4px_0_#4A3525] sm:gap-2 sm:px-3 sm:py-2">
             {/* Day Plaque */}
             <div className="flex items-center gap-1 rounded-xl border border-[#4A3525]/35 bg-[#C89B6E] px-2.5 py-0.5 text-xs font-black text-[#FFF8EE] tabular-nums sm:text-sm">
               <span>{day > 7 ? `無盡 D${day}` : `D${day}/7`}</span>
@@ -124,7 +124,7 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
 
         {/* Top-Right Floating Circular Craft Buttons */}
         <div
-          className="pointer-events-auto relative flex items-center gap-2"
+          className="pointer-events-auto relative flex shrink-0 items-center gap-1.5 sm:gap-2"
           style={{ transform: 'scale(var(--ui-scale))', transformOrigin: 'top right' }}
         >
           <button
@@ -133,11 +133,11 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
               audioManager.playSfx('sfx_ui_click');
               setShowGachaDressing(true);
             }}
-            className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-[#4A3525] bg-[#FFF8EE] text-[#4A3525] shadow-[0_3px_0_#4A3525] transition-transform hover:scale-105 active:translate-y-0.5 sm:h-11 sm:w-11"
+            className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#4A3525] bg-[#FFF8EE] text-[#4A3525] shadow-[0_3px_0_#4A3525] transition-transform hover:scale-105 active:translate-y-0.5 sm:h-11 sm:w-11"
             title="衣櫃與扭蛋"
             aria-label="衣櫃與扭蛋"
           >
-            <Shirt className="h-5 w-5" />
+            <Shirt className="h-4 w-4 sm:h-5 sm:w-5" />
           </button>
 
           <button
@@ -146,11 +146,11 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
               audioManager.playSfx('sfx_ui_click');
               setShowRecipeBook(true);
             }}
-            className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-[#4A3525] bg-[#FFF3C4] text-[#4A3525] shadow-[0_3px_0_#4A3525] transition-transform hover:scale-105 active:translate-y-0.5 sm:h-11 sm:w-11"
+            className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#4A3525] bg-[#FFF3C4] text-[#4A3525] shadow-[0_3px_0_#4A3525] transition-transform hover:scale-105 active:translate-y-0.5 sm:h-11 sm:w-11"
             title="靈茶圖鑑"
             aria-label="靈茶圖鑑"
           >
-            <BookOpen className="h-5 w-5" />
+            <BookOpen className="h-4 w-4 sm:h-5 sm:w-5" />
           </button>
 
           <button
@@ -159,22 +159,22 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
               audioManager.playSfx('sfx_ui_click');
               setSettingsOpen((v) => !v);
             }}
-            className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-[#4A3525] bg-[#F5E6D3] text-[#4A3525] shadow-[0_3px_0_#4A3525] transition-transform hover:scale-105 active:translate-y-0.5 sm:h-11 sm:w-11"
+            className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#4A3525] bg-[#F5E6D3] text-[#4A3525] shadow-[0_3px_0_#4A3525] transition-transform hover:scale-105 active:translate-y-0.5 sm:h-11 sm:w-11"
             title="設定與指南"
             aria-label="設定與指南"
           >
-            <Settings className="h-5 w-5" />
+            <Settings className="h-4 w-4 sm:h-5 sm:w-5" />
           </button>
 
           {isDebugEnabled && (
             <button
               type="button"
               onClick={onToggleDebug}
-              className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-[#4A3525] bg-[#EFE3F7] text-[#4A3525] shadow-[0_3px_0_#4A3525] transition-transform hover:scale-105 active:translate-y-0.5 sm:h-11 sm:w-11"
+              className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#4A3525] bg-[#EFE3F7] text-[#4A3525] shadow-[0_3px_0_#4A3525] transition-transform hover:scale-105 active:translate-y-0.5 sm:h-11 sm:w-11"
               title="Debug 面板"
               aria-label="Debug 面板"
             >
-              <Bug className="h-5 w-5" />
+              <Bug className="h-4 w-4 sm:h-5 sm:w-5" />
             </button>
           )}
 

@@ -127,38 +127,89 @@ async function main() {
             }
           }
         }
+        // Tap spawner until at least one mergeable pair of tea_1 or tea_2 exists
+        let pairToMerge: [{ row: number; col: number }, { row: number; col: number }] | null = null;
         if (spawnerCoord) {
-          stBefore.tapCell(spawnerCoord.row, spawnerCoord.col);
-          stBefore.tapCell(spawnerCoord.row, spawnerCoord.col);
-        }
-        const stAfterTap = g.store.getState();
-        // Find two matching tea_1 items to merge
-        const tea1s: Array<{ row: number; col: number }> = [];
-        for (const row of stAfterTap.board) {
-          for (const cell of row) {
-            if (cell.itemId === 'tea_1') {
-              tea1s.push({ row: cell.row, col: cell.col });
+          for (let attempt = 0; attempt < 6; attempt++) {
+            const cur = g.store.getState();
+            cur.tapCell(spawnerCoord.row, spawnerCoord.col);
+            const after = g.store.getState();
+            const byId = new Map<string, Array<{ row: number; col: number }>>();
+            for (const row of after.board) {
+              for (const cell of row) {
+                if (
+                  cell.obstacle === 'NONE' &&
+                  !cell.isLocked &&
+                  (cell.itemId === 'tea_1' || cell.itemId === 'tea_2')
+                ) {
+                  const list = byId.get(cell.itemId) ?? [];
+                  list.push({ row: cell.row, col: cell.col });
+                  byId.set(cell.itemId, list);
+                }
+              }
             }
+            for (const list of byId.values()) {
+              if (list.length >= 2) {
+                pairToMerge = [list[0], list[1]];
+                break;
+              }
+            }
+            if (pairToMerge) break;
           }
         }
-        if (tea1s.length >= 2) {
-          stAfterTap.dropItem(tea1s[0].row, tea1s[0].col, tea1s[1].row, tea1s[1].col);
+        const stAfterTap = g.store.getState();
+        if (pairToMerge) {
+          stAfterTap.dropItem(
+            pairToMerge[0].row,
+            pairToMerge[0].col,
+            pairToMerge[1].row,
+            pairToMerge[1].col
+          );
         }
         const stAfterMerge = g.store.getState();
         return {
           spawnerFound: Boolean(spawnerCoord),
           stepsBefore,
           stepsAfterTap: stAfterTap.stepsLeft,
-          tea1CountBeforeMerge: tea1s.length,
+          mergedPairFound: Boolean(pairToMerge),
           stageScoreAfterMerge: stAfterMerge.stageScore,
         };
       });
 
-      await page.waitForTimeout(450);
+      await page.waitForTimeout(350);
+      const mergePopupVisibleInitially = await page
+        .locator('[data-testid="merge-score-popup"]')
+        .isVisible();
       await page.screenshot({ path: 'qa_output/desktop_1080p.png' });
+      await page.waitForTimeout(1250);
+      const mergePopupDismissed = !(await page
+        .locator('[data-testid="merge-score-popup"]')
+        .isVisible());
 
-      // Spawn two items and capture MID-DRAG preview over a mergeable target cell
-      const dragCoords = await page.evaluate(() => {
+      // Verify a subsequent non-merge drag/cancel (IDLE -> DRAGGING -> IDLE) does NOT resurrect the dismissed popup
+      await page.evaluate(() => {
+        const g = (window as unknown as {
+          __qiGame: {
+            store: {
+              getState: () => {
+                startDragging: () => void;
+                endDragging: () => void;
+              };
+            };
+          };
+        }).__qiGame;
+        g.store.getState().startDragging();
+        g.store.getState().endDragging();
+      });
+      await page.waitForTimeout(200);
+      const mergePopupNotResurrected = !(await page
+        .locator('[data-testid="merge-score-popup"]')
+        .isVisible());
+
+      // Spawn items and capture:
+      // (a) MID-DRAG reachable multi-tile path preview -> qa_output/desktop_drag_path.png
+      // (b) MID-DRAG blocked target preview -> qa_output/desktop_drag_blocked.png
+      const dragScenarios = await page.evaluate(() => {
         const w = window as unknown as {
           __qiGame: {
             store: {
@@ -170,6 +221,9 @@ async function main() {
           };
           __qiAnchors?: { cells: Record<string, { x: number; y: number; visible: boolean }> };
         };
+
+        type CellLite = { row: number; col: number; itemId: string | null; isLocked: boolean; obstacle: string; terrain: string };
+
         const st = w.__qiGame.store.getState();
         let spawnerCoord: { row: number; col: number } | null = null;
         for (const row of st.board) {
@@ -180,58 +234,122 @@ async function main() {
           }
         }
         if (spawnerCoord) {
-          st.tapCell(spawnerCoord.row, spawnerCoord.col);
-          st.tapCell(spawnerCoord.row, spawnerCoord.col);
-          st.tapCell(spawnerCoord.row, spawnerCoord.col);
+          for (let i = 0; i < 6; i++) {
+            st.tapCell(spawnerCoord.row, spawnerCoord.col);
+          }
         }
+
         const st2 = w.__qiGame.store.getState();
-        const movableByItem = new Map<string, Array<{ row: number; col: number }>>();
-        let emptyTarget: { row: number; col: number } | null = null;
+        const movables: CellLite[] = [];
+        const validTargets: CellLite[] = [];
         for (const row of st2.board) {
           for (const cell of row) {
             if (cell.terrain === 'VOID' || cell.isLocked || cell.obstacle !== 'NONE') continue;
-            if (!cell.itemId && !emptyTarget) {
-              emptyTarget = { row: cell.row, col: cell.col };
-            } else if (cell.itemId && !cell.itemId.startsWith('spawner_')) {
-              const list = movableByItem.get(cell.itemId) ?? [];
-              list.push({ row: cell.row, col: cell.col });
-              movableByItem.set(cell.itemId, list);
+            validTargets.push(cell);
+            if (cell.itemId && !cell.itemId.startsWith('spawner_')) {
+              movables.push(cell);
             }
           }
         }
-        let from: { row: number; col: number } | null = null;
-        let to: { row: number; col: number } | null = null;
-        for (const list of movableByItem.values()) {
-          if (list.length >= 2) {
-            from = list[0];
-            to = list[1];
-            break;
+
+        let reachPair: { from: CellLite; to: CellLite } | null = null;
+        let blockedPair: { from: CellLite; to: CellLite } | null = null;
+
+        const rows = st2.board.length;
+        const cols = st2.board[0]?.length ?? 0;
+        const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+
+        for (const src of movables) {
+          // BFS reachability from src
+          const vis = Array.from({ length: rows }, () => Array<boolean>(cols).fill(false));
+          const q: Array<[number, number]> = [[src.row, src.col]];
+          vis[src.row][src.col] = true;
+          const reachableSet = new Set<string>();
+          while (q.length > 0) {
+            const [r, c] = q.shift()!;
+            for (const [dr, dc] of dirs) {
+              const nr = r + dr;
+              const nc = c + dc;
+              if (nr < 0 || nr >= rows || nc < 0 || nc >= cols || vis[nr][nc]) continue;
+              const ncCell = st2.board[nr][nc];
+              if (ncCell.terrain !== 'VOID' && !ncCell.isLocked && ncCell.obstacle === 'NONE') {
+                reachableSet.add(`${nr},${nc}`);
+                if (ncCell.itemId === null) {
+                  vis[nr][nc] = true;
+                  q.push([nr, nc]);
+                }
+              }
+            }
+          }
+
+          for (const dst of validTargets) {
+            if (src.row === dst.row && src.col === dst.col) continue;
+            const dist = Math.abs(src.row - dst.row) + Math.abs(src.col - dst.col);
+            const reachable = reachableSet.has(`${dst.row},${dst.col}`);
+            if (reachable && dist >= 2) {
+              if (!reachPair || dst.itemId === src.itemId) {
+                reachPair = { from: src, to: dst };
+              }
+            } else if (!reachable && !blockedPair && dist >= 2) {
+              blockedPair = { from: src, to: dst };
+            }
           }
         }
-        if (!from) {
-          const firstList = movableByItem.values().next().value;
-          if (firstList && firstList.length > 0 && emptyTarget) {
-            from = firstList[0];
-            to = emptyTarget;
+
+        // Fallback for blocked pair: any locked/obstacle cell
+        if (!blockedPair && movables.length > 0) {
+          for (const row of st2.board) {
+            for (const cell of row) {
+              if (cell.terrain !== 'VOID' && (cell.isLocked || cell.obstacle !== 'NONE')) {
+                blockedPair = { from: movables[0], to: cell };
+                break;
+              }
+            }
+            if (blockedPair) break;
           }
         }
+
         const anchors = w.__qiAnchors?.cells ?? {};
         return {
-          from: from ? anchors[`${from.row},${from.col}`] ?? null : null,
-          to: to ? anchors[`${to.row},${to.col}`] ?? null : null,
+          reachable: reachPair
+            ? {
+                from: anchors[`${reachPair.from.row},${reachPair.from.col}`] ?? null,
+                to: anchors[`${reachPair.to.row},${reachPair.to.col}`] ?? null,
+              }
+            : null,
+          blocked: blockedPair
+            ? {
+                from: anchors[`${blockedPair.from.row},${blockedPair.from.col}`] ?? null,
+                to: anchors[`${blockedPair.to.row},${blockedPair.to.col}`] ?? null,
+              }
+            : null,
         };
       });
 
       await page.waitForTimeout(300);
-      if (dragCoords.from && dragCoords.to) {
-        await page.mouse.move(dragCoords.from.x, dragCoords.from.y);
+      if (dragScenarios.reachable?.from && dragScenarios.reachable?.to) {
+        await page.mouse.move(dragScenarios.reachable.from.x, dragScenarios.reachable.from.y);
         await page.mouse.down();
-        await page.mouse.move(dragCoords.to.x, dragCoords.to.y, { steps: 12 });
+        await page.mouse.move(dragScenarios.reachable.to.x, dragScenarios.reachable.to.y, { steps: 12 });
         await page.waitForTimeout(250);
-        await page.screenshot({ path: 'qa_output/desktop_drag_preview.png' });
+        await page.screenshot({ path: 'qa_output/desktop_drag_path.png' });
         await page.mouse.up();
       } else {
-        await page.screenshot({ path: 'qa_output/desktop_drag_preview.png' });
+        await page.screenshot({ path: 'qa_output/desktop_drag_path.png' });
+      }
+
+      await page.waitForTimeout(200);
+      let blockedPillVisible = false;
+      if (dragScenarios.blocked?.from && dragScenarios.blocked?.to) {
+        await page.mouse.move(dragScenarios.blocked.from.x, dragScenarios.blocked.from.y);
+        await page.mouse.down();
+        await page.mouse.move(dragScenarios.blocked.to.x, dragScenarios.blocked.to.y, { steps: 12 });
+        await page.waitForTimeout(250);
+        blockedPillVisible = await page.locator('[data-testid="blocked-corridor-pill"]').isVisible();
+        await page.screenshot({ path: 'qa_output/desktop_drag_blocked.png' });
+        await page.mouse.up();
+      } else {
+        await page.screenshot({ path: 'qa_output/desktop_drag_blocked.png' });
       }
 
       // Check Shop & Stage Settle Win
@@ -288,6 +406,10 @@ async function main() {
         desktopLayout,
         mobileLayout,
         gameplayResult,
+        blockedPillVisible,
+        mergePopupVisibleInitially,
+        mergePopupDismissed,
+        mergePopupNotResurrected,
       };
       console.log(JSON.stringify(report, null, 2));
 
@@ -300,7 +422,11 @@ async function main() {
         mobileLayout.canvasHeight !== 844 ||
         mobileLayout.scrollWidth > mobileLayout.clientWidth ||
         desktopLayout.orderBubbles < 1 ||
-        mobileLayout.orderBubbles < 1
+        mobileLayout.orderBubbles < 1 ||
+        gameplayResult.stageScoreAfterMerge <= 0 ||
+        !mergePopupVisibleInitially ||
+        !mergePopupDismissed ||
+        !mergePopupNotResurrected
       ) {
         process.exitCode = 1;
       }

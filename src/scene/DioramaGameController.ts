@@ -5,12 +5,21 @@ import {
   STARTERS_BY_ID,
   getTuning,
 } from '../data';
-import { canFulfillOrder, canMergeItems } from '../engine';
+import {
+  canFulfillOrder,
+  canMergeItems,
+  doesPathTouchSpiritVein,
+  findCorridorPath,
+} from '../engine';
 import type { BoardCell, CustomerOrder, GridCoord, StarterId } from '../types/board';
 import {
   clearAndDisposeGroup,
   createAwningStripeTexture,
+  createBlockedRouteVisual,
+  createCorridorPathVisual,
   createDieCutPapercraftMesh,
+  createPapercraftCashRegister,
+  createPapercraftTrashCan,
   createShopSignTexture,
   createSkyGradientTexture,
   createSoftDustTexture,
@@ -33,6 +42,8 @@ export interface SceneAnchorsSnapshot {
   jokers: Record<number, ScreenAnchor>;
   recycleBin: ScreenAnchor;
   bobo: ScreenAnchor;
+  isPortrait: boolean;
+  blockedHint: ScreenAnchor | null;
 }
 
 export interface DioramaCallbacks {
@@ -150,8 +161,15 @@ export class DioramaGameController {
   private dragProxyGroup: THREE.Group | null = null;
   private dragShadowMesh: THREE.Mesh | null = null;
   private dragBeamMesh: THREE.Mesh | null = null;
+  private dragPathGroup = new THREE.Group();
+  private dragCorridorPaths = new Map<string, GridCoord[] | null>();
+  private lastPathHoverKey = '';
+  private recycleLidPivot: THREE.Group | null = null;
+  private recycleGlowRing: THREE.Mesh | null = null;
+  private recycleLidOpenProgress = 0;
   private recycleBinWorldPos = new THREE.Vector3(3.6, 0.4, 2.4);
   private boboWorldPos = new THREE.Vector3(-3.1, 2.08, -4.52);
+  private isPortraitLayout = false;
 
   private particleBursts: ParticleBurst[] = [];
   private shakeIntensity = 0;
@@ -236,6 +254,7 @@ export class DioramaGameController {
     this.rootGroup.add(this.recycleBinGroup);
     this.rootGroup.add(this.customersGroup);
     this.rootGroup.add(this.effectsGroup);
+    this.effectsGroup.add(this.dragPathGroup);
 
     this.setupLighting();
     this.buildEnvironmentStage();
@@ -555,6 +574,12 @@ export class DioramaGameController {
     this.boboGroup = bobo;
     this.boboWorldPos.set(-3.1, 2.08, -4.52);
 
+    // 7b. 3D Miniature Vintage Cash Register on the counter next to Bobo
+    const cashRegister = createPapercraftCashRegister();
+    cashRegister.position.set(-2.02, 0.965, -3.55);
+    cashRegister.rotation.y = 0.16;
+    this.shopStageGroup.add(cashRegister);
+
     // Warm floating bokeh dust motes
     const dustCount = 48;
     const dustPositions = new Float32Array(dustCount * 3);
@@ -579,35 +604,11 @@ export class DioramaGameController {
 
   private buildRecycleBin(): void {
     clearAndDisposeGroup(this.recycleBinGroup);
-    const binGroup = new THREE.Group();
-
-    const trayBase = new THREE.Mesh(
-      new THREE.BoxGeometry(0.95, 0.34, 0.95),
-      new THREE.MeshStandardMaterial({ color: 0xa63429, roughness: 0.65 })
-    );
-    trayBase.position.y = 0.17;
-    trayBase.castShadow = true;
-    trayBase.receiveShadow = true;
-    binGroup.add(trayBase);
-
-    const rim = new THREE.Mesh(
-      new THREE.BoxGeometry(1.04, 0.08, 1.04),
-      new THREE.MeshStandardMaterial({ color: 0x4a3525, roughness: 0.75 })
-    );
-    rim.position.y = 0.34;
-    rim.castShadow = true;
-    binGroup.add(rim);
-
-    const icon = createDieCutPapercraftMesh({
-      assetKey: 'ui_recycle_tray',
-      width: 0.84,
-      height: 0.84,
-      tiltX: -0.35,
-    });
-    icon.position.set(0, 0.35, 0);
-    binGroup.add(icon);
-
-    this.recycleBinGroup.add(binGroup);
+    const { group, lidPivot, glowRing } = createPapercraftTrashCan();
+    this.recycleLidPivot = lidPivot;
+    this.recycleGlowRing = glowRing;
+    this.recycleLidOpenProgress = 0;
+    this.recycleBinGroup.add(group);
     this.positionSideProps();
   }
 
@@ -1039,13 +1040,8 @@ export class DioramaGameController {
       this.customerMeshes.clear();
       this.anchorsDirty = true;
 
-      const positions = [-1.95, 0.0, 1.95];
-      orders.slice(0, 3).forEach((order, idx) => {
-        const x = positions[idx] ?? 0;
-        const z = -2.42;
+      orders.slice(0, 3).forEach((order) => {
         const group = new THREE.Group();
-        group.position.set(x, 0.01, z);
-
         const standBase = createWoodenStandBase(0.84, 0.50);
         group.add(standBase);
 
@@ -1066,11 +1062,12 @@ export class DioramaGameController {
         const ready = canFulfillOrder(board, order).canFulfill;
         this.customerMeshes.set(order.id, {
           group,
-          anchorWorld: new THREE.Vector3(x, 1.54, z),
+          anchorWorld: new THREE.Vector3(0, 1.54, 0),
           ready,
           order,
         });
       });
+      this.layoutCustomers();
     }
 
     // Trigger merge particle burst & micro-shake on new merge
@@ -1087,6 +1084,35 @@ export class DioramaGameController {
         this.shakeIntensity = Math.min(0.08, this.shakeIntensity + 0.035);
       }
     }
+  }
+
+  private layoutCustomers(): void {
+    const desktopQueue: Array<{ x: number; z: number; rotY: number }> = [
+      { x: -2.75, z: -2.45, rotY: 0.22 },
+      { x: -3.95, z: -0.75, rotY: 0.34 },
+      { x: -4.35, z: 1.15, rotY: 0.34 },
+    ];
+    const mobileCompact: Array<{ x: number; z: number; rotY: number }> = [
+      { x: -2.1, z: -2.42, rotY: 0.08 },
+      { x: 0.0, z: -2.52, rotY: 0.0 },
+      { x: 2.1, z: -2.42, rotY: -0.08 },
+    ];
+
+    const slots = this.isPortraitLayout ? mobileCompact : desktopQueue;
+    let idx = 0;
+    this.customerMeshes.forEach((cust) => {
+      const slot = slots[idx] ?? slots[slots.length - 1];
+      cust.group.position.set(slot.x, 0.01, slot.z);
+      cust.group.rotation.y = slot.rotY;
+      if (this.isPortraitLayout) {
+        cust.anchorWorld.set(slot.x, 1.66, slot.z);
+      } else {
+        // Anchor to the LEFT of each queued customer so order bubbles stack cleanly down the left lane
+        cust.anchorWorld.set(slot.x - 0.68, 1.24, slot.z);
+      }
+      idx++;
+    });
+    this.anchorsDirty = true;
   }
 
   public triggerOrderDeliveryFx(orderId: string): void {
@@ -1133,6 +1159,8 @@ export class DioramaGameController {
     const h = Math.max(1, this.container.clientHeight);
     const aspect = w / h;
     const isPortrait = aspect < 0.85;
+    const portraitChanged = isPortrait !== this.isPortraitLayout;
+    this.isPortraitLayout = isPortrait;
 
     this.camera.aspect = aspect;
     this.camera.fov = isPortrait ? 31 : 28.5;
@@ -1152,6 +1180,9 @@ export class DioramaGameController {
 
     this.camera.position.copy(this.baseCamPos);
     this.camera.lookAt(this.baseCamLookAt);
+    if (portraitChanged) {
+      this.layoutCustomers();
+    }
     this.anchorsDirty = true;
   }
 
@@ -1236,7 +1267,7 @@ export class DioramaGameController {
     return this.currentBoard[this.pointerDownCell.row]?.[this.pointerDownCell.col]?.itemId ?? null;
   }
 
-  private getDragTargetKind(r: number, c: number): 'none' | 'merge' | 'move' {
+  private getDragTargetKind(r: number, c: number): 'none' | 'merge' | 'move' | 'blocked' {
     if (!this.isDragging || this.pointerDownKind !== 'cell' || !this.pointerDownCell) {
       return 'none';
     }
@@ -1246,18 +1277,100 @@ export class DioramaGameController {
     const draggedId = this.getDraggedItemId();
     const targetCell = this.currentBoard[r]?.[c];
     if (!draggedId || !targetCell || targetCell.terrain === 'VOID' || targetCell.isLocked) {
-      return 'none';
+      return 'blocked';
     }
     if (targetCell.obstacle !== 'NONE') {
-      return 'none';
+      return 'blocked';
+    }
+    const path = this.getCachedCorridorPath(r, c);
+    if (!path) {
+      return 'blocked';
     }
     if (targetCell.itemId) {
       const mergeCheck = canMergeItems(draggedId, targetCell.itemId);
       if (mergeCheck.canMerge) return 'merge';
       if (!SPAWNERS_BY_ID[targetCell.itemId]) return 'move';
-      return 'none';
+      return 'blocked';
     }
     return 'move';
+  }
+
+  private getCachedCorridorPath(r: number, c: number): GridCoord[] | null {
+    const key = `${r},${c}`;
+    if (this.dragCorridorPaths.has(key)) {
+      return this.dragCorridorPaths.get(key) ?? null;
+    }
+    if (!this.pointerDownCell) return null;
+    const p = findCorridorPath(this.currentBoard, this.pointerDownCell, { row: r, col: c });
+    this.dragCorridorPaths.set(key, p);
+    return p;
+  }
+
+  private computeDragReachability(): void {
+    this.dragCorridorPaths.clear();
+    if (!this.pointerDownCell) return;
+    for (let r = 0; r < this.rows; r++) {
+      for (let c = 0; c < this.cols; c++) {
+        if (r === this.pointerDownCell.row && c === this.pointerDownCell.col) continue;
+        const p = findCorridorPath(this.currentBoard, this.pointerDownCell, { row: r, col: c });
+        this.dragCorridorPaths.set(`${r},${c}`, p);
+      }
+    }
+  }
+
+  private rebuildDragPathVisual(): void {
+    const hoverKey =
+      this.isDragging && this.hoveredCell ? `${this.hoveredCell.row},${this.hoveredCell.col}` : '';
+    if (hoverKey === this.lastPathHoverKey) return;
+    this.lastPathHoverKey = hoverKey;
+    clearAndDisposeGroup(this.dragPathGroup);
+    this.anchorsDirty = true;
+
+    if (!this.isDragging || this.pointerDownKind !== 'cell' || !this.pointerDownCell || !this.hoveredCell) {
+      return;
+    }
+    const { row: hr, col: hc } = this.hoveredCell;
+    if (hr === this.pointerDownCell.row && hc === this.pointerDownCell.col) {
+      return;
+    }
+
+    const fromVis = this.cellVisuals.get(`${this.pointerDownCell.row},${this.pointerDownCell.col}`);
+    const toVis = this.cellVisuals.get(`${hr},${hc}`);
+    if (!fromVis || !toVis) return;
+
+    const kind = this.getDragTargetKind(hr, hc);
+    if (kind === 'blocked' || kind === 'none') {
+      const blockedMesh = createBlockedRouteVisual(fromVis.worldPos, toVis.worldPos);
+      this.dragPathGroup.add(blockedMesh);
+      return;
+    }
+
+    const path = this.getCachedCorridorPath(hr, hc);
+    if (!path || path.length < 2) return;
+
+    const points: THREE.Vector3[] = [];
+    const spiritVeinIndices: number[] = [];
+    const touchesVein = doesPathTouchSpiritVein(this.currentBoard, path);
+
+    path.forEach((coord) => {
+      const vis = this.cellVisuals.get(`${coord.row},${coord.col}`);
+      if (vis) {
+        points.push(vis.worldPos);
+        if (touchesVein && this.currentBoard[coord.row]?.[coord.col]?.terrain === 'SPIRIT_VEIN') {
+          spiritVeinIndices.push(points.length - 1);
+        }
+      }
+    });
+
+    if (points.length >= 2) {
+      const colorHex = kind === 'merge' ? 0xffd24c : 0x4de896;
+      const pathVisual = createCorridorPathVisual({
+        points,
+        colorHex,
+        spiritVeinIndices,
+      });
+      this.dragPathGroup.add(pathVisual);
+    }
   }
 
   private updateCellHighlightVisual(
@@ -1289,11 +1402,39 @@ export class DioramaGameController {
         ringMat.opacity = 0.95;
         return;
       }
-      padMat.color.setHex(0xf4a261);
-      padMat.opacity = 0.22;
-      ringMat.color.setHex(0xe76f51);
-      ringMat.opacity = 0.6;
+      if (kind === 'blocked') {
+        padMat.color.setHex(0xe8483c);
+        padMat.opacity = 0.42;
+        ringMat.color.setHex(0xd62828);
+        ringMat.opacity = 0.96;
+        return;
+      }
+      padMat.opacity = 0;
+      ringMat.opacity = 0;
       return;
+    }
+
+    if (this.isDragging && this.pointerDownKind === 'cell' && this.pointerDownCell) {
+      const isSource = this.pointerDownCell.row === r && this.pointerDownCell.col === c;
+      if (!isSource) {
+        const kind = this.getDragTargetKind(r, c);
+        if (kind === 'merge') {
+          padMat.color.setHex(0xffd24c);
+          padMat.opacity = 0.24;
+          ringMat.color.setHex(0xf4b942);
+          ringMat.opacity = 0.58;
+          return;
+        }
+        if (kind === 'blocked') {
+          const cell = this.currentBoard[r]?.[c];
+          if (cell && cell.terrain !== 'VOID' && !cell.isLocked && cell.obstacle === 'NONE') {
+            padMat.color.setHex(0x2a1d15);
+            padMat.opacity = 0.24;
+            ringMat.opacity = 0;
+            return;
+          }
+        }
+      }
     }
 
     if (isHovered) {
@@ -1392,8 +1533,10 @@ export class DioramaGameController {
           cell.obstacle === 'NONE'
         ) {
           this.isDragging = true;
+          this.computeDragReachability();
           this.callbacks.onStartDragging(this.pointerDownCell.row, this.pointerDownCell.col);
           this.createDragProxy(cell.itemId);
+          this.refreshDragHighlights();
         }
       } else if (
         this.pointerDownKind === 'joker' &&
@@ -1433,7 +1576,13 @@ export class DioramaGameController {
             : 'none';
           const sMat = this.dragShadowMesh.material as THREE.MeshBasicMaterial;
           sMat.color.setHex(
-            kind === 'merge' ? 0xffc400 : kind === 'move' ? 0x2ecc71 : 0x362519
+            kind === 'merge'
+              ? 0xffc400
+              : kind === 'move'
+              ? 0x2ecc71
+              : kind === 'blocked'
+              ? 0xe8483c
+              : 0x362519
           );
           sMat.opacity = kind !== 'none' ? 0.65 : 0.35;
         }
@@ -1445,12 +1594,19 @@ export class DioramaGameController {
             : 'none';
           const bMat = this.dragBeamMesh.material as THREE.MeshBasicMaterial;
           bMat.color.setHex(
-            kind === 'merge' ? 0xffe047 : kind === 'move' ? 0x5ee890 : 0xfff8ee
+            kind === 'merge'
+              ? 0xffe047
+              : kind === 'move'
+              ? 0x5ee890
+              : kind === 'blocked'
+              ? 0xff5a4f
+              : 0xfff8ee
           );
           bMat.opacity = kind !== 'none' ? 0.42 : 0.18;
         }
       }
 
+      this.rebuildDragPathVisual();
       this.refreshDragHighlights();
 
       // Highlight hovered customer standee & recycle bin
@@ -1458,7 +1614,7 @@ export class DioramaGameController {
         const isTarget = id === this.hoveredOrderId;
         cust.group.scale.setScalar(isTarget ? 1.07 : 1.0);
       });
-      this.recycleBinGroup.scale.setScalar(this.hoveredRecycle ? 1.15 : 1.0);
+      this.recycleBinGroup.scale.setScalar(this.hoveredRecycle ? 1.08 : 1.0);
     }
   };
 
@@ -1540,6 +1696,10 @@ export class DioramaGameController {
     this.hoveredCell = null;
     this.hoveredRecycle = false;
     this.recycleBinGroup.scale.setScalar(1.0);
+    this.dragCorridorPaths.clear();
+    this.lastPathHoverKey = '';
+    clearAndDisposeGroup(this.dragPathGroup);
+    this.anchorsDirty = true;
     this.customerMeshes.forEach((cust) => {
       cust.group.scale.setScalar(1.0);
     });
@@ -1666,6 +1826,30 @@ export class DioramaGameController {
         });
       }
 
+      // Trash can flip-top lid & warm floor glow animation
+      if (this.recycleLidPivot) {
+        const openTarget = this.isDragging && this.hoveredRecycle ? 1 : 0;
+        if (this.reducedMotion) {
+          this.recycleLidOpenProgress = openTarget;
+        } else {
+          this.recycleLidOpenProgress += (openTarget - this.recycleLidOpenProgress) * Math.min(1, dt * 14);
+        }
+        this.recycleLidPivot.rotation.x = -0.78 * this.recycleLidOpenProgress;
+      }
+      if (this.recycleGlowRing) {
+        const gMat = this.recycleGlowRing.material as THREE.MeshBasicMaterial;
+        const glowTarget = this.isDragging && this.hoveredRecycle ? 0.68 : 0;
+        if (this.reducedMotion) {
+          gMat.opacity = glowTarget;
+        } else {
+          gMat.opacity += (glowTarget - gMat.opacity) * Math.min(1, dt * 14);
+        }
+        const pulse = this.isDragging && this.hoveredRecycle && !this.reducedMotion
+          ? 1.04 + Math.sin(elapsed * 7) * 0.05
+          : 1.0;
+        this.recycleGlowRing.scale.setScalar(pulse);
+      }
+
       // Dust motes drift
       if (this.dustPoints && !this.reducedMotion) {
         this.dustPoints.rotation.y = Math.sin(elapsed * 0.08) * 0.06;
@@ -1752,14 +1936,31 @@ export class DioramaGameController {
           jokers[idx] = this.projectToScreen(slot.worldPos);
         });
 
+        let blockedHint: ScreenAnchor | null = null;
+        if (
+          this.isDragging &&
+          this.pointerDownKind === 'cell' &&
+          this.hoveredCell &&
+          this.getDragTargetKind(this.hoveredCell.row, this.hoveredCell.col) === 'blocked'
+        ) {
+          const hoveredVis = this.cellVisuals.get(`${this.hoveredCell.row},${this.hoveredCell.col}`);
+          if (hoveredVis) {
+            blockedHint = this.projectToScreen(
+              hoveredVis.worldPos.clone().add(new THREE.Vector3(0, 0.58, 0))
+            );
+          }
+        }
+
         this.callbacks.onAnchorsUpdate({
           cells,
           orders,
           jokers,
           recycleBin: this.projectToScreen(
-            this.recycleBinWorldPos.clone().add(new THREE.Vector3(0, 0.72, 0))
+            this.recycleBinWorldPos.clone().add(new THREE.Vector3(0, 0.02, 0.56))
           ),
           bobo: this.projectToScreen(this.boboWorldPos),
+          isPortrait: this.isPortraitLayout,
+          blockedHint,
         });
       }
     };
