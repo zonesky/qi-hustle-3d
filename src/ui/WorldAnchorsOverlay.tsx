@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Coins, Gem } from 'lucide-react';
 import {
   DARK_RECIPES_BY_RESULT_ID,
@@ -42,6 +42,7 @@ export function WorldAnchorsOverlay({
   onOrderDelivered,
 }: WorldAnchorsOverlayProps) {
   const phase = useGameStore((s) => s.phase);
+  const day = useGameStore((s) => s.day);
   const board = useGameStore((s) => s.board);
   const orders = useGameStore((s) => s.orders);
   const jokers = useGameStore((s) => s.jokers);
@@ -75,6 +76,70 @@ export function WorldAnchorsOverlay({
   useEffect(() => {
     setGroupSelectMode(null);
   }, [board]);
+
+  // Auto-dismiss floating merge score popup after ~1.2s without ever resurrecting dismissed IDs
+  const [visibleMergeFxId, setVisibleMergeFxId] = useState<number | null>(null);
+  const lastShownMergeFxIdRef = useRef<number | null>(null);
+  const mergeFxTimerRef = useRef<number | null>(null);
+  const isPlayableBoardPhase =
+    phase === 'IDLE' ||
+    phase === 'DRAGGING' ||
+    phase === 'RESOLVING_MERGE' ||
+    phase === 'ENV_TICK' ||
+    phase === 'FEVER_ACTIVE';
+
+  useEffect(() => {
+    if (!lastMergeFx) {
+      if (mergeFxTimerRef.current !== null) {
+        window.clearTimeout(mergeFxTimerRef.current);
+        mergeFxTimerRef.current = null;
+      }
+      setVisibleMergeFxId(null);
+      return;
+    }
+    if (lastMergeFx.id === lastShownMergeFxIdRef.current) {
+      return;
+    }
+    lastShownMergeFxIdRef.current = lastMergeFx.id;
+    if (!isPlayableBoardPhase) {
+      setVisibleMergeFxId(null);
+      return;
+    }
+    if (mergeFxTimerRef.current !== null) {
+      window.clearTimeout(mergeFxTimerRef.current);
+    }
+    setVisibleMergeFxId(lastMergeFx.id);
+    mergeFxTimerRef.current = window.setTimeout(() => {
+      mergeFxTimerRef.current = null;
+      setVisibleMergeFxId(null);
+    }, 1200);
+  }, [lastMergeFx, isPlayableBoardPhase]);
+
+  useEffect(() => {
+    if (!isPlayableBoardPhase) {
+      if (mergeFxTimerRef.current !== null) {
+        window.clearTimeout(mergeFxTimerRef.current);
+        mergeFxTimerRef.current = null;
+      }
+      setVisibleMergeFxId(null);
+    }
+  }, [isPlayableBoardPhase]);
+
+  useEffect(() => {
+    if (mergeFxTimerRef.current !== null) {
+      window.clearTimeout(mergeFxTimerRef.current);
+      mergeFxTimerRef.current = null;
+    }
+    setVisibleMergeFxId(null);
+  }, [day]);
+
+  useEffect(() => {
+    return () => {
+      if (mergeFxTimerRef.current !== null) {
+        window.clearTimeout(mergeFxTimerRef.current);
+      }
+    };
+  }, []);
 
   // Auto-clear action toast
   useEffect(() => {
@@ -137,8 +202,10 @@ export function WorldAnchorsOverlay({
               style={{
                 left: `${pos.x}px`,
                 top: `${pos.y}px`,
-                transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
-                transformOrigin: 'bottom center',
+                transform: anchors.isPortrait
+                  ? 'translate(-50%, -100%) scale(var(--ui-scale))'
+                  : 'translate(-100%, -50%) scale(var(--ui-scale))',
+                transformOrigin: anchors.isPortrait ? 'bottom center' : 'right center',
               }}
               className="pointer-events-none absolute"
             >
@@ -215,22 +282,39 @@ export function WorldAnchorsOverlay({
           );
         })}
 
-      {/* 2. 3D Recycle Bin Floating Tag */}
+      {/* 2. 3D Recycle Bin Floating Tag (cleanly below trash can base) */}
       {isBoardPlayable && anchors.recycleBin.visible && (
         <div
+          data-testid="recycle-bin-label"
           style={{
             left: `${Math.min(
               anchors.recycleBin.x,
-              (typeof window !== 'undefined' ? window.innerWidth : 1280) - 48
+              (typeof window !== 'undefined' ? window.innerWidth : 1280) - 54
             )}px`,
             top: `${anchors.recycleBin.y}px`,
-            transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
-            transformOrigin: 'bottom center',
+            transform: 'translate(-50%, 4px) scale(var(--ui-scale))',
+            transformOrigin: 'top center',
           }}
           className="absolute flex items-center gap-1 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#FFF8EE]/95 px-2 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-sm"
         >
           <span>回收 +1</span>
           <Coins className="h-3 w-3 text-[#C27832]" />
+        </div>
+      )}
+
+      {/* 2b. Blocked Corridor Floating Pill */}
+      {isBoardPlayable && anchors.blockedHint && anchors.blockedHint.visible && (
+        <div
+          data-testid="blocked-corridor-pill"
+          style={{
+            left: `${anchors.blockedHint.x}px`,
+            top: `${anchors.blockedHint.y}px`,
+            transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
+            transformOrigin: 'bottom center',
+          }}
+          className="absolute flex items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#E8483C] px-2.5 py-0.5 text-xs font-black text-[#FFF8EE] shadow-[0_3px_0_#4A3525]"
+        >
+          <span>✕ 通道受阻</span>
         </div>
       )}
 
@@ -507,11 +591,13 @@ export function WorldAnchorsOverlay({
 
       {/* 7. Floating Score Pop on Merge */}
       {lastMergeFx &&
+        visibleMergeFxId === lastMergeFx.id &&
         anchors.cells[`${lastMergeFx.row},${lastMergeFx.col}`]?.visible && (() => {
           const pos = anchors.cells[`${lastMergeFx.row},${lastMergeFx.col}`];
           return (
             <div
               key={lastMergeFx.id}
+              data-testid="merge-score-popup"
               style={{
                 left: `${pos.x}px`,
                 top: `${pos.y - 36}px`,

@@ -637,7 +637,7 @@ export function createDieCutPapercraftMesh(opts: DieCutMeshOptions): THREE.Group
 export function disposeObject3D(root: THREE.Object3D): void {
   root.traverse((obj) => {
     obj.userData.__disposed = true;
-    if (obj instanceof THREE.Mesh || obj instanceof THREE.Points) {
+    if (obj instanceof THREE.Mesh || obj instanceof THREE.Points || obj instanceof THREE.Line) {
       obj.geometry.dispose();
       if (obj instanceof THREE.Mesh && obj.customDepthMaterial) {
         obj.customDepthMaterial.dispose();
@@ -684,4 +684,363 @@ export function createWoodenStandBase(width: number, depth: number): THREE.Mesh 
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return mesh;
+}
+
+/**
+ * Pure 3D miniature papercraft pedal/flip-lid trash can.
+ * Returns the root group plus the hinged `lidPivot` and floor `glowRing` for hover animations.
+ */
+export function createPapercraftTrashCan(): {
+  group: THREE.Group;
+  lidPivot: THREE.Group;
+  glowRing: THREE.Mesh;
+} {
+  const group = new THREE.Group();
+
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: 0xb84032,
+    roughness: 0.68,
+    metalness: 0.04,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: 0x4a3525,
+    roughness: 0.78,
+  });
+  const lidMat = new THREE.MeshStandardMaterial({
+    color: 0xd65a47,
+    roughness: 0.62,
+    metalness: 0.05,
+  });
+  const creamMat = new THREE.MeshStandardMaterial({
+    color: 0xf7ecd8,
+    roughness: 0.72,
+  });
+  const brassMat = new THREE.MeshStandardMaterial({
+    color: 0xd8a852,
+    roughness: 0.42,
+    metalness: 0.35,
+  });
+  const jadeMat = new THREE.MeshStandardMaterial({
+    color: 0x4c9a72,
+    roughness: 0.6,
+  });
+
+  // Base foot rim
+  const baseRim = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.38, 0.07, 10), trimMat);
+  baseRim.position.y = 0.035;
+  baseRim.castShadow = true;
+  baseRim.receiveShadow = true;
+  group.add(baseRim);
+
+  // Tapered 10-sided papercraft body
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.43, 0.34, 0.68, 10), bodyMat);
+  body.position.y = 0.40;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  group.add(body);
+
+  // Subtle vertical ribbed slats around the bin
+  for (let i = 0; i < 6; i++) {
+    const angle = (i / 6) * Math.PI * 2 + Math.PI / 6;
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.56, 0.04), trimMat);
+    rib.position.set(Math.sin(angle) * 0.38, 0.40, Math.cos(angle) * 0.38);
+    rib.rotation.y = angle;
+    rib.rotation.x = -0.12;
+    group.add(rib);
+  }
+
+  // Upper collar rim
+  const upperRim = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.44, 0.06, 10), trimMat);
+  upperRim.position.y = 0.74;
+  upperRim.castShadow = true;
+  group.add(upperRim);
+
+  // Dark inner cavity visible when lid swings open
+  const innerHole = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.38, 0.36, 0.04, 10),
+    new THREE.MeshStandardMaterial({ color: 0x2a1c14, roughness: 0.95 })
+  );
+  innerHole.position.y = 0.755;
+  group.add(innerHole);
+
+  // Small front recycle emblem plaque (+Z face)
+  const emblemBack = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.03, 12), creamMat);
+  emblemBack.rotation.x = Math.PI / 2 - 0.12;
+  emblemBack.position.set(0, 0.42, 0.39);
+  group.add(emblemBack);
+
+  // Three-bar recycle triangle emblem on the plaque
+  for (let i = 0; i < 3; i++) {
+    const a = (i * Math.PI * 2) / 3;
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.025, 0.02), jadeMat);
+    bar.position.set(Math.sin(a) * 0.038, 0.42 + Math.cos(a) * 0.038, 0.412);
+    bar.rotation.z = -a;
+    group.add(bar);
+  }
+
+  // Front foot pedal
+  const pedalArm = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.03, 0.14), trimMat);
+  pedalArm.position.set(0, 0.04, 0.41);
+  group.add(pedalArm);
+
+  const pedalPad = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.035, 0.11), brassMat);
+  pedalPad.position.set(0, 0.055, 0.48);
+  pedalPad.castShadow = true;
+  group.add(pedalPad);
+
+  // Hinged flip-top lid (pivot at back-top rim z = -0.42)
+  const lidPivot = new THREE.Group();
+  lidPivot.position.set(0, 0.77, -0.42);
+
+  const lidDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.37, 0.47, 0.10, 10), lidMat);
+  lidDisc.position.set(0, 0.05, 0.42);
+  lidDisc.castShadow = true;
+  lidPivot.add(lidDisc);
+
+  const lidCap = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.35, 0.045, 10), creamMat);
+  lidCap.position.set(0, 0.11, 0.42);
+  lidCap.castShadow = true;
+  lidPivot.add(lidCap);
+
+  // Top handle arch
+  const handleLeft = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.07, 0.04), trimMat);
+  handleLeft.position.set(-0.09, 0.15, 0.42);
+  lidPivot.add(handleLeft);
+  const handleRight = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.07, 0.04), trimMat);
+  handleRight.position.set(0.09, 0.15, 0.42);
+  lidPivot.add(handleRight);
+  const handleBar = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.038, 0.05), trimMat);
+  handleBar.position.set(0, 0.18, 0.42);
+  handleBar.castShadow = true;
+  lidPivot.add(handleBar);
+
+  group.add(lidPivot);
+
+  // Warm floor highlight glow ring (shown on drag hover)
+  const glowRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.42, 0.60, 24),
+    new THREE.MeshBasicMaterial({
+      color: 0xffd24c,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  glowRing.rotation.x = -Math.PI / 2;
+  glowRing.position.y = 0.02;
+  group.add(glowRing);
+
+  return { group, lidPivot, glowRing };
+}
+
+/**
+ * Miniature 3D vintage papercraft cash register for Bobo's ordering counter.
+ */
+export function createPapercraftCashRegister(): THREE.Group {
+  const group = new THREE.Group();
+
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x6b3b28, roughness: 0.72 });
+  const creamMat = new THREE.MeshStandardMaterial({ color: 0xf4e3c8, roughness: 0.65 });
+  const brassMat = new THREE.MeshStandardMaterial({
+    color: 0xd9a74a,
+    roughness: 0.4,
+    metalness: 0.35,
+  });
+  const keyMat = new THREE.MeshStandardMaterial({ color: 0xfff8ee, roughness: 0.55 });
+  const accentKeyMat = new THREE.MeshStandardMaterial({ color: 0xe85d4a, roughness: 0.55 });
+
+  // Cash drawer base
+  const drawerBase = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.18, 0.56), woodMat);
+  drawerBase.position.y = 0.09;
+  drawerBase.castShadow = true;
+  drawerBase.receiveShadow = true;
+  group.add(drawerBase);
+
+  // Brass drawer handle
+  const handle = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.035, 0.05), brassMat);
+  handle.position.set(0, 0.09, 0.295);
+  group.add(handle);
+
+  // Upper register housing
+  const upperBody = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.28, 0.36), creamMat);
+  upperBody.position.set(0, 0.32, -0.06);
+  upperBody.castShadow = true;
+  group.add(upperBody);
+
+  // Dark walnut side trim
+  const trimBand = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.05, 0.38), woodMat);
+  trimBand.position.set(0, 0.45, -0.06);
+  group.add(trimBand);
+
+  // Angled front keypad ramp
+  const keypadSlope = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.08, 0.24), woodMat);
+  keypadSlope.position.set(0, 0.22, 0.15);
+  keypadSlope.rotation.x = 0.42;
+  keypadSlope.castShadow = true;
+  group.add(keypadSlope);
+
+  // Tiny keypad buttons (2 rows x 4 cols)
+  for (let row = 0; row < 2; row++) {
+    for (let col = 0; col < 4; col++) {
+      const btn = new THREE.Mesh(
+        new THREE.BoxGeometry(0.085, 0.032, 0.065),
+        row === 0 && col === 3 ? accentKeyMat : keyMat
+      );
+      btn.position.set(
+        -0.165 + col * 0.11,
+        0.265 + (1 - row) * 0.03,
+        0.105 + row * 0.085
+      );
+      btn.rotation.x = 0.42;
+      group.add(btn);
+    }
+  }
+
+  // Popped-up vintage display flag
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.20, 8), brassMat);
+  stem.position.set(0.14, 0.56, -0.08);
+  group.add(stem);
+
+  const flag = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.035), brassMat);
+  flag.position.set(0.14, 0.67, -0.08);
+  flag.castShadow = true;
+  group.add(flag);
+
+  const flagFace = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.10, 0.042), creamMat);
+  flagFace.position.set(0.14, 0.67, -0.08);
+  group.add(flagFace);
+
+  return group;
+}
+
+/**
+ * Builds a crisp 3D corridor route line + stepping dots + chevron along `points`.
+ */
+export function createCorridorPathVisual(params: {
+  points: THREE.Vector3[];
+  colorHex: number;
+  spiritVeinIndices?: number[];
+}): THREE.Group {
+  const { points, colorHex, spiritVeinIndices = [] } = params;
+  const group = new THREE.Group();
+  if (points.length < 2) return group;
+
+  const lineMat = new THREE.MeshBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    opacity: 0.88,
+    depthWrite: false,
+  });
+  const dotMat = new THREE.MeshBasicMaterial({
+    color: 0xfff8ee,
+    transparent: true,
+    opacity: 0.94,
+    depthWrite: false,
+  });
+  const veinMat = new THREE.MeshBasicMaterial({
+    color: 0x4ce8ff,
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+  });
+
+  const y = 0.255;
+
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const len = Math.hypot(dx, dz);
+    if (len > 0.01) {
+      const seg = new THREE.Mesh(new THREE.BoxGeometry(len, 0.026, 0.11), lineMat);
+      seg.position.set((a.x + b.x) / 2, y, (a.z + b.z) / 2);
+      seg.rotation.y = -Math.atan2(dz, dx);
+      group.add(seg);
+    }
+  }
+
+  // Stepping dots at intermediate corridor cells
+  for (let i = 1; i < points.length - 1; i++) {
+    const p = points[i];
+    const outerDot = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.03, 16), lineMat);
+    outerDot.position.set(p.x, y + 0.004, p.z);
+    group.add(outerDot);
+
+    const innerDot = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.036, 12), dotMat);
+    innerDot.position.set(p.x, y + 0.008, p.z);
+    group.add(innerDot);
+  }
+
+  // Spirit vein cyan sparkle rings on touched spirit-vein cells
+  for (const idx of spiritVeinIndices) {
+    const p = points[idx];
+    if (!p) continue;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.18, 0.25, 20), veinMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(p.x, y + 0.015, p.z);
+    group.add(ring);
+  }
+
+  // Directional chevron pointing into the final target cell
+  const prev = points[points.length - 2];
+  const end = points[points.length - 1];
+  const angle = Math.atan2(end.z - prev.z, end.x - prev.x);
+  const chevron = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.26, 4), lineMat);
+  chevron.position.set(
+    end.x - Math.cos(angle) * 0.24,
+    y + 0.02,
+    end.z - Math.sin(angle) * 0.24
+  );
+  chevron.rotation.z = -Math.PI / 2;
+  chevron.rotation.y = -angle;
+  group.add(chevron);
+
+  return group;
+}
+
+/**
+ * Builds a dashed crimson line from `from` to `to` plus a bold 3D `✕` marker at `to`.
+ */
+export function createBlockedRouteVisual(from: THREE.Vector3, to: THREE.Vector3): THREE.Group {
+  const group = new THREE.Group();
+  const redMat = new THREE.MeshBasicMaterial({
+    color: 0xe8483c,
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+  });
+
+  const y = 0.265;
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  const dist = Math.hypot(dx, dz);
+  const angle = Math.atan2(dz, dx);
+
+  if (dist > 0.15) {
+    const step = 0.28;
+    const dashLen = 0.14;
+    const count = Math.max(1, Math.floor((dist - 0.2) / step));
+    for (let i = 0; i < count; i++) {
+      const t = (i + 0.5) / count;
+      const dash = new THREE.Mesh(new THREE.BoxGeometry(dashLen, 0.028, 0.085), redMat);
+      dash.position.set(from.x + dx * t, y, from.z + dz * t);
+      dash.rotation.y = -angle;
+      group.add(dash);
+    }
+  }
+
+  // Bold 3D X cross marker on the blocked target cell
+  const barA = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.04, 0.11), redMat);
+  barA.position.set(to.x, y + 0.015, to.z);
+  barA.rotation.y = Math.PI / 4;
+  group.add(barA);
+
+  const barB = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.04, 0.11), redMat);
+  barB.position.set(to.x, y + 0.015, to.z);
+  barB.rotation.y = -Math.PI / 4;
+  group.add(barB);
+
+  return group;
 }
