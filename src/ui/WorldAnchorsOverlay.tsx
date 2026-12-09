@@ -203,9 +203,9 @@ export function WorldAnchorsOverlay({
                 left: `${pos.x}px`,
                 top: `${pos.y}px`,
                 transform: anchors.isPortrait
-                  ? 'translate(-50%, -100%) scale(var(--ui-scale))'
+                  ? 'translate(-50%, 0%) scale(var(--ui-scale))'
                   : 'translate(-100%, -50%) scale(var(--ui-scale))',
-                transformOrigin: anchors.isPortrait ? 'bottom center' : 'right center',
+                transformOrigin: anchors.isPortrait ? 'top center' : 'right center',
               }}
               className="pointer-events-none absolute"
             >

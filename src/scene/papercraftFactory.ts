@@ -27,7 +27,7 @@ export function loadAssetTexture(
         entry.path,
         (tex) => {
           tex.colorSpace = THREE.SRGBColorSpace;
-          tex.anisotropy = 4;
+          tex.anisotropy = 8;
           tex.needsUpdate = true;
           textureCache.set(entry.path, tex);
           resolve(tex);
@@ -65,7 +65,7 @@ export function loadPathTexture(
         path,
         (tex) => {
           tex.colorSpace = THREE.SRGBColorSpace;
-          tex.anisotropy = 4;
+          tex.anisotropy = 8;
           tex.needsUpdate = true;
           textureCache.set(path, tex);
           resolve(tex);
