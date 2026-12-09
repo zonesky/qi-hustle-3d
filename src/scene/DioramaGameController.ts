@@ -615,8 +615,17 @@ export class DioramaGameController {
   private positionSideProps(): void {
     const halfW = (this.cols * CELL_STEP) / 2;
     const halfH = (this.rows * CELL_STEP) / 2;
-    this.recycleBinWorldPos.set(halfW + 0.68, 0.0, BOARD_Z_OFFSET + halfH - 0.52);
+    if (this.isPortraitLayout) {
+      // Portrait mobile: tuck trash can into the open upper-right alley between counter and board
+      // so the merge board can expand edge-to-edge (~95% screen width) for thumb comfort
+      this.recycleBinWorldPos.set(halfW - 0.55, 0.0, BOARD_Z_OFFSET - halfH - 0.72);
+      this.recycleBinGroup.scale.setScalar(0.86);
+    } else {
+      this.recycleBinWorldPos.set(halfW + 0.68, 0.0, BOARD_Z_OFFSET + halfH - 0.52);
+      this.recycleBinGroup.scale.setScalar(1.0);
+    }
     this.recycleBinGroup.position.copy(this.recycleBinWorldPos);
+    this.anchorsDirty = true;
   }
 
   private rebuildBoardFrame(): void {
@@ -1093,9 +1102,9 @@ export class DioramaGameController {
       { x: -4.35, z: 1.15, rotY: 0.34 },
     ];
     const mobileCompact: Array<{ x: number; z: number; rotY: number }> = [
-      { x: -2.2, z: 5.0, rotY: 0.1 },
-      { x: 0.0, z: 5.1, rotY: 0.0 },
-      { x: 2.2, z: 5.0, rotY: -0.1 },
+      { x: -1.86, z: 4.82, rotY: 0.1 },
+      { x: 0.0, z: 4.92, rotY: 0.0 },
+      { x: 1.86, z: 4.82, rotY: -0.1 },
     ];
 
     const slots = this.isPortraitLayout ? mobileCompact : desktopQueue;
@@ -1164,14 +1173,19 @@ export class DioramaGameController {
     this.isPortraitLayout = isPortrait;
 
     this.camera.aspect = aspect;
-    this.camera.fov = isPortrait ? 31 : 28.5;
+    this.camera.fov = isPortrait ? 32 : 28.5;
     this.camera.updateProjectionMatrix();
 
     if (isPortrait) {
-      // Slightly steeper tilt & pulled back so shop counter + Jokers + board + bottom customers fit cleanly
-      const distFactor = Math.max(1.0, 0.62 / Math.max(0.36, aspect));
-      this.baseCamPos.set(0.28, 18.2 * distFactor, 15.6 * distFactor);
-      this.baseCamLookAt.set(0.28, 0.2, 0.35);
+      // Zoomed-in steeper portrait framing: board fills ~95% screen width for ~1.5x larger touch cells
+      const safeAspect = Math.max(0.36, aspect);
+      const halfFovRad = THREE.MathUtils.degToRad(this.camera.fov / 2);
+      const boardHalfSpan = (this.cols * CELL_STEP) / 2 + 0.48;
+      const dist = Math.max(15.5, boardHalfSpan / (Math.tan(halfFovRad) * safeAspect));
+      const pitchRad = THREE.MathUtils.degToRad(54);
+      const lookZ = 0.42;
+      this.baseCamPos.set(0.0, dist * Math.sin(pitchRad), lookZ + dist * Math.cos(pitchRad));
+      this.baseCamLookAt.set(0.0, 0.15, lookZ);
     } else {
       // Desktop cozy 39° tilt-shift tabletop perspective (shows board, stall, roof tiles & alley horizon)
       const distScale = Math.max(1.0, 1.38 / Math.max(0.95, aspect));
@@ -1189,6 +1203,7 @@ export class DioramaGameController {
     this.camera.position.copy(this.baseCamPos);
     this.camera.lookAt(this.baseCamLookAt);
     if (portraitChanged) {
+      this.positionSideProps();
       this.layoutCustomers();
     }
     this.anchorsDirty = true;
@@ -1528,7 +1543,9 @@ export class DioramaGameController {
     const dx = e.clientX - this.pointerStartX;
     const dy = e.clientY - this.pointerStartY;
     const dist = Math.hypot(dx, dy);
-    const threshold = getTuning().dragThresholdPx;
+    const baseThreshold = getTuning().dragThresholdPx;
+    // Slightly firmer deadzone on touch to prevent accidental drags during quick spawner taps
+    const threshold = e.pointerType === 'touch' ? Math.max(baseThreshold, 12) : baseThreshold;
 
     if (!this.isDragging && dist >= threshold) {
       if (this.pointerDownKind === 'cell' && this.pointerDownCell) {
@@ -1556,6 +1573,13 @@ export class DioramaGameController {
     }
 
     if (this.isDragging && this.pointerDownKind === 'cell') {
+      // On touch drag, offset raycast upward by 32px so the player's finger never occludes the item or target cell
+      const isTouch = e.pointerType === 'touch';
+      if (isTouch) {
+        const liftNdc = this.getNDC(e.clientX, e.clientY - 32);
+        this.raycaster.setFromCamera(liftNdc, this.camera);
+      }
+
       this.hoveredCell = this.pickCellFromRay();
       this.hoveredRecycle = this.isRayOverRecycleBin();
       const custId = this.pickCustomerFromRay();
@@ -1567,7 +1591,7 @@ export class DioramaGameController {
       const hitPt = new THREE.Vector3();
       if (this.raycaster.ray.intersectPlane(this.dragPlane, hitPt)) {
         if (this.dragProxyGroup) {
-          this.dragProxyGroup.position.set(hitPt.x, 0.78, hitPt.z);
+          this.dragProxyGroup.position.set(hitPt.x, isTouch ? 0.96 : 0.78, hitPt.z);
         }
 
         // Snap drop guide footprint + vertical drop beam onto exact hoveredCell center to eliminate parallax guesswork
@@ -1622,14 +1646,17 @@ export class DioramaGameController {
         const isTarget = id === this.hoveredOrderId;
         cust.group.scale.setScalar(isTarget ? 1.07 : 1.0);
       });
-      this.recycleBinGroup.scale.setScalar(this.hoveredRecycle ? 1.08 : 1.0);
+      const baseBinScale = this.isPortraitLayout ? 0.86 : 1.0;
+      this.recycleBinGroup.scale.setScalar(this.hoveredRecycle ? baseBinScale * 1.08 : baseBinScale);
     }
   };
 
   private handlePointerUp = (e: PointerEvent): void => {
     if (this.disposed || this.activePointerId !== e.pointerId) return;
 
-    const ndc = this.getNDC(e.clientX, e.clientY);
+    const dragLiftY =
+      this.isDragging && this.pointerDownKind === 'cell' && e.pointerType === 'touch' ? 32 : 0;
+    const ndc = this.getNDC(e.clientX, e.clientY - dragLiftY);
     this.raycaster.setFromCamera(ndc, this.camera);
 
     if (this.isDragging) {
@@ -1703,7 +1730,7 @@ export class DioramaGameController {
     this.pointerDownOrderId = null;
     this.hoveredCell = null;
     this.hoveredRecycle = false;
-    this.recycleBinGroup.scale.setScalar(1.0);
+    this.recycleBinGroup.scale.setScalar(this.isPortraitLayout ? 0.86 : 1.0);
     this.dragCorridorPaths.clear();
     this.lastPathHoverKey = '';
     clearAndDisposeGroup(this.dragPathGroup);
@@ -1964,7 +1991,11 @@ export class DioramaGameController {
           orders,
           jokers,
           recycleBin: this.projectToScreen(
-            this.recycleBinWorldPos.clone().add(new THREE.Vector3(0, 0.02, 0.56))
+            this.recycleBinWorldPos.clone().add(
+              this.isPortraitLayout
+                ? new THREE.Vector3(-0.96, 0.45, -0.22)
+                : new THREE.Vector3(0, 0.02, 0.56)
+            )
           ),
           bobo: this.projectToScreen(this.boboWorldPos),
           isPortrait: this.isPortraitLayout,

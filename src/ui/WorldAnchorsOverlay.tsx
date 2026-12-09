@@ -207,7 +207,7 @@ export function WorldAnchorsOverlay({
                   : 'translate(-100%, -50%) scale(var(--ui-scale))',
                 transformOrigin: anchors.isPortrait ? 'top center' : 'right center',
               }}
-              className="pointer-events-none absolute"
+              className="pointer-events-none absolute w-max"
             >
               <button
                 type="button"
