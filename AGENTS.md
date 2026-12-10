@@ -10,3 +10,10 @@
 2. **無頭引擎保護**：`src/engine/*` 與 `src/data/*` 為已平衡驗證的遊戲核心，非必要不改核心規則數值。
 3. **視覺與字體**：全局字體 `Noto Sans TC`，數字 `tabular-nums`，描邊墨色 `#4A3525`（禁純黑 `#000000`），所有互動與數字字級 `>= 12px`。
 4. **世界觀稱呼**：女性（`她`）=`bobo`（波波）、`dandan`（旦旦）、`mimi`（米米）；男性（`他`）=`ahong`（阿宏）、`danny`（丹尼）。對話每句 `<= 35` 字、禁文言文。
+
+## 開發執行與測試規範（節省 Token）
+- 開發完成後要啟動伺服器（含手機區網測試）或執行自動化測試時，**一律直接執行專案內建腳本**，避免重複手動查 IP／`portproxy`／拼湊指令：
+  - 啟動電腦＋手機區網伺服器：`npm run dev:lan`（或 `./tools/dev_lan.sh`）
+  - 建置＋Playwright 桌面／手機測試後自動啟動：`npm run dev:lan:test`
+  - 只執行建置＋Playwright 測試：`npm run test:e2e`
+  - 僅檢查區網網址與 WSL2 `portproxy` 狀態：`./tools/dev_lan.sh --check`
