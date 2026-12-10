@@ -5,6 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:lan": "bash tools/dev_lan.sh",
+    "dev:lan:test": "bash tools/dev_lan.sh --test",
+    "test:e2e": "bash tools/dev_lan.sh --test-only",
     "build": "tsc -b && vite build",
     "preview": "vite preview"
   },
