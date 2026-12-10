@@ -1,0 +1,693 @@
+import * as THREE from 'three';
+import { ITEMS_BY_ID, SPAWNERS_BY_ID, getTuning } from '../../data';
+import {
+  canFulfillOrder,
+  canMergeItems,
+  doesPathTouchSpiritVein,
+  findCorridorPath,
+} from '../../engine';
+import type { BoardCell, GridCoord } from '../../types/board';
+import {
+  clearAndDisposeGroup,
+  createBlockedRouteVisual,
+  createCorridorPathVisual,
+  createDieCutPapercraftMesh,
+  disposeObject3D,
+} from '../papercraftFactory';
+import type {
+  CellVisualState,
+  CustomerVisualState,
+  DioramaCallbacks,
+  DragTargetKind,
+} from './types';
+
+export interface DragInteractionHost {
+  container: HTMLElement;
+  camera: THREE.PerspectiveCamera;
+  callbacks: DioramaCallbacks;
+  boardGroup: THREE.Group;
+  jokerShelfGroup: THREE.Group;
+  customersGroup: THREE.Group;
+  recycleBinGroup: THREE.Group;
+  effectsGroup: THREE.Group;
+  cellVisuals: Map<string, CellVisualState>;
+  customerMeshes: Map<string, CustomerVisualState>;
+  getBoardState: () => {
+    board: BoardCell[][];
+    rows: number;
+    cols: number;
+    jokers: string[];
+    isPortraitLayout: boolean;
+    disposed: boolean;
+  };
+  markAnchorsDirty: () => void;
+  triggerOrderDeliveryFx: (orderId: string) => void;
+}
+
+export class DioramaDragController {
+  private host: DragInteractionHost;
+  private raycaster = new THREE.Raycaster();
+  private dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.45);
+
+  private dragProxyGroup: THREE.Group | null = null;
+  private dragShadowMesh: THREE.Mesh | null = null;
+  private dragBeamMesh: THREE.Mesh | null = null;
+  private dragPathGroup = new THREE.Group();
+  private dragCorridorPaths = new Map<string, GridCoord[] | null>();
+  private lastPathHoverKey = '';
+
+  private activePointerId: number | null = null;
+  private pointerStartX = 0;
+  private pointerStartY = 0;
+  private pointerDownKind: 'cell' | 'joker' | 'customer' | null = null;
+  private pointerDownCell: GridCoord | null = null;
+  private pointerDownJokerIndex: number | null = null;
+  private pointerDownOrderId: string | null = null;
+  private isDragging = false;
+  private hoveredCell: GridCoord | null = null;
+  private hoveredRecycle = false;
+  private hoveredOrderId: string | null = null;
+  private hoveredJokerIndex: number | null = null;
+
+  constructor(host: DragInteractionHost) {
+    this.host = host;
+    this.host.effectsGroup.add(this.dragPathGroup);
+  }
+
+  public attach(domElement: HTMLElement): void {
+    domElement.addEventListener('pointerdown', this.handlePointerDown);
+    window.addEventListener('pointermove', this.handlePointerMove);
+    window.addEventListener('pointerup', this.handlePointerUp);
+    window.addEventListener('pointercancel', this.handlePointerCancel);
+  }
+
+  public detach(domElement?: HTMLElement | null): void {
+    if (domElement) {
+      domElement.removeEventListener('pointerdown', this.handlePointerDown);
+    }
+    window.removeEventListener('pointermove', this.handlePointerMove);
+    window.removeEventListener('pointerup', this.handlePointerUp);
+    window.removeEventListener('pointercancel', this.handlePointerCancel);
+  }
+
+  public isDraggingCell(): boolean {
+    return this.isDragging && this.pointerDownKind === 'cell';
+  }
+
+  public isDraggingOverRecycle(): boolean {
+    return this.isDragging && this.hoveredRecycle;
+  }
+
+  public getHoveredCell(): GridCoord | null {
+    return this.hoveredCell;
+  }
+
+  private getNDC(clientX: number, clientY: number): THREE.Vector2 {
+    const rect = this.host.container.getBoundingClientRect();
+    return new THREE.Vector2(
+      ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
+      -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1
+    );
+  }
+
+  private pickCellFromRay(): GridCoord | null {
+    const hits = this.raycaster.intersectObjects(this.host.boardGroup.children, true);
+    for (const hit of hits) {
+      let obj: THREE.Object3D | null = hit.object;
+      while (obj) {
+        if (obj.userData?.cellCoord) {
+          return obj.userData.cellCoord as GridCoord;
+        }
+        obj = obj.parent;
+      }
+    }
+    return null;
+  }
+
+  private pickJokerFromRay(): number | null {
+    const hits = this.raycaster.intersectObjects(this.host.jokerShelfGroup.children, true);
+    for (const hit of hits) {
+      let obj: THREE.Object3D | null = hit.object;
+      while (obj) {
+        if (typeof obj.userData?.jokerIndex === 'number') {
+          return obj.userData.jokerIndex as number;
+        }
+        obj = obj.parent;
+      }
+    }
+    return null;
+  }
+
+  private pickCustomerFromRay(): string | null {
+    const hits = this.raycaster.intersectObjects(this.host.customersGroup.children, true);
+    for (const hit of hits) {
+      let obj: THREE.Object3D | null = hit.object;
+      while (obj) {
+        if (typeof obj.userData?.orderId === 'string') {
+          return obj.userData.orderId as string;
+        }
+        obj = obj.parent;
+      }
+    }
+    return null;
+  }
+
+  private isRayOverRecycleBin(): boolean {
+    const hits = this.raycaster.intersectObjects(this.host.recycleBinGroup.children, true);
+    return hits.length > 0;
+  }
+
+  private getDraggedItemId(): string | null {
+    if (!this.isDragging || this.pointerDownKind !== 'cell' || !this.pointerDownCell) {
+      return null;
+    }
+    const { board } = this.host.getBoardState();
+    return board[this.pointerDownCell.row]?.[this.pointerDownCell.col]?.itemId ?? null;
+  }
+
+  public getDragTargetKind(r: number, c: number): DragTargetKind {
+    if (!this.isDragging || this.pointerDownKind !== 'cell' || !this.pointerDownCell) {
+      return 'none';
+    }
+    if (this.pointerDownCell.row === r && this.pointerDownCell.col === c) {
+      return 'none';
+    }
+    const { board } = this.host.getBoardState();
+    const draggedId = this.getDraggedItemId();
+    const targetCell = board[r]?.[c];
+    if (!draggedId || !targetCell || targetCell.terrain === 'VOID' || targetCell.isLocked) {
+      return 'blocked';
+    }
+    if (targetCell.obstacle !== 'NONE') {
+      return 'blocked';
+    }
+    const path = this.getCachedCorridorPath(r, c);
+    if (!path) {
+      return 'blocked';
+    }
+    if (targetCell.itemId) {
+      const mergeCheck = canMergeItems(draggedId, targetCell.itemId);
+      if (mergeCheck.canMerge) return 'merge';
+      if (!SPAWNERS_BY_ID[targetCell.itemId]) return 'move';
+      return 'blocked';
+    }
+    return 'move';
+  }
+
+  private getCachedCorridorPath(r: number, c: number): GridCoord[] | null {
+    const key = `${r},${c}`;
+    if (this.dragCorridorPaths.has(key)) {
+      return this.dragCorridorPaths.get(key) ?? null;
+    }
+    if (!this.pointerDownCell) return null;
+    const { board } = this.host.getBoardState();
+    const p = findCorridorPath(board, this.pointerDownCell, { row: r, col: c });
+    this.dragCorridorPaths.set(key, p);
+    return p;
+  }
+
+  private computeDragReachability(): void {
+    this.dragCorridorPaths.clear();
+    if (!this.pointerDownCell) return;
+    const { board, rows, cols } = this.host.getBoardState();
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (r === this.pointerDownCell.row && c === this.pointerDownCell.col) continue;
+        const p = findCorridorPath(board, this.pointerDownCell, { row: r, col: c });
+        this.dragCorridorPaths.set(`${r},${c}`, p);
+      }
+    }
+  }
+
+  private rebuildDragPathVisual(): void {
+    const hoverKey =
+      this.isDragging && this.hoveredCell ? `${this.hoveredCell.row},${this.hoveredCell.col}` : '';
+    if (hoverKey === this.lastPathHoverKey) return;
+    this.lastPathHoverKey = hoverKey;
+    clearAndDisposeGroup(this.dragPathGroup);
+    this.host.markAnchorsDirty();
+
+    if (!this.isDragging || this.pointerDownKind !== 'cell' || !this.pointerDownCell || !this.hoveredCell) {
+      return;
+    }
+    const { row: hr, col: hc } = this.hoveredCell;
+    if (hr === this.pointerDownCell.row && hc === this.pointerDownCell.col) {
+      return;
+    }
+
+    const fromVis = this.host.cellVisuals.get(`${this.pointerDownCell.row},${this.pointerDownCell.col}`);
+    const toVis = this.host.cellVisuals.get(`${hr},${hc}`);
+    if (!fromVis || !toVis) return;
+
+    const kind = this.getDragTargetKind(hr, hc);
+    if (kind === 'blocked' || kind === 'none') {
+      const blockedMesh = createBlockedRouteVisual(fromVis.worldPos, toVis.worldPos);
+      this.dragPathGroup.add(blockedMesh);
+      return;
+    }
+
+    const path = this.getCachedCorridorPath(hr, hc);
+    if (!path || path.length < 2) return;
+
+    const { board } = this.host.getBoardState();
+    const points: THREE.Vector3[] = [];
+    const spiritVeinIndices: number[] = [];
+    const touchesVein = doesPathTouchSpiritVein(board, path);
+
+    path.forEach((coord) => {
+      const vis = this.host.cellVisuals.get(`${coord.row},${coord.col}`);
+      if (vis) {
+        points.push(vis.worldPos);
+        if (touchesVein && board[coord.row]?.[coord.col]?.terrain === 'SPIRIT_VEIN') {
+          spiritVeinIndices.push(points.length - 1);
+        }
+      }
+    });
+
+    if (points.length >= 2) {
+      const colorHex = kind === 'merge' ? 0xffd24c : 0x4de896;
+      const pathVisual = createCorridorPathVisual({
+        points,
+        colorHex,
+        spiritVeinIndices,
+      });
+      this.dragPathGroup.add(pathVisual);
+    }
+  }
+
+  public updateCellHighlightVisual(
+    r: number,
+    c: number,
+    vis: CellVisualState,
+    inspectedCoord?: GridCoord | null,
+    hintPair?: GridCoord[] | null
+  ): void {
+    const isHovered = this.hoveredCell?.row === r && this.hoveredCell?.col === c;
+    const isInspected = inspectedCoord?.row === r && inspectedCoord?.col === c;
+    const isHinted = hintPair?.some((p) => p.row === r && p.col === c);
+    const padMat = vis.highlightPad.material as THREE.MeshBasicMaterial;
+    const ringMat = vis.highlightRing.material as THREE.MeshBasicMaterial;
+
+    if (isHovered && this.isDragging) {
+      const kind = this.getDragTargetKind(r, c);
+      if (kind === 'merge') {
+        padMat.color.setHex(0xffe047);
+        padMat.opacity = 0.52;
+        ringMat.color.setHex(0xffb800);
+        ringMat.opacity = 0.96;
+        return;
+      }
+      if (kind === 'move') {
+        padMat.color.setHex(0x5ee890);
+        padMat.opacity = 0.42;
+        ringMat.color.setHex(0x26b85e);
+        ringMat.opacity = 0.95;
+        return;
+      }
+      if (kind === 'blocked') {
+        padMat.color.setHex(0xe8483c);
+        padMat.opacity = 0.42;
+        ringMat.color.setHex(0xd62828);
+        ringMat.opacity = 0.96;
+        return;
+      }
+      padMat.opacity = 0;
+      ringMat.opacity = 0;
+      return;
+    }
+
+    if (this.isDragging && this.pointerDownKind === 'cell' && this.pointerDownCell) {
+      const isSource = this.pointerDownCell.row === r && this.pointerDownCell.col === c;
+      if (!isSource) {
+        const kind = this.getDragTargetKind(r, c);
+        if (kind === 'merge') {
+          padMat.color.setHex(0xffd24c);
+          padMat.opacity = 0.24;
+          ringMat.color.setHex(0xf4b942);
+          ringMat.opacity = 0.58;
+          return;
+        }
+        if (kind === 'blocked') {
+          const { board } = this.host.getBoardState();
+          const cell = board[r]?.[c];
+          if (cell && cell.terrain !== 'VOID' && !cell.isLocked && cell.obstacle === 'NONE') {
+            padMat.color.setHex(0x2a1d15);
+            padMat.opacity = 0.24;
+            ringMat.opacity = 0;
+            return;
+          }
+        }
+      }
+    }
+
+    if (isHovered) {
+      padMat.color.setHex(0xffd24c);
+      padMat.opacity = 0.25;
+      ringMat.color.setHex(0xffd24c);
+      ringMat.opacity = 0.85;
+    } else if (isInspected) {
+      padMat.color.setHex(0x88e08d);
+      padMat.opacity = 0.25;
+      ringMat.color.setHex(0x88e08d);
+      ringMat.opacity = 0.85;
+    } else if (isHinted) {
+      padMat.color.setHex(0xfff0a5);
+      padMat.opacity = 0.2;
+      ringMat.color.setHex(0xfff0a5);
+      ringMat.opacity = 0.6;
+    } else {
+      padMat.opacity = 0;
+      ringMat.opacity = 0;
+    }
+  }
+
+  private refreshDragHighlights(): void {
+    this.host.cellVisuals.forEach((vis, key) => {
+      const [rStr, cStr] = key.split(',');
+      this.updateCellHighlightVisual(Number(rStr), Number(cStr), vis);
+    });
+  }
+
+  private handlePointerDown = (e: PointerEvent): void => {
+    const { disposed } = this.host.getBoardState();
+    if (disposed || this.activePointerId !== null) return;
+    this.activePointerId = e.pointerId;
+    this.pointerStartX = e.clientX;
+    this.pointerStartY = e.clientY;
+    this.isDragging = false;
+    this.pointerDownKind = null;
+    this.pointerDownCell = null;
+    this.pointerDownJokerIndex = null;
+    this.pointerDownOrderId = null;
+
+    const ndc = this.getNDC(e.clientX, e.clientY);
+    this.raycaster.setFromCamera(ndc, this.host.camera);
+
+    const cellCoord = this.pickCellFromRay();
+    if (cellCoord) {
+      this.pointerDownKind = 'cell';
+      this.pointerDownCell = cellCoord;
+      return;
+    }
+
+    const jokerIdx = this.pickJokerFromRay();
+    if (jokerIdx !== null) {
+      this.pointerDownKind = 'joker';
+      this.pointerDownJokerIndex = jokerIdx;
+      this.host.callbacks.onHoverJoker(jokerIdx);
+      return;
+    }
+
+    const orderId = this.pickCustomerFromRay();
+    if (orderId) {
+      this.pointerDownKind = 'customer';
+      this.pointerDownOrderId = orderId;
+    }
+  };
+
+  private handlePointerMove = (e: PointerEvent): void => {
+    const { board, jokers, isPortraitLayout, disposed } = this.host.getBoardState();
+    if (disposed) return;
+
+    const ndc = this.getNDC(e.clientX, e.clientY);
+    this.raycaster.setFromCamera(ndc, this.host.camera);
+
+    if (this.activePointerId !== e.pointerId) {
+      // Hover detection when not dragging
+      const jIdx = this.pickJokerFromRay();
+      if (jIdx !== this.hoveredJokerIndex) {
+        this.hoveredJokerIndex = jIdx;
+        this.host.callbacks.onHoverJoker(jIdx);
+      }
+      return;
+    }
+
+    const dx = e.clientX - this.pointerStartX;
+    const dy = e.clientY - this.pointerStartY;
+    const dist = Math.hypot(dx, dy);
+    const baseThreshold = getTuning().dragThresholdPx;
+    // Slightly firmer deadzone on touch to prevent accidental drags during quick spawner taps
+    const threshold = e.pointerType === 'touch' ? Math.max(baseThreshold, 12) : baseThreshold;
+
+    if (!this.isDragging && dist >= threshold) {
+      if (this.pointerDownKind === 'cell' && this.pointerDownCell) {
+        const cell = board[this.pointerDownCell.row]?.[this.pointerDownCell.col];
+        if (
+          cell &&
+          cell.itemId &&
+          !SPAWNERS_BY_ID[cell.itemId] &&
+          !cell.isLocked &&
+          cell.obstacle === 'NONE'
+        ) {
+          this.isDragging = true;
+          this.computeDragReachability();
+          this.host.callbacks.onStartDragging(this.pointerDownCell.row, this.pointerDownCell.col);
+          this.createDragProxy(cell.itemId);
+          this.refreshDragHighlights();
+        }
+      } else if (
+        this.pointerDownKind === 'joker' &&
+        this.pointerDownJokerIndex !== null &&
+        jokers[this.pointerDownJokerIndex]
+      ) {
+        this.isDragging = true;
+      }
+    }
+
+    if (this.isDragging && this.pointerDownKind === 'cell') {
+      // On touch drag, offset raycast upward by 32px so the player's finger never occludes the item or target cell
+      const isTouch = e.pointerType === 'touch';
+      if (isTouch) {
+        const liftNdc = this.getNDC(e.clientX, e.clientY - 32);
+        this.raycaster.setFromCamera(liftNdc, this.host.camera);
+      }
+
+      this.hoveredCell = this.pickCellFromRay();
+      this.hoveredRecycle = this.isRayOverRecycleBin();
+      const custId = this.pickCustomerFromRay();
+      if (custId !== this.hoveredOrderId) {
+        this.hoveredOrderId = custId;
+        this.host.callbacks.onHoverOrder(custId);
+      }
+
+      const hitPt = new THREE.Vector3();
+      if (this.raycaster.ray.intersectPlane(this.dragPlane, hitPt)) {
+        if (this.dragProxyGroup) {
+          this.dragProxyGroup.position.set(hitPt.x, isTouch ? 0.96 : 0.78, hitPt.z);
+        }
+
+        // Snap drop guide footprint + vertical drop beam onto exact hoveredCell center to eliminate parallax guesswork
+        const hoveredVis = this.hoveredCell
+          ? this.host.cellVisuals.get(`${this.hoveredCell.row},${this.hoveredCell.col}`)
+          : null;
+        const guideX = hoveredVis ? hoveredVis.worldPos.x : hitPt.x;
+        const guideZ = hoveredVis ? hoveredVis.worldPos.z : hitPt.z;
+
+        if (this.dragShadowMesh) {
+          this.dragShadowMesh.position.set(guideX, 0.25, guideZ);
+          const kind = this.hoveredCell
+            ? this.getDragTargetKind(this.hoveredCell.row, this.hoveredCell.col)
+            : 'none';
+          const sMat = this.dragShadowMesh.material as THREE.MeshBasicMaterial;
+          sMat.color.setHex(
+            kind === 'merge'
+              ? 0xffc400
+              : kind === 'move'
+              ? 0x2ecc71
+              : kind === 'blocked'
+              ? 0xe8483c
+              : 0x362519
+          );
+          sMat.opacity = kind !== 'none' ? 0.65 : 0.35;
+        }
+        if (this.dragBeamMesh) {
+          this.dragBeamMesh.position.set(guideX, 0.52, guideZ);
+          this.dragBeamMesh.visible = Boolean(hoveredVis);
+          const kind = this.hoveredCell
+            ? this.getDragTargetKind(this.hoveredCell.row, this.hoveredCell.col)
+            : 'none';
+          const bMat = this.dragBeamMesh.material as THREE.MeshBasicMaterial;
+          bMat.color.setHex(
+            kind === 'merge'
+              ? 0xffe047
+              : kind === 'move'
+              ? 0x5ee890
+              : kind === 'blocked'
+              ? 0xff5a4f
+              : 0xfff8ee
+          );
+          bMat.opacity = kind !== 'none' ? 0.42 : 0.18;
+        }
+      }
+
+      this.rebuildDragPathVisual();
+      this.refreshDragHighlights();
+
+      // Highlight hovered customer standee & recycle bin
+      this.host.customerMeshes.forEach((cust, id) => {
+        const isTarget = id === this.hoveredOrderId;
+        cust.group.scale.setScalar(isTarget ? 1.07 : 1.0);
+      });
+      const baseBinScale = isPortraitLayout ? 0.86 : 1.0;
+      this.host.recycleBinGroup.scale.setScalar(this.hoveredRecycle ? baseBinScale * 1.08 : baseBinScale);
+    }
+  };
+
+  private handlePointerUp = (e: PointerEvent): void => {
+    const { board, jokers, disposed } = this.host.getBoardState();
+    if (disposed || this.activePointerId !== e.pointerId) return;
+
+    const dragLiftY =
+      this.isDragging && this.pointerDownKind === 'cell' && e.pointerType === 'touch' ? 32 : 0;
+    const ndc = this.getNDC(e.clientX, e.clientY - dragLiftY);
+    this.raycaster.setFromCamera(ndc, this.host.camera);
+
+    if (this.isDragging) {
+      if (this.pointerDownKind === 'cell' && this.pointerDownCell) {
+        const from = this.pointerDownCell;
+        const targetOrder = this.pickCustomerFromRay();
+        if (targetOrder) {
+          const cust = this.host.customerMeshes.get(targetOrder);
+          const canDeliver = Boolean(
+            cust && canFulfillOrder(board, cust.order, from).canFulfill
+          );
+          this.host.callbacks.onSubmitOrder(targetOrder, from);
+          if (canDeliver) {
+            this.host.triggerOrderDeliveryFx(targetOrder);
+          }
+        } else if (this.isRayOverRecycleBin()) {
+          this.host.callbacks.onRecycleCell(from.row, from.col);
+        } else {
+          const toCell = this.pickCellFromRay();
+          if (toCell && (toCell.row !== from.row || toCell.col !== from.col)) {
+            this.host.callbacks.onDropCell(from.row, from.col, toCell.row, toCell.col);
+          }
+        }
+        this.host.callbacks.onEndDragging();
+      } else if (this.pointerDownKind === 'joker' && this.pointerDownJokerIndex !== null) {
+        const toJoker = this.pickJokerFromRay();
+        if (
+          toJoker !== null &&
+          toJoker !== this.pointerDownJokerIndex &&
+          toJoker < jokers.length
+        ) {
+          this.host.callbacks.onReorderJokers(this.pointerDownJokerIndex, toJoker);
+        }
+      }
+    } else {
+      // Tap interaction
+      if (this.pointerDownKind === 'cell' && this.pointerDownCell) {
+        this.host.callbacks.onTapCell(this.pointerDownCell.row, this.pointerDownCell.col);
+      } else if (this.pointerDownKind === 'customer' && this.pointerDownOrderId) {
+        const cust = this.host.customerMeshes.get(this.pointerDownOrderId);
+        if (cust?.ready) {
+          this.host.callbacks.onSubmitOrder(this.pointerDownOrderId);
+          this.host.triggerOrderDeliveryFx(this.pointerDownOrderId);
+        } else {
+          this.host.callbacks.onSelectOrder(this.pointerDownOrderId);
+        }
+      } else if (this.pointerDownKind === 'joker' && this.pointerDownJokerIndex !== null) {
+        this.host.callbacks.onHoverJoker(this.pointerDownJokerIndex);
+      } else {
+        this.host.callbacks.onHoverJoker(null);
+      }
+    }
+
+    this.cleanupPointerState();
+  };
+
+  private handlePointerCancel = (e: PointerEvent): void => {
+    if (this.activePointerId !== e.pointerId) return;
+    if (this.isDragging && this.pointerDownKind === 'cell') {
+      this.host.callbacks.onEndDragging();
+    }
+    this.cleanupPointerState();
+  };
+
+  private cleanupPointerState(): void {
+    const { isPortraitLayout } = this.host.getBoardState();
+    this.activePointerId = null;
+    this.isDragging = false;
+    this.pointerDownKind = null;
+    this.pointerDownCell = null;
+    this.pointerDownJokerIndex = null;
+    this.pointerDownOrderId = null;
+    this.hoveredCell = null;
+    this.hoveredRecycle = false;
+    this.host.recycleBinGroup.scale.setScalar(isPortraitLayout ? 0.86 : 1.0);
+    this.dragCorridorPaths.clear();
+    this.lastPathHoverKey = '';
+    clearAndDisposeGroup(this.dragPathGroup);
+    this.host.markAnchorsDirty();
+    this.host.customerMeshes.forEach((cust) => {
+      cust.group.scale.setScalar(1.0);
+    });
+    if (this.hoveredOrderId !== null) {
+      this.hoveredOrderId = null;
+      this.host.callbacks.onHoverOrder(null);
+    }
+    this.refreshDragHighlights();
+    this.clearDragProxy();
+  }
+
+  private createDragProxy(itemId: string): void {
+    this.clearDragProxy();
+    const def = ITEMS_BY_ID[itemId];
+    if (!def) return;
+
+    const proxy = createDieCutPapercraftMesh({
+      assetKey: def.assetKey,
+      width: 0.92,
+      height: 0.92,
+      tiltX: -0.35,
+      label: def.name,
+    });
+    proxy.position.set(0, 0.72, 0);
+    this.host.effectsGroup.add(proxy);
+    this.dragProxyGroup = proxy;
+
+    const shadowGeo = new THREE.CircleGeometry(0.36, 20);
+    const shadowMat = new THREE.MeshBasicMaterial({
+      color: 0x362519,
+      transparent: true,
+      opacity: 0.4,
+      depthWrite: false,
+    });
+    const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.scale.set(1.15, 0.9, 1);
+    this.host.effectsGroup.add(shadow);
+    this.dragShadowMesh = shadow;
+
+    const beamGeo = new THREE.CylinderGeometry(0.055, 0.12, 0.56, 12, 1, true);
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0xffe047,
+      transparent: true,
+      opacity: 0.35,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const beam = new THREE.Mesh(beamGeo, beamMat);
+    beam.visible = false;
+    this.host.effectsGroup.add(beam);
+    this.dragBeamMesh = beam;
+  }
+
+  private clearDragProxy(): void {
+    if (this.dragProxyGroup) {
+      disposeObject3D(this.dragProxyGroup);
+      this.host.effectsGroup.remove(this.dragProxyGroup);
+      this.dragProxyGroup = null;
+    }
+    if (this.dragShadowMesh) {
+      disposeObject3D(this.dragShadowMesh);
+      this.host.effectsGroup.remove(this.dragShadowMesh);
+      this.dragShadowMesh = null;
+    }
+    if (this.dragBeamMesh) {
+      disposeObject3D(this.dragBeamMesh);
+      this.host.effectsGroup.remove(this.dragBeamMesh);
+      this.dragBeamMesh = null;
+    }
+  }
+}

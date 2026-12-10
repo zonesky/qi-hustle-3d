@@ -1,0 +1,125 @@
+import * as THREE from 'three';
+import type { BoardCell, CustomerOrder, GridCoord, StarterId } from '../../types/board';
+
+export interface ScreenAnchor {
+  x: number;
+  y: number;
+  visible: boolean;
+}
+
+export interface SceneAnchorsSnapshot {
+  cells: Record<string, ScreenAnchor>;
+  orders: Record<string, ScreenAnchor>;
+  jokers: Record<number, ScreenAnchor>;
+  recycleBin: ScreenAnchor;
+  bobo: ScreenAnchor;
+  isPortrait: boolean;
+  blockedHint: ScreenAnchor | null;
+}
+
+export interface DioramaCallbacks {
+  onTapCell: (row: number, col: number) => void;
+  onDropCell: (fromRow: number, fromCol: number, toRow: number, toCol: number) => void;
+  onRecycleCell: (row: number, col: number) => void;
+  onSubmitOrder: (orderId: string, preferredCell?: GridCoord | null) => void;
+  onSelectOrder: (orderId: string | null) => void;
+  onStartDragging: (row: number, col: number) => void;
+  onEndDragging: () => void;
+  onHoverOrder: (orderId: string | null) => void;
+  onReorderJokers: (fromIndex: number, toIndex: number) => void;
+  onHoverJoker: (index: number | null) => void;
+  onAnchorsUpdate: (anchors: SceneAnchorsSnapshot) => void;
+  onWebGLFailed: () => void;
+}
+
+export interface DioramaSyncParams {
+  board: BoardCell[][];
+  rows: number;
+  cols: number;
+  starterId: StarterId;
+  orders: CustomerOrder[];
+  jokers: string[];
+  maxJokerSlots: number;
+  isFeverActive: boolean;
+  lastMergeFxId: number;
+  lastMergeCoord?: GridCoord | null;
+  inspectedCoord?: GridCoord | null;
+  hintPair?: GridCoord[] | null;
+}
+
+export interface CellVisualState {
+  cellGroup: THREE.Group;
+  slotMesh: THREE.Mesh;
+  terrainOverlay: THREE.Mesh | null;
+  itemGroup: THREE.Group | null;
+  obstacleGroup: THREE.Group | null;
+  highlightPad: THREE.Mesh;
+  highlightRing: THREE.Mesh;
+  bouncePhase: number;
+  itemSignature: string;
+  obstacleSignature: string;
+  terrainSignature: string;
+  worldPos: THREE.Vector3;
+}
+
+export interface CustomerVisualState {
+  group: THREE.Group;
+  anchorWorld: THREE.Vector3;
+  ready: boolean;
+  order: CustomerOrder;
+}
+
+export interface JokerSlotVisualState {
+  slotMesh: THREE.Mesh;
+  figGroup: THREE.Group | null;
+  worldPos: THREE.Vector3;
+  jokerId: string | null;
+}
+
+export interface ParticleBurst {
+  points: THREE.Points;
+  velocities: Float32Array;
+  age: number;
+  maxAge: number;
+}
+
+export type DragTargetKind = 'none' | 'merge' | 'move' | 'blocked';
+
+export const CELL_STEP = 0.94;
+export const CELL_SIZE = 0.85;
+export const BOARD_Z_OFFSET = 0.92;
+
+export function mapCustomerToStandeeKey(customerId: string): string {
+  switch (customerId) {
+    case 'cust_sword_immortal':
+      return 'standee_sword';
+    case 'cust_landlady':
+      return 'standee_landlady';
+    case 'cust_dandan':
+      return 'standee_dandan';
+    case 'cust_mimi':
+      return 'standee_mimi';
+    case 'cust_danny':
+      return 'standee_danny';
+    default:
+      return 'standee_dandan';
+  }
+}
+
+export function getStarterTrayColors(starterId: StarterId): {
+  frame: number;
+  slot: number;
+  trim: number;
+} {
+  switch (starterId) {
+    case 'starter_dark_alchemy':
+      return { frame: 0x4a4e54, slot: 0x35393f, trim: 0x9b7bb8 };
+    case 'starter_thunder_gambler':
+      return { frame: 0x7c4e29, slot: 0x5d391c, trim: 0xe3a83b };
+    case 'starter_chill_mart':
+      return { frame: 0x8ea885, slot: 0xb7c9aa, trim: 0xf4e3c1 };
+    case 'starter_boba_king':
+    default:
+      return { frame: 0xc28f5c, slot: 0xa87747, trim: 0xf6d594 };
+  }
+}
