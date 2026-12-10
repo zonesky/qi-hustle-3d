@@ -187,6 +187,7 @@ export class DioramaGameController {
       cols: this.cols,
       rows: this.rows,
       isPortraitLayout: this.isPortraitLayout,
+      currentBoard: this.currentBoard,
       recycleBinGroup: this.recycleBinGroup,
       recycleBinWorldPos: this.recycleBinWorldPos,
     });
@@ -206,6 +207,8 @@ export class DioramaGameController {
     this.jokerSlotVisuals = rebuildJokerShelf({
       jokerShelfGroup: this.jokerShelfGroup,
       maxJokerSlots: this.maxJokerSlots,
+      rows: this.rows,
+      starterId: this.starterId,
     });
     this.jokersSignature = '';
     this.positionSideProps();
@@ -325,7 +328,7 @@ export class DioramaGameController {
                 height: itemSize,
                 tiltX: -0.42,
                 label: def.name,
-                contactShadow: true,
+                contactShadow: false,
               });
               itemMesh.position.set(0, 0.025, CELL_SIZE * 0.16);
               itemMesh.userData = { cellCoord: { row: r, col: c } };
@@ -391,10 +394,10 @@ export class DioramaGameController {
           fig.add(base);
           const card = createDieCutPapercraftMesh({
             assetKey: jId,
-            width: 0.64,
-            height: 0.78,
+            width: 0.62,
+            height: 0.74,
             tiltX: -0.22,
-            contactShadow: true,
+            contactShadow: false,
           });
           card.position.y = 0.05;
           fig.add(card);
@@ -417,19 +420,19 @@ export class DioramaGameController {
 
       orders.slice(0, 3).forEach((order) => {
         const group = new THREE.Group();
-        const standBase = createWoodenStandBase(0.84, 0.50);
+        const standBase = createWoodenStandBase(0.76, 0.44);
         group.add(standBase);
 
         const standeeKey = mapCustomerToStandeeKey(order.customerId);
         const standee = createDieCutPapercraftMesh({
           assetKey: standeeKey,
-          width: 1.24,
-          height: 1.48,
-          tiltX: -0.16,
+          width: 1.12,
+          height: 1.32,
+          tiltX: -0.14,
           label: order.customerName,
-          contactShadow: true,
+          contactShadow: false,
         });
-        standee.position.y = 0.06;
+        standee.position.y = 0.055;
         group.add(standee);
         group.userData = { orderId: order.id };
 
@@ -437,7 +440,7 @@ export class DioramaGameController {
         const ready = canFulfillOrder(board, order).canFulfill;
         this.customerMeshes.set(order.id, {
           group,
-          anchorWorld: new THREE.Vector3(0, 1.54, 0),
+          anchorWorld: new THREE.Vector3(0, 1.44, 0),
           ready,
           order,
         });
@@ -456,30 +459,21 @@ export class DioramaGameController {
   }
 
   private layoutCustomers(): void {
-    const desktopQueue: Array<{ x: number; z: number; rotY: number }> = [
-      { x: -2.75, z: -2.45, rotY: 0.22 },
-      { x: -3.95, z: -0.75, rotY: 0.34 },
-      { x: -4.35, z: 1.15, rotY: 0.34 },
-    ];
-    const mobileCompact: Array<{ x: number; z: number; rotY: number }> = [
-      { x: -1.86, z: 4.82, rotY: 0.1 },
-      { x: 0.0, z: 4.92, rotY: 0.0 },
-      { x: 1.86, z: 4.82, rotY: -0.1 },
+    // Fixed spatial anchor: 3 customers ALWAYS stand in front of the tea counter
+    // with order bubbles anchored directly above each customer's head on both desktop & mobile.
+    const counterFrontSlots: Array<{ x: number; z: number; rotY: number }> = [
+      { x: -1.78, z: -2.96, rotY: 0.14 },
+      { x: 0.0, z: -3.02, rotY: 0.0 },
+      { x: 1.78, z: -2.96, rotY: -0.14 },
     ];
 
-    const slots = this.isPortraitLayout ? mobileCompact : desktopQueue;
     let idx = 0;
     this.customerMeshes.forEach((cust) => {
-      const slot = slots[idx] ?? slots[slots.length - 1];
+      const slot = counterFrontSlots[idx] ?? counterFrontSlots[counterFrontSlots.length - 1];
       cust.group.position.set(slot.x, 0.01, slot.z);
       cust.group.rotation.y = slot.rotY;
-      if (this.isPortraitLayout) {
-        // Anchor order bubbles cleanly below each customer's standee base so board & Jokers are 100% unobstructed
-        cust.anchorWorld.set(slot.x, 0.0, slot.z + 0.5);
-      } else {
-        // Anchor to the LEFT of each queued customer so order bubbles stack cleanly down the left lane
-        cust.anchorWorld.set(slot.x - 0.68, 1.24, slot.z);
-      }
+      // Anchor order bubble cleanly above each customer's head
+      cust.anchorWorld.set(slot.x, 1.42, slot.z);
       idx++;
     });
     this.anchorsDirty = true;
@@ -499,24 +493,32 @@ export class DioramaGameController {
     this.isPortraitLayout = isPortrait;
 
     this.camera.aspect = aspect;
-    this.camera.fov = isPortrait ? 32 : 28.5;
+    this.camera.fov = isPortrait ? 33 : 32.5;
     this.camera.updateProjectionMatrix();
 
     if (isPortrait) {
-      // Zoomed-in steeper portrait framing: board fills ~95% screen width for ~1.5x larger touch cells
-      const safeAspect = Math.max(0.36, aspect);
+      // Portrait mobile framing: 44° cozy 2.5D angle keeps signboard + Bobo clearly visible under the awning
+      // above customer order bubbles, board fills ~94vw (>=48px/cell), shopfront <=18dvh, bottom floor <=6dvh.
+      const safeAspect = Math.max(0.38, aspect);
       const halfFovRad = THREE.MathUtils.degToRad(this.camera.fov / 2);
-      const boardHalfSpan = (this.cols * CELL_STEP) / 2 + 0.48;
-      const dist = Math.max(15.5, boardHalfSpan / (Math.tan(halfFovRad) * safeAspect));
-      const pitchRad = THREE.MathUtils.degToRad(54);
-      const lookZ = 0.42;
-      this.baseCamPos.set(0.0, dist * Math.sin(pitchRad), lookZ + dist * Math.cos(pitchRad));
-      this.baseCamLookAt.set(0.0, 0.15, lookZ);
+      const boardHalfSpan = (this.cols * CELL_STEP) / 2 + 0.16;
+      const dist = Math.max(21.0, (boardHalfSpan / (0.94 * Math.tan(halfFovRad) * safeAspect)) * 1.03);
+      const pitchRad = THREE.MathUtils.degToRad(44);
+      const lookZ = -1.05;
+      this.baseCamPos.set(0.0, 0.45 + dist * Math.sin(pitchRad), lookZ + dist * Math.cos(pitchRad));
+      this.baseCamLookAt.set(0.0, 0.45, lookZ);
     } else {
-      // Desktop cozy 39° tilt-shift tabletop perspective (shows board, stall, roof tiles & alley horizon)
-      const distScale = Math.max(1.0, 1.38 / Math.max(0.95, aspect));
-      this.baseCamPos.set(0.18, 10.5 * distScale, 12.4 * distScale);
-      this.baseCamLookAt.set(0.18, 0.82, -1.05);
+      // Desktop framing: push closer so board occupies ~58-64vw and shopfront ~30-34dvh
+      // while keeping signboard, awning, Bobo, customers, joker rack & bottom-right recycle bin 100% unclipped
+      const safeAspect = Math.max(1.0, aspect);
+      const halfFovRad = THREE.MathUtils.degToRad(this.camera.fov / 2);
+      const boardHalfSpan = (this.cols * CELL_STEP) / 2 + 0.16;
+      const targetDist = boardHalfSpan / (0.58 * Math.tan(halfFovRad) * safeAspect);
+      const dist = THREE.MathUtils.clamp(targetDist, 13.8, 16.2);
+      const pitchRad = THREE.MathUtils.degToRad(38.5);
+      const lookZ = -0.36;
+      this.baseCamPos.set(0.0, 0.62 + dist * Math.sin(pitchRad), lookZ + dist * Math.cos(pitchRad));
+      this.baseCamLookAt.set(0.0, 0.62, lookZ);
     }
 
     // Keep fog strictly behind the diorama stage regardless of portrait/desktop camera distance
@@ -597,8 +599,8 @@ export class DioramaGameController {
       recycleBin: this.projectToScreen(
         this.recycleBinWorldPos.clone().add(
           this.isPortraitLayout
-            ? new THREE.Vector3(-0.96, 0.45, -0.22)
-            : new THREE.Vector3(0, 0.02, 0.56)
+            ? new THREE.Vector3(0, 0.04, 0.46)
+            : new THREE.Vector3(0, 0.02, 0.52)
         )
       ),
       bobo: this.projectToScreen(this.boboWorldPos),

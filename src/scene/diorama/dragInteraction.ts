@@ -488,17 +488,16 @@ export class DioramaDragController {
           const kind = this.hoveredCell
             ? this.getDragTargetKind(this.hoveredCell.row, this.hoveredCell.col)
             : 'none';
+          this.dragShadowMesh.visible = kind !== 'none';
           const sMat = this.dragShadowMesh.material as THREE.MeshBasicMaterial;
           sMat.color.setHex(
             kind === 'merge'
               ? 0xffc400
               : kind === 'move'
               ? 0x2ecc71
-              : kind === 'blocked'
-              ? 0xe8483c
-              : 0x362519
+              : 0xe8483c
           );
-          sMat.opacity = kind !== 'none' ? 0.65 : 0.35;
+          sMat.opacity = 0.65;
         }
         if (this.dragBeamMesh) {
           this.dragBeamMesh.position.set(guideX, 0.52, guideZ);
@@ -528,7 +527,7 @@ export class DioramaDragController {
         const isTarget = id === this.hoveredOrderId;
         cust.group.scale.setScalar(isTarget ? 1.07 : 1.0);
       });
-      const baseBinScale = isPortraitLayout ? 0.86 : 1.0;
+      const baseBinScale = isPortraitLayout ? 0.8 : 0.96;
       this.host.recycleBinGroup.scale.setScalar(this.hoveredRecycle ? baseBinScale * 1.08 : baseBinScale);
     }
   };
@@ -614,7 +613,7 @@ export class DioramaDragController {
     this.pointerDownOrderId = null;
     this.hoveredCell = null;
     this.hoveredRecycle = false;
-    this.host.recycleBinGroup.scale.setScalar(isPortraitLayout ? 0.86 : 1.0);
+    this.host.recycleBinGroup.scale.setScalar(isPortraitLayout ? 0.8 : 0.96);
     this.dragCorridorPaths.clear();
     this.lastPathHoverKey = '';
     clearAndDisposeGroup(this.dragPathGroup);
@@ -656,6 +655,7 @@ export class DioramaDragController {
     const shadow = new THREE.Mesh(shadowGeo, shadowMat);
     shadow.rotation.x = -Math.PI / 2;
     shadow.scale.set(1.15, 0.9, 1);
+    shadow.visible = false;
     this.host.effectsGroup.add(shadow);
     this.dragShadowMesh = shadow;
 
