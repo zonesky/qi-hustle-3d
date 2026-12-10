@@ -19,20 +19,26 @@ export function positionSideProps(params: {
   cols: number;
   rows: number;
   isPortraitLayout: boolean;
+  currentBoard?: BoardCell[][];
   recycleBinGroup: THREE.Group;
   recycleBinWorldPos: THREE.Vector3;
 }): void {
-  const { cols, rows, isPortraitLayout, recycleBinGroup, recycleBinWorldPos } = params;
+  const { cols, rows, isPortraitLayout, currentBoard, recycleBinGroup, recycleBinWorldPos } = params;
   const halfW = (cols * CELL_STEP) / 2;
   const halfH = (rows * CELL_STEP) / 2;
+  const bottomRightVoid = currentBoard?.[rows - 1]?.[cols - 1]?.terrain === 'VOID';
+
+  // Fixed anchor: recycle bin is ALWAYS anchored at the bottom-right of the board in both desktop & mobile
   if (isPortraitLayout) {
-    // Portrait mobile: tuck trash can into the open upper-right alley between counter and board
-    // so the merge board can expand edge-to-edge (~95% screen width) for thumb comfort
-    recycleBinWorldPos.set(halfW - 0.55, 0.0, BOARD_Z_OFFSET - halfH - 0.72);
-    recycleBinGroup.scale.setScalar(0.86);
+    if (bottomRightVoid) {
+      recycleBinWorldPos.set(halfW - 0.38, 0.0, BOARD_Z_OFFSET + halfH - 0.42);
+    } else {
+      recycleBinWorldPos.set(halfW - 0.36, 0.0, BOARD_Z_OFFSET + halfH + 0.46);
+    }
+    recycleBinGroup.scale.setScalar(0.8);
   } else {
-    recycleBinWorldPos.set(halfW + 0.68, 0.0, BOARD_Z_OFFSET + halfH - 0.52);
-    recycleBinGroup.scale.setScalar(1.0);
+    recycleBinWorldPos.set(halfW + 0.56, 0.0, BOARD_Z_OFFSET + halfH - 0.44);
+    recycleBinGroup.scale.setScalar(0.96);
   }
   recycleBinGroup.position.copy(recycleBinWorldPos);
 }
@@ -110,7 +116,7 @@ export function rebuildBoardFrame(params: {
         continue;
       }
 
-      // Per-cell beveled wooden tray segment so VOID corners form real cutouts
+      // Per-cell beveled wooden tray segment with raised 3D recessed walls
       const traySeg = new THREE.Mesh(tileTrayGeo, frameMat);
       traySeg.position.set(x, 0.1, z);
       traySeg.castShadow = true;
@@ -121,6 +127,37 @@ export function rebuildBoardFrame(params: {
       trimSeg.position.set(x, 0.035, z);
       trimSeg.receiveShadow = true;
       boardFrameGroup.add(trimSeg);
+
+      // 3D recessed wooden compartment rim walls around each cell
+      const rimThickness = 0.055;
+      const rimHeight = 0.048;
+      const rimY = 0.224;
+      const rimSpan = CELL_SIZE + rimThickness;
+      const rimHorizGeo = new THREE.BoxGeometry(rimSpan, rimHeight, rimThickness);
+      const rimVertGeo = new THREE.BoxGeometry(rimThickness, rimHeight, CELL_SIZE - rimThickness);
+      const halfRim = CELL_SIZE / 2;
+
+      const rimN = new THREE.Mesh(rimHorizGeo, frameMat);
+      rimN.position.set(x, rimY, z - halfRim);
+      rimN.castShadow = true;
+      rimN.receiveShadow = true;
+      boardFrameGroup.add(rimN);
+
+      const rimS = new THREE.Mesh(rimHorizGeo, frameMat);
+      rimS.position.set(x, rimY, z + halfRim);
+      rimS.receiveShadow = true;
+      boardFrameGroup.add(rimS);
+
+      const rimW = new THREE.Mesh(rimVertGeo, frameMat);
+      rimW.position.set(x - halfRim, rimY, z);
+      rimW.castShadow = true;
+      rimW.receiveShadow = true;
+      boardFrameGroup.add(rimW);
+
+      const rimE = new THREE.Mesh(rimVertGeo, frameMat);
+      rimE.position.set(x + halfRim, rimY, z);
+      rimE.receiveShadow = true;
+      boardFrameGroup.add(rimE);
 
       // Brass corner rivets on outer corners
       if ((r === 0 || r === rows - 1) && (c === 0 || c === cols - 1)) {
@@ -205,55 +242,122 @@ export function rebuildBoardFrame(params: {
 export function rebuildJokerShelf(params: {
   jokerShelfGroup: THREE.Group;
   maxJokerSlots: number;
+  rows: number;
+  starterId: StarterId;
 }): JokerSlotVisualState[] {
-  const { jokerShelfGroup, maxJokerSlots } = params;
+  const { jokerShelfGroup, maxJokerSlots, rows, starterId } = params;
   clearAndDisposeGroup(jokerShelfGroup);
   const jokerSlotVisuals: JokerSlotVisualState[] = [];
 
-  // Place 5 Joker coaster slots directly on the tea stall counter surface (no separate shelf!)
-  const counterTopY = 0.965;
-  const counterSlotZ = -3.72;
+  // Fixed anchor: 3D recessed wooden Joker rack mounted directly along the upper edge of the merge board
+  const colors = getStarterTrayColors(starterId);
+  const boardTopZ = BOARD_Z_OFFSET - (rows * CELL_STEP) / 2;
+  const shelfZ = boardTopZ - 0.56;
   const slotCount = 5;
-  const slotStep = 0.93;
-  const startX = -0.25;
+  const slotStep = 0.88;
+  const slotW = 0.74;
+  const slotD = 0.58;
+  const totalWidth = slotCount * slotStep + 0.24;
+  const startX = -((slotCount - 1) * slotStep) / 2;
+
+  const woodFrameMat = new THREE.MeshStandardMaterial({
+    color: colors.frame,
+    roughness: 0.78,
+    metalness: 0.04,
+  });
+  const darkTrimMat = new THREE.MeshStandardMaterial({
+    color: 0x4a3525,
+    roughness: 0.85,
+  });
+
+  // 3D wooden rack base plinth + dark trim
+  const basePlinth = new THREE.Mesh(
+    new THREE.BoxGeometry(totalWidth, 0.16, slotD + 0.24),
+    woodFrameMat
+  );
+  basePlinth.position.set(0, 0.08, shelfZ);
+  basePlinth.castShadow = true;
+  basePlinth.receiveShadow = true;
+  jokerShelfGroup.add(basePlinth);
+
+  const baseTrim = new THREE.Mesh(
+    new THREE.BoxGeometry(totalWidth + 0.08, 0.05, slotD + 0.30),
+    darkTrimMat
+  );
+  baseTrim.position.set(0, 0.025, shelfZ);
+  baseTrim.receiveShadow = true;
+  jokerShelfGroup.add(baseTrim);
+
+  // Raised back & front wooden lips to form true 3D recessed wells
+  const lipHeight = 0.08;
+  const lipY = 0.16 + lipHeight / 2;
+  const backLip = new THREE.Mesh(
+    new THREE.BoxGeometry(totalWidth, lipHeight, 0.08),
+    woodFrameMat
+  );
+  backLip.position.set(0, lipY, shelfZ - slotD / 2 - 0.06);
+  backLip.castShadow = true;
+  jokerShelfGroup.add(backLip);
+
+  const frontLip = new THREE.Mesh(
+    new THREE.BoxGeometry(totalWidth, lipHeight * 0.85, 0.07),
+    woodFrameMat
+  );
+  frontLip.position.set(0, 0.16 + (lipHeight * 0.85) / 2, shelfZ + slotD / 2 + 0.055);
+  frontLip.receiveShadow = true;
+  jokerShelfGroup.add(frontLip);
+
+  // Vertical wooden dividers separating the 5 recessed slots
+  for (let d = 0; d <= slotCount; d++) {
+    const dx = -((slotCount * slotStep) / 2) + d * slotStep;
+    const divider = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, lipHeight, slotD + 0.12),
+      woodFrameMat
+    );
+    divider.position.set(dx, lipY, shelfZ);
+    divider.castShadow = true;
+    divider.receiveShadow = true;
+    jokerShelfGroup.add(divider);
+  }
 
   for (let i = 0; i < slotCount; i++) {
     const sx = startX + i * slotStep;
     const isLocked = i >= maxJokerSlots;
 
-    const coasterRim = new THREE.Mesh(
-      new THREE.BoxGeometry(0.78, 0.026, 0.62),
-      new THREE.MeshStandardMaterial({ color: 0x4a3525, roughness: 0.85 })
-    );
-    coasterRim.position.set(sx, counterTopY, counterSlotZ);
-    coasterRim.receiveShadow = true;
-    jokerShelfGroup.add(coasterRim);
-
+    // Recessed darker wooden floor inside each compartment
     const slotMat = new THREE.MeshStandardMaterial({
-      color: isLocked ? 0x8b6e55 : 0xc69460,
-      roughness: 0.78,
+      color: isLocked ? 0x5c4330 : 0x7e5432,
+      roughness: 0.88,
     });
-    const slotMesh = new THREE.Mesh(new THREE.BoxGeometry(0.70, 0.032, 0.54), slotMat);
-    slotMesh.position.set(sx, counterTopY + 0.012, counterSlotZ);
+    const slotMesh = new THREE.Mesh(new THREE.BoxGeometry(slotW, 0.03, slotD), slotMat);
+    slotMesh.position.set(sx, 0.165, shelfZ);
     slotMesh.receiveShadow = true;
     slotMesh.userData = { jokerIndex: i };
     jokerShelfGroup.add(slotMesh);
 
+    // Inner dark shadow groove rim for recessed depth
+    const grooveRim = new THREE.Mesh(
+      new THREE.BoxGeometry(slotW + 0.02, 0.015, slotD + 0.02),
+      darkTrimMat
+    );
+    grooveRim.position.set(sx, 0.155, shelfZ);
+    jokerShelfGroup.add(grooveRim);
+
     if (isLocked) {
       const lockFig = createDieCutPapercraftMesh({
         assetKey: 'ui_lock',
-        width: 0.42,
-        height: 0.42,
+        width: 0.38,
+        height: 0.38,
         tiltX: -0.28,
       });
-      lockFig.position.set(sx, counterTopY + 0.03, counterSlotZ);
+      lockFig.position.set(sx, 0.19, shelfZ);
       jokerShelfGroup.add(lockFig);
     }
 
     jokerSlotVisuals.push({
       slotMesh,
       figGroup: null,
-      worldPos: new THREE.Vector3(sx, counterTopY + 0.52, counterSlotZ),
+      worldPos: new THREE.Vector3(sx, 0.68, shelfZ),
       jokerId: null,
     });
   }

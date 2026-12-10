@@ -196,16 +196,17 @@ export function WorldAnchorsOverlay({
 
           const wishTopping = order.preferredTopping ? TOPPINGS_BY_ID[order.preferredTopping] : null;
 
+          const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+          const clampedX = Math.max(58, Math.min(vw - 58, pos.x));
+
           return (
             <div
               key={order.id}
               style={{
-                left: `${pos.x}px`,
+                left: `${clampedX}px`,
                 top: `${pos.y}px`,
-                transform: anchors.isPortrait
-                  ? 'translate(-50%, 0%) scale(var(--ui-scale))'
-                  : 'translate(-100%, -50%) scale(var(--ui-scale))',
-                transformOrigin: anchors.isPortrait ? 'top center' : 'right center',
+                transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
+                transformOrigin: 'bottom center',
               }}
               className="pointer-events-none absolute w-max"
             >
@@ -282,17 +283,23 @@ export function WorldAnchorsOverlay({
           );
         })}
 
-      {/* 2. 3D Recycle Bin Floating Tag (cleanly below trash can base) */}
+      {/* 2. 3D Recycle Bin Floating Tag (cleanly below trash can base, clamped inside viewport) */}
       {isBoardPlayable && anchors.recycleBin.visible && (
         <div
           data-testid="recycle-bin-label"
           style={{
-            left: `${Math.min(
-              anchors.recycleBin.x,
-              (typeof window !== 'undefined' ? window.innerWidth : 1280) - 54
+            left: `${Math.max(
+              46,
+              Math.min(
+                anchors.recycleBin.x,
+                (typeof window !== 'undefined' ? window.innerWidth : 1280) - 46
+              )
             )}px`,
-            top: `${anchors.recycleBin.y}px`,
-            transform: 'translate(-50%, 4px) scale(var(--ui-scale))',
+            top: `${Math.min(
+              anchors.recycleBin.y,
+              (typeof window !== 'undefined' ? window.innerHeight : 844) - 28
+            )}px`,
+            transform: 'translate(-50%, 2px) scale(var(--ui-scale))',
             transformOrigin: 'top center',
           }}
           className="absolute flex items-center gap-1 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#FFF8EE]/95 px-2 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-sm"

@@ -87,7 +87,7 @@ export type DragTargetKind = 'none' | 'merge' | 'move' | 'blocked';
 
 export const CELL_STEP = 0.94;
 export const CELL_SIZE = 0.85;
-export const BOARD_Z_OFFSET = 0.92;
+export const BOARD_Z_OFFSET = 1.10;
 
 export function mapCustomerToStandeeKey(customerId: string): string {
   switch (customerId) {

@@ -385,6 +385,9 @@ async function main() {
       const mobileLayout = await mPage.evaluate(() => {
         const canvas = document.querySelector('canvas');
         const rect = canvas?.getBoundingClientRect();
+        const hudBar = document.querySelector('[data-testid="top-hud-bar"]');
+        const hudRect = hudBar?.getBoundingClientRect();
+        const rightBtnCount = document.querySelectorAll('[data-testid="hud-right-buttons"] > button').length;
         const orderBubbles = document.querySelectorAll('[data-testid^="order-bubble-"]').length;
         return {
           canvasWidth: rect?.width ?? 0,
@@ -394,17 +397,61 @@ async function main() {
           scrollWidth: document.documentElement.scrollWidth,
           clientWidth: document.documentElement.clientWidth,
           orderBubbles,
+          hudHeightPx: hudRect ? Math.round(hudRect.bottom) : 0,
+          rightBtnCount,
         };
       });
 
       await mPage.screenshot({ path: 'qa_output/mobile_gameplay.png' });
       await mobileCtx.close();
 
+      // Small Android portrait viewport check (360x800)
+      const smallMobileCtx = await browser.newContext({
+        viewport: { width: 360, height: 800 },
+        deviceScaleFactor: 2,
+        isMobile: true,
+        hasTouch: true,
+      });
+      const smPage = await smallMobileCtx.newPage();
+      smPage.on('console', (msg) => {
+        if (msg.type() === 'error') {
+          consoleErrors.push(`[mobile-360] ${msg.text()}`);
+        }
+      });
+      smPage.on('pageerror', (err) => {
+        pageErrors.push(`[mobile-360] ${err.message}`);
+      });
+      await smPage.goto(`${BASE_URL}/?debug=1&jump=day_1`, { waitUntil: 'networkidle' });
+      await smPage.waitForSelector('canvas');
+      await smPage.waitForTimeout(900);
+
+      const mobile360Layout = await smPage.evaluate(() => {
+        const canvas = document.querySelector('canvas');
+        const rect = canvas?.getBoundingClientRect();
+        const hudBar = document.querySelector('[data-testid="top-hud-bar"]');
+        const hudRect = hudBar?.getBoundingClientRect();
+        const rightBtnCount = document.querySelectorAll('[data-testid="hud-right-buttons"] > button').length;
+        const orderBubbles = document.querySelectorAll('[data-testid^="order-bubble-"]').length;
+        return {
+          canvasWidth: rect?.width ?? 0,
+          canvasHeight: rect?.height ?? 0,
+          scrollWidth: document.documentElement.scrollWidth,
+          clientWidth: document.documentElement.clientWidth,
+          orderBubbles,
+          hudHeightPx: hudRect ? Math.round(hudRect.bottom) : 0,
+          rightBtnCount,
+        };
+      });
+
+      await smPage.screenshot({ path: 'qa_output/mobile_360x800.png' });
+      await smallMobileCtx.close();
+
       const report = {
         consoleErrors,
         pageErrors,
         desktopLayout,
         mobileLayout,
+        mobile360Layout,
         gameplayResult,
         blockedPillVisible,
         mergePopupVisibleInitially,
@@ -421,6 +468,13 @@ async function main() {
         mobileLayout.canvasWidth !== 390 ||
         mobileLayout.canvasHeight !== 844 ||
         mobileLayout.scrollWidth > mobileLayout.clientWidth ||
+        mobileLayout.hudHeightPx > 56 ||
+        mobileLayout.rightBtnCount !== 3 ||
+        mobile360Layout.canvasWidth !== 360 ||
+        mobile360Layout.canvasHeight !== 800 ||
+        mobile360Layout.scrollWidth > mobile360Layout.clientWidth ||
+        mobile360Layout.hudHeightPx > 56 ||
+        mobile360Layout.rightBtnCount !== 3 ||
         desktopLayout.orderBubbles < 1 ||
         mobileLayout.orderBubbles < 1 ||
         gameplayResult.stageScoreAfterMerge <= 0 ||
