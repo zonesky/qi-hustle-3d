@@ -6,9 +6,11 @@ import type {
   CellTerrain,
   CoachEventType,
   CustomerOrder,
+  ErrandKind,
   GamePhase,
   GridCoord,
   LicenseId,
+  NeighborhoodErrand,
   PrngState,
   QueuedEvent,
   ScoreBreakdown,
@@ -244,6 +246,8 @@ export interface GameStoreState {
   targetScore: number;
   shopGold: number;
   orders: CustomerOrder[];
+  bountyRefreshCount: number;
+  usedErrandKindsToday: ErrandKind[];
   recipeLevels: Record<string, number>;
   feverCharge: number;
   flipTableUsed: boolean;
@@ -428,6 +432,8 @@ export function writeAtomicSnapshot(state: GameStoreState): void {
       targetScore: state.targetScore,
       shopGold: state.shopGold,
       orders: state.orders,
+      bountyRefreshCount: state.bountyRefreshCount,
+      usedErrandKindsToday: state.usedErrandKindsToday,
       recipeLevels: state.recipeLevels,
       feverCharge: state.feverCharge,
       flipTableUsed: state.flipTableUsed,
@@ -645,4 +651,11 @@ export function checkImmediateSettlement(cur: GameStoreState): Partial<GameStore
     return buildSettlementPatch(cur, won);
   }
   return null;
+}
+
+export function formatErrandCompleteToast(errand: NeighborhoodErrand): string {
+  const parts: string[] = [];
+  if (errand.rewardGold > 0) parts.push(`+${errand.rewardGold} 金`);
+  if (errand.rewardScore > 0) parts.push(`+${errand.rewardScore} 靈石`);
+  return `🏷️ 小託付「${errand.title}」完成！${parts.join(' ')}`;
 }

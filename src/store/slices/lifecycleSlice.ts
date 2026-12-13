@@ -107,6 +107,10 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
         targetScore: snap.targetScore,
         shopGold: snap.shopGold,
         orders: snap.orders,
+        bountyRefreshCount: snap.bountyRefreshCount ?? 0,
+        usedErrandKindsToday: Array.isArray(snap.usedErrandKindsToday)
+          ? snap.usedErrandKindsToday
+          : [],
         recipeLevels: snap.recipeLevels,
         feverCharge: snap.feverCharge,
         flipTableUsed: snap.flipTableUsed,
@@ -247,6 +251,9 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       targetScore: adjustedTarget,
       shopGold: 0,
       orders: ord.orders,
+      bountyRefreshCount: 0,
+      usedErrandKindsToday: [],
+      selectedOrderId: null,
       recipeLevels: { tea: 1, alchemy: 1 },
       feverCharge: 0,
       feverRemainingMs: 0,

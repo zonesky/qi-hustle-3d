@@ -514,6 +514,7 @@ export interface OrderScoreEstimate {
   minMult: number;
   maxMult: number;
   rushMult: number;
+  effectiveComboMult: number;
   terrainMult: number;
   feverMult: number;
   toppingMult: number;
@@ -749,6 +750,7 @@ export function estimateOrderScore(
     minMult,
     maxMult,
     rushMult,
+    effectiveComboMult: Number(effectiveComboMult.toFixed(2)),
     terrainMult: Number(terrainMult.toFixed(2)),
     feverMult,
     toppingMult: Number(toppingMult.toFixed(2)),

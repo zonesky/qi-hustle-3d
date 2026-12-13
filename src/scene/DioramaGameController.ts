@@ -233,6 +233,7 @@ export class DioramaGameController {
       lastMergeCoord,
       inspectedCoord,
       hintPair,
+      previewCells,
       iceSpreadAnim,
       isInputLocked,
     } = params;
@@ -241,6 +242,7 @@ export class DioramaGameController {
     this.currentJokers = jokers;
     this.isFeverActive = isFeverActive;
     this.isInputLocked = Boolean(isInputLocked);
+    this.dragController.setPreviewCells(previewCells ?? null);
 
     // Check if layout structure changed
     const layoutSig =
@@ -448,7 +450,12 @@ export class DioramaGameController {
 
     // Sync Customer Standees in front of the counter
     const oSig = orders
-      .map((o) => `${o.id}:${o.customerId}:${canFulfillOrder(board, o).canFulfill ? 1 : 0}`)
+      .map(
+        (o) =>
+          `${o.id}:${o.customerId}:${canFulfillOrder(board, o).canFulfill ? 1 : 0}:${
+            o.errand ? `${o.errand.kind}:${o.errand.progress}` : ''
+          }`
+      )
       .join('|');
     if (oSig !== this.ordersSignature) {
       this.ordersSignature = oSig;

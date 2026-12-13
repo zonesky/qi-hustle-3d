@@ -24,6 +24,7 @@ const CLEAR_TRANSIENT_OVERLAYS = {
   activeDayGuideDay: null,
   settlement: null,
   inspectedTarget: null,
+  selectedOrderId: null,
   softlockWarning: false,
   iceSpreadAnim: null,
 } as const;

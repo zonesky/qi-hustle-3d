@@ -157,3 +157,19 @@ export const ICE_TUNING = {
   initialCountdownCycle: [8, 10, 12] as const,
   spreadAnimDurationMs: 420,
 } as const;
+
+export const ERRAND_TUNING = {
+  /** Minimum day when bounty slot begins alternating with neighborhood errands (Day 1 stays coach-only). */
+  startDay: 2,
+  /** Minimum empty playable cells required upon order delivery to complete keep_empty errand. */
+  keepEmptyMinCells: 6,
+  /** Consecutive spawner output ticks (stepTickCount) without recycling to complete no_recycle errand. */
+  noRecycleTargetTicks: 8,
+  /** Conservative bonus rewards (never mandatory to reach stage targetScore). */
+  rewards: {
+    skip_merge: { gold: 2, score: 0 },
+    clear_obstacle: { gold: 0, score: 60 },
+    keep_empty: { gold: 2, score: 0 },
+    no_recycle: { gold: 0, score: 80 },
+  },
+} as const;

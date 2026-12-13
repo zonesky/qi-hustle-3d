@@ -83,6 +83,10 @@ export {
 } from './scoring';
 
 export {
+  ALL_ERRAND_KINDS,
+  createNeighborhoodErrand,
+  shouldGenerateBountyErrand,
+  evaluateErrandEvent,
   getAllowedItemLines,
   getCellValueMultiplier,
   generateOrderForSlot,
@@ -92,6 +96,8 @@ export {
   fulfillOrder,
   rollShopJokers,
   getItemNameForDisplay,
+  type ErrandEvent,
+  type EvaluateErrandResult,
   type FulfillOrderResult,
 } from './orders';
 
