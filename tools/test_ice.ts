@@ -381,6 +381,7 @@ test('adjacent merge clears ice (even at 0/1 countdown) and boosts uncleared adj
 // 8. Step counting in real Zustand store: ONLY spawner tap (normal + Fever) decrements; merge/move/recycle/deliver/drag-cancel/failed-tap do NOT
 test('store step counting: only successful spawner tap (incl. Fever free spawn) ticks ice', () => {
   memStorage.clear();
+  useGameStore.getState().selectSeasonBand('normal');
   useGameStore.getState().selectLicenseAndStart('license_shaker');
   // Put board into clean IDLE state with known spawner, ice, and items
   const s0 = useGameStore.getState();

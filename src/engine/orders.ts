@@ -6,13 +6,11 @@ import {
   JOKERS,
   LICENSE_TUNING,
   SPAWNERS_BY_ID,
-  getBracketFeatureFlags,
   resolveLicenseModifiers,
 } from '../data';
 import type {
   BoardCell,
   CustomerOrder,
-  DifficultyBracketId,
   ErrandKind,
   GridCoord,
   ItemLine,
@@ -27,9 +25,11 @@ import type {
   ScoreBreakdown,
   StarterId,
 } from '../types/board';
+import type { DifficultyBand } from '../types/season';
 import { cloneBoard, getPlayableCells } from './board';
 import { getEffectiveTerrainCooldown, shouldForceDarkBounty } from './licenses';
 import { nextFloat, pickOne, shuffleArray } from './prng';
+import { featureGate } from './season';
 import { calculateOrderScore } from './scoring';
 
 const CUSTOMERS = [
@@ -137,10 +137,9 @@ export function shouldGenerateBountyErrand(params: {
   bountyRefreshCount: number;
   licenseId?: LicenseId | null;
   licenseModifiers?: LicenseModifiers;
-  bracketId?: DifficultyBracketId;
+  band?: DifficultyBand | null;
 }): boolean {
-  const features = getBracketFeatureFlags(params.bracketId ?? 'normal');
-  if (!features.bountyErrandsEnabled) return false;
+  if (!featureGate(params.band ?? 'normal', 'smallErrand')) return false;
   if (params.day < ERRAND_TUNING.startDay) return false;
   if (shouldForceDarkBounty(params.licenseId, params.licenseModifiers)) return false;
   return params.bountyRefreshCount % 2 === 1;
@@ -158,7 +157,7 @@ export function generateOrderForSlot(params: {
   bountyRefreshCount?: number;
   usedErrandKindsToday?: readonly ErrandKind[];
   lastErrandKind?: ErrandKind | null;
-  bracketId?: DifficultyBracketId;
+  band?: DifficultyBand | null;
 }): { order: CustomerOrder; nextPrng: PrngState; pickedErrandKind?: ErrandKind } {
   const {
     slotType,
@@ -172,12 +171,9 @@ export function generateOrderForSlot(params: {
     bountyRefreshCount = 0,
     usedErrandKindsToday = [],
     lastErrandKind = null,
-    bracketId = 'normal',
+    band = 'normal',
   } = params;
-  const bracketFeatures = getBracketFeatureFlags(bracketId);
-  const mods =
-    licenseModifiers ??
-    (licenseId ? resolveLicenseModifiers(licenseId, undefined, bracketId) : undefined);
+  const mods = licenseModifiers ?? (licenseId ? resolveLicenseModifiers(licenseId) : undefined);
   const allowedLines = getAllowedItemLines(activeSpawners);
   const baseLines = allowedLines.filter((l) => l === 'tea' || l === 'alchemy');
   const safeBaseLines: ItemLine[] = baseLines.length > 0 ? baseLines : ['tea'];
@@ -197,7 +193,7 @@ export function generateOrderForSlot(params: {
       bountyRefreshCount,
       licenseId,
       licenseModifiers: mods,
-      bracketId,
+      band,
     })
   ) {
     const unused = ALL_ERRAND_KINDS.filter((k) => !usedErrandKindsToday.includes(k));
@@ -285,14 +281,14 @@ export function generateOrderForSlot(params: {
   let rushStepsLeft: number | undefined;
   let rushMult: number | undefined;
   const effectiveRushMult = mods?.rushOrderMultOverride ?? LICENSE_TUNING.defaultRushMult;
-  if (bracketFeatures.rushOrdersEnabled && day >= 2 && slotType === 'quick') {
+  if (day >= 2 && slotType === 'quick') {
     const { value, nextPrng: pRush } = nextFloat(currentPrng);
     currentPrng = pRush;
     if (value < 0.55) {
       rushStepsLeft = 5;
       rushMult = effectiveRushMult;
     }
-  } else if (bracketFeatures.rushOrdersEnabled && day >= 3 && slotType === 'main') {
+  } else if (day >= 3 && slotType === 'main') {
     const { value, nextPrng: pRush } = nextFloat(currentPrng);
     currentPrng = pRush;
     if (value < 0.35) {
@@ -357,7 +353,7 @@ export function generateOrdersForStage(params: {
   prng: PrngState;
   licenseId?: LicenseId | null;
   licenseModifiers?: LicenseModifiers;
-  bracketId?: DifficultyBracketId;
+  band?: DifficultyBand | null;
 }): { orders: CustomerOrder[]; nextPrng: PrngState } {
   const slots: OrderSlotType[] = ['quick', 'main', 'bounty'];
   const orders: CustomerOrder[] = [];
@@ -373,7 +369,7 @@ export function generateOrdersForStage(params: {
       excludeCustomerIds: orders.map((o) => o.customerId),
       licenseId: params.licenseId,
       licenseModifiers: params.licenseModifiers,
-      bracketId: params.bracketId,
+      band: params.band,
     });
     orders.push(res.order);
     currentPrng = res.nextPrng;
@@ -525,15 +521,14 @@ export function fulfillOrder(params: {
   preferredCell?: GridCoord | null;
   bountyRefreshCount?: number;
   usedErrandKindsToday?: readonly ErrandKind[];
-  bracketId?: DifficultyBracketId;
+  band?: DifficultyBand | null;
   prng: PrngState;
 }): FulfillOrderResult {
   const bountyRefreshCount = params.bountyRefreshCount ?? 0;
   const usedErrandKindsToday = [...(params.usedErrandKindsToday ?? [])];
-  const bracketId = params.bracketId ?? 'normal';
+  const band = params.band ?? 'normal';
   const mods =
-    params.licenseModifiers ??
-    resolveLicenseModifiers(params.licenseId, params.starterId, bracketId);
+    params.licenseModifiers ?? resolveLicenseModifiers(params.licenseId, params.starterId);
   const targetOrder = params.orders.find((o) => o.id === params.orderId);
   if (!targetOrder) {
     return {
@@ -610,7 +605,7 @@ export function fulfillOrder(params: {
     bountyRefreshCount: nextBountyRefreshCount,
     usedErrandKindsToday,
     lastErrandKind: usedErrandKindsToday[usedErrandKindsToday.length - 1] ?? null,
-    bracketId,
+    band,
   });
 
   const nextUsedErrandKinds = replacement.pickedErrandKind
@@ -665,7 +660,7 @@ export function evaluateErrandEvent(params: {
   usedErrandKindsToday: readonly ErrandKind[];
   licenseId?: LicenseId | null;
   licenseModifiers?: LicenseModifiers;
-  bracketId?: DifficultyBracketId;
+  band?: DifficultyBand | null;
 }): EvaluateErrandResult {
   const {
     orders,
@@ -677,7 +672,7 @@ export function evaluateErrandEvent(params: {
     usedErrandKindsToday,
     licenseId,
     licenseModifiers,
-    bracketId = 'normal',
+    band = 'normal',
   } = params;
 
   const errandOrderIdx = orders.findIndex(
@@ -759,7 +754,7 @@ export function evaluateErrandEvent(params: {
       bountyRefreshCount: nextBountyRefreshCount,
       usedErrandKindsToday,
       lastErrandKind: errand.kind,
-      bracketId,
+      band,
     });
     const nextUsed = replacement.pickedErrandKind
       ? [...usedErrandKindsToday, replacement.pickedErrandKind]

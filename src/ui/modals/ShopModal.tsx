@@ -17,7 +17,6 @@ export function ShopModal() {
   const day = useGameStore((s) => s.day);
   const starterId = useGameStore((s) => s.starterId);
   const licenseId = useGameStore((s) => s.licenseId);
-  const difficultyBracket = useGameStore((s) => s.difficultyBracket);
   const shopGold = useGameStore((s) => s.shopGold);
   const shopOfferings = useGameStore((s) => s.shopOfferings);
   const shopRerollCount = useGameStore((s) => s.shopRerollCount);
@@ -36,7 +35,7 @@ export function ShopModal() {
 
   if (phase !== 'SHOP_PHASE') return null;
 
-  const mods = resolveLicenseModifiers(licenseId, starterId, difficultyBracket);
+  const mods = resolveLicenseModifiers(licenseId, starterId);
   const rerollCost = getEffectiveShopRerollCost(shopRerollCount, mods);
   const teaCost = getRecipeUpgradeCost('tea', recipeLevels.tea ?? 1);
   const alchemyCost = getRecipeUpgradeCost('alchemy', recipeLevels.alchemy ?? 1);

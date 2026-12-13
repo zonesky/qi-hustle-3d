@@ -1,10 +1,10 @@
 import {
   ALL_LICENSE_AXES,
-  DEFAULT_LEGACY_BRACKET_ID,
   FIRST_RUN_TUTORIAL_LICENSE_IDS,
   LICENSES,
   LICENSES_BY_ID,
   LICENSE_TUNING,
+  SEASON_TUNING,
   isLicenseId,
   mapLegacyStarterToLicenseId,
   resolveLicenseModifiers,
@@ -16,7 +16,7 @@ import type {
   PrngState,
 } from '../types/board';
 import { pickOne, shuffleArray } from './prng';
-import { clampTierToBracket, getSeasonWindow, isDifficultyBracketId } from './season';
+import { clampTierToBand, currentSeasonId, isDifficultyBand } from './season';
 
 export const CURRENT_RUN_SCHEMA_VERSION = 3;
 
@@ -87,17 +87,19 @@ export function drawLicenseOffers(params: {
 
 /**
  * Migrate v1/v2 snapshots to v3 (adding licenseId, offeredLicenseIds, and
- * monthly season difficultyBracket/difficultyTier/seasonId with 'normal' legacy default).
- * Returns null if snapshot is invalid or unsupported version.
+ * tierAtDayStart / bandAtDayStart / seasonIdAtDayStart).
+ * - Legacy v1/v2 runs receive `bandAtDayStart: null` so the in-progress day finishes
+ *   under legacy rules without mid-day disruption (§3.3).
+ * - Idempotent: migrating the same snapshot twice yields identical output.
  */
 export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRunSnapshot | null {
   if (!raw || typeof raw !== 'object') return null;
   const snap = raw as Partial<ActiveRunSnapshot>;
   if (!Array.isArray(snap.board)) return null;
 
-  const fallbackSeasonId = getSeasonWindow(now).seasonId;
+  const fallbackSeasonId = currentSeasonId(now);
 
-  if (snap.schemaVersion === CURRENT_RUN_SCHEMA_VERSION || snap.schemaVersion === 2) {
+  if (snap.schemaVersion === CURRENT_RUN_SCHEMA_VERSION) {
     const licenseId = isLicenseId(snap.licenseId)
       ? snap.licenseId
       : mapLegacyStarterToLicenseId(snap.starterId);
@@ -105,40 +107,63 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
       Array.isArray(snap.offeredLicenseIds) && snap.offeredLicenseIds.every(isLicenseId)
         ? snap.offeredLicenseIds
         : [licenseId];
-    const difficultyBracket = isDifficultyBracketId(snap.difficultyBracket)
-      ? snap.difficultyBracket
-      : DEFAULT_LEGACY_BRACKET_ID;
-    const difficultyTier = clampTierToBracket(
-      typeof snap.difficultyTier === 'number' ? snap.difficultyTier : 3,
-      difficultyBracket
-    );
-    const seasonId =
-      typeof snap.seasonId === 'string' && /^\d{4}-\d{2}$/.test(snap.seasonId)
-        ? snap.seasonId
+    const bandAtDayStart = isDifficultyBand(snap.bandAtDayStart) ? snap.bandAtDayStart : null;
+    const rawTier =
+      typeof snap.tierAtDayStart === 'number' && Number.isFinite(snap.tierAtDayStart)
+        ? Math.floor(snap.tierAtDayStart)
+        : SEASON_TUNING.defaultTierByBand.normal;
+    const tierAtDayStart = bandAtDayStart
+      ? clampTierToBand(rawTier, bandAtDayStart)
+      : Math.min(8, Math.max(1, rawTier));
+    const seasonIdAtDayStart =
+      typeof snap.seasonIdAtDayStart === 'string' && /^\d{4}-\d{2}$/.test(snap.seasonIdAtDayStart)
+        ? snap.seasonIdAtDayStart
         : fallbackSeasonId;
     return {
       ...(snap as ActiveRunSnapshot),
       schemaVersion: CURRENT_RUN_SCHEMA_VERSION,
       licenseId,
       offeredLicenseIds,
-      difficultyBracket,
-      difficultyTier,
-      seasonId,
+      bandAtDayStart,
+      tierAtDayStart,
+      seasonIdAtDayStart,
+    };
+  }
+
+  if (snap.schemaVersion === 2) {
+    const licenseId = isLicenseId(snap.licenseId)
+      ? snap.licenseId
+      : mapLegacyStarterToLicenseId(snap.starterId);
+    const offeredLicenseIds =
+      Array.isArray(snap.offeredLicenseIds) && snap.offeredLicenseIds.every(isLicenseId)
+        ? snap.offeredLicenseIds
+        : [licenseId];
+    const rawTier =
+      typeof snap.tierAtDayStart === 'number' && Number.isFinite(snap.tierAtDayStart)
+        ? Math.min(8, Math.max(1, Math.floor(snap.tierAtDayStart)))
+        : SEASON_TUNING.defaultTierByBand.normal;
+    return {
+      ...(snap as ActiveRunSnapshot),
+      schemaVersion: CURRENT_RUN_SCHEMA_VERSION,
+      licenseId,
+      offeredLicenseIds,
+      bandAtDayStart: null,
+      tierAtDayStart: rawTier,
+      seasonIdAtDayStart: fallbackSeasonId,
     };
   }
 
   if (snap.schemaVersion === 1) {
     const mappedLicenseId = mapLegacyStarterToLicenseId(snap.starterId);
     const mods = resolveLicenseModifiers(mappedLicenseId);
-    const difficultyBracket = DEFAULT_LEGACY_BRACKET_ID;
     return {
       ...(snap as ActiveRunSnapshot),
       schemaVersion: CURRENT_RUN_SCHEMA_VERSION,
       licenseId: mappedLicenseId,
       offeredLicenseIds: [mappedLicenseId],
-      difficultyBracket,
-      difficultyTier: clampTierToBracket(3, difficultyBracket),
-      seasonId: fallbackSeasonId,
+      bandAtDayStart: null,
+      tierAtDayStart: SEASON_TUNING.defaultTierByBand.normal,
+      seasonIdAtDayStart: fallbackSeasonId,
       orderRefreshesLeft: snap.orderRefreshesLeft ?? mods.freeOrderRefreshesPerStage ?? 0,
     };
   }

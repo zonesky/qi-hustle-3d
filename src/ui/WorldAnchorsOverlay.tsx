@@ -10,13 +10,13 @@ import {
   TERRAIN_GUIDE_BY_ID,
   TOPPINGS_BY_ID,
   getAssetEntry,
-  getBracketFeatureFlags,
   resolveLicenseModifiers,
   shouldRenderRealAsset,
 } from '../data';
 import {
   canFulfillOrder,
   estimateOrderScore,
+  featureGate,
   findMergeGroupClusters,
   formatCompactNumber,
   getComboMultiplier,
@@ -53,8 +53,9 @@ export function WorldAnchorsOverlay({
   const recipeLevels = useGameStore((s) => s.recipeLevels);
   const starterId = useGameStore((s) => s.starterId);
   const licenseId = useGameStore((s) => s.licenseId);
-  const difficultyBracket = useGameStore((s) => s.difficultyBracket);
+  const bandAtDayStart = useGameStore((s) => s.bandAtDayStart);
   const showSeasonSelect = useGameStore((s) => s.showSeasonSelect);
+  const showSeasonSummary = useGameStore((s) => s.showSeasonSummary);
   const showStarterSelect = useGameStore((s) => s.showStarterSelect);
   const orderRefreshesLeft = useGameStore((s) => s.orderRefreshesLeft);
   const stepsLeft = useGameStore((s) => s.stepsLeft);
@@ -178,10 +179,11 @@ export function WorldAnchorsOverlay({
     return map;
   }, [board]);
 
-  const bracketFeatures = getBracketFeatureFlags(difficultyBracket);
-  const activeLicenseMods = resolveLicenseModifiers(licenseId, starterId, difficultyBracket);
+  const iceSpreadEnabled = featureGate(bandAtDayStart, 'iceSpread');
+  const activeLicenseMods = resolveLicenseModifiers(licenseId, starterId);
   const isBoardPlayable =
     !showSeasonSelect &&
+    !showSeasonSummary &&
     !showStarterSelect &&
     (phase === 'IDLE' || phase === 'DRAGGING' || phase === 'FEVER_ACTIVE');
 
@@ -703,7 +705,7 @@ export function WorldAnchorsOverlay({
       {/* 5. Inspected Item / Obstacle Compact Floating Chip */}
       {/* 4b. 3D-Anchored Ice Countdown Paper Tags (strictly inside own cell, >= 12px, #4A3525 outline) */}
       {isBoardPlayable &&
-        bracketFeatures.iceSpreadEnabled &&
+        iceSpreadEnabled &&
         board.map((rowCells, r) =>
           rowCells.map((cell, c) => {
             if (cell.terrain === 'VOID' || cell.obstacle !== 'ICE') return null;
@@ -795,9 +797,9 @@ export function WorldAnchorsOverlay({
               {obsGuide && (
                 <p className="text-xs leading-snug text-[#4A3525]/85">
                   {inspectedTarget.obstacle === 'ICE'
-                    ? bracketFeatures.iceSpreadEnabled
+                    ? iceSpreadEnabled
                       ? `${obsGuide.description}（剩餘 ${board[inspectedTarget.row]?.[inspectedTarget.col]?.iceCountdown ?? ICE_TUNING.iceSpreadSteps} 步擴散）`
-                      : `${obsGuide.description}（凡人試喝檔不擴散）`
+                      : `${obsGuide.description}（本檔不擴散）`
                     : obsGuide.description}
                 </p>
               )}

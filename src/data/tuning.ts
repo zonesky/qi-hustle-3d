@@ -1,3 +1,4 @@
+import type { DifficultyBand, FeatureId } from '../types/season';
 import tuningRaw from './tuning.json';
 
 export interface TuningConfig {
@@ -173,3 +174,65 @@ export const ERRAND_TUNING = {
     no_recycle: { gold: 0, score: 80 },
   },
 } as const;
+
+export const SEASON_TUNING: {
+  readonly bandTierRange: Record<DifficultyBand, { readonly min: number; readonly max: number }>;
+  readonly defaultTierByBand: Record<DifficultyBand, number>;
+  readonly seasonTimezone: string;
+  readonly featureGateMatrix: Record<DifficultyBand, Record<FeatureId, boolean>>;
+  readonly recommendedBandThresholds: {
+    readonly noviceBelowClearDay: number;
+    readonly expertAtOrAboveClearDay: number;
+  };
+} = {
+  bandTierRange: {
+    novice: { min: 1, max: 2 },
+    normal: { min: 3, max: 5 },
+    expert: { min: 6, max: 8 },
+  },
+  defaultTierByBand: {
+    novice: 1,
+    normal: 3,
+    expert: 6,
+  },
+  seasonTimezone: 'Asia/Taipei',
+  featureGateMatrix: {
+    novice: {
+      licenseDraft: true,
+      iceSpread: true,
+      smallErrand: true,
+      darkBounty: true,
+      shopJokers: true,
+      gacha: true,
+      rankedBattle: true,
+      leaderboard: true,
+      weekendRanked: false,
+    },
+    normal: {
+      licenseDraft: true,
+      iceSpread: true,
+      smallErrand: true,
+      darkBounty: true,
+      shopJokers: true,
+      gacha: true,
+      rankedBattle: true,
+      leaderboard: true,
+      weekendRanked: true,
+    },
+    expert: {
+      licenseDraft: true,
+      iceSpread: true,
+      smallErrand: true,
+      darkBounty: true,
+      shopJokers: true,
+      gacha: true,
+      rankedBattle: true,
+      leaderboard: true,
+      weekendRanked: true,
+    },
+  },
+  recommendedBandThresholds: {
+    noviceBelowClearDay: 3,
+    expertAtOrAboveClearDay: 7,
+  },
+};

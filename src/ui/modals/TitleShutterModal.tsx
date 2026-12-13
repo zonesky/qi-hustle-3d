@@ -1,6 +1,6 @@
 import { audioManager } from '../../audio';
 import { getAssetEntry, shouldRenderRealAsset } from '../../data';
-import { getSeasonWindow, getWeekendStatus } from '../../engine';
+import { currentSeasonId, formatSeasonLabel, getWeekendStatus } from '../../engine';
 import { useGameStore } from '../../store/useGameStore';
 
 export function TitleShutterModal() {
@@ -10,7 +10,7 @@ export function TitleShutterModal() {
   if (phase !== 'TITLE_LOCKED') return null;
 
   const titleCup = getAssetEntry('diorama_title_cup');
-  const seasonWindow = getSeasonWindow();
+  const seasonLabel = formatSeasonLabel(currentSeasonId());
   const weekend = getWeekendStatus();
 
   return (
@@ -55,7 +55,7 @@ export function TitleShutterModal() {
           }`}
         >
           <div>
-            {seasonWindow.label} · {weekend.dayLabel}（{weekend.modeLabel}）
+            {seasonLabel} · {weekend.dayLabel}（{weekend.modeLabel}）
           </div>
           <div className="mt-0.5 text-xs font-normal text-[#4A3525]/85">{weekend.notice}</div>
         </div>

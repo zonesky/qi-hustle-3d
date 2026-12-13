@@ -343,6 +343,7 @@ test('no_recycle errand counts 8 consecutive spawner ticks and resets on recycle
 
 test('Uncompleted errand replaced via refreshOrderSlot gives no penalty and no reward', () => {
   const store = useGameStore.getState();
+  store.selectSeasonBand('normal');
   store.startNewRun('starter_boba_king', 2, 'license_operator');
   const ordersWithErrand = makeOrdersWithErrand('no_recycle');
   const errandOrder = ordersWithErrand.find((o) => o.errand)!;

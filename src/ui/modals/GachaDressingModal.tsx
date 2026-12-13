@@ -3,12 +3,18 @@ import { Calendar, Lock, Sparkles } from 'lucide-react';
 import {
   COSMETIC_ITEMS,
   DIFFICULTY_TIERS,
-  NOVICE_TUTORIAL_LICENSE_META,
   SHOP_RENOVATIONS,
-  getDifficultyBracket,
+  getDifficultyBandConfig,
   getRenovationCost,
 } from '../../data';
-import { canSwitchBracket, getSeasonWindow, getWeekendStatus } from '../../engine';
+import {
+  daysRemainingInSeason,
+  featureGate,
+  formatSeasonLabel,
+  getWeekendStatus,
+  tiersForBand,
+} from '../../engine';
+import { isMidDayInProgress } from '../../store/storeHelpers';
 import { useGameStore } from '../../store/useGameStore';
 
 export function GachaDressingModal() {
@@ -22,15 +28,13 @@ export function GachaDressingModal() {
   const shopRenovations = useGameStore((s) => s.shopRenovations);
   const selectedDifficultyTier = useGameStore((s) => s.selectedDifficultyTier);
   const season = useGameStore((s) => s.season);
-  const difficultyBracket = useGameStore((s) => s.difficultyBracket);
+  const midDayLocked = useGameStore((s) => isMidDayInProgress(s));
 
   const setShowGachaDressing = useGameStore((s) => s.setShowGachaDressing);
   const pullGacha = useGameStore((s) => s.pullGacha);
   const equipCosmetic = useGameStore((s) => s.equipCosmetic);
   const upgradeRenovation = useGameStore((s) => s.upgradeRenovation);
   const selectDifficultyTier = useGameStore((s) => s.selectDifficultyTier);
-  const openSeasonSelectIfExpired = useGameStore((s) => s.openSeasonSelectIfExpired);
-  const setActionToast = useGameStore((s) => s.setActionToast);
 
   const [tab, setTab] = useState<'gacha' | 'reno' | 'tier'>(gachaDefaultTab);
 
@@ -43,10 +47,14 @@ export function GachaDressingModal() {
   if (!showGachaDressing) return null;
 
   const boboEquipped = characterLoadouts['bobo']?.equipped ?? {};
-  const bracketCfg = getDifficultyBracket(difficultyBracket);
-  const seasonWindow = getSeasonWindow();
+  const activeBand = season.band;
+  const bandCfg = activeBand ? getDifficultyBandConfig(activeBand) : null;
+  const allowedTierNums = activeBand ? tiersForBand(activeBand) : [];
+  const allowedTiers = DIFFICULTY_TIERS.filter((t) => allowedTierNums.includes(t.tier));
+  const seasonLabel = formatSeasonLabel(season.seasonId);
+  const daysLeft = daysRemainingInSeason();
   const weekend = getWeekendStatus();
-  const seasonCanReselect = canSwitchBracket(season);
+  const weekendRankedOpen = featureGate(activeBand, 'weekendRanked');
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#362519]/50 p-3 backdrop-blur-[2px] sm:p-5">
@@ -189,7 +197,7 @@ export function GachaDressingModal() {
 
           {tab === 'tier' && (
             <div className="space-y-3">
-              {/* Monthly Season Status Card */}
+              {/* Monthly Season Status Card (NO band-switch button while locked per §4.2) */}
               <div
                 data-testid="season-status-card"
                 className="rounded-2xl border-2 border-[#4A3525] bg-[#FFF3C4] p-3 text-xs"
@@ -198,35 +206,28 @@ export function GachaDressingModal() {
                   <div className="flex items-center gap-1.5 font-black">
                     <Calendar className="h-4 w-4 text-[#8C522B]" />
                     <span>
-                      {seasonWindow.label} · {bracketCfg.name}
+                      {seasonLabel} · {bandCfg ? `${bandCfg.name}（${bandCfg.shortName}）` : '尚未登記檔位'}
                     </span>
                   </div>
                   <span className="inline-flex items-center gap-1 rounded-full border border-[#4A3525] bg-[#FFF8EE] px-2 py-0.5 text-xs font-black tabular-nums">
                     <Lock className="h-3 w-3" />
-                    {seasonCanReselect ? '賽季已結算' : `本季鎖定 · 剩 ${seasonWindow.daysRemaining} 天`}
+                    {bandCfg ? `本季鎖定 · 剩 ${daysLeft} 天` : '待選檔'}
                   </span>
                 </div>
-                <p className="mt-1 text-xs font-bold text-[#8C5E35]">
-                  可用階級：T{bracketCfg.minTier}–T{bracketCfg.maxTier}（同天可自由切換區間內階級）
-                </p>
-                {difficultyBracket === 'novice' && (
-                  <p className="mt-1 rounded-xl border border-[#4A3525]/25 bg-[#FFF8EE]/85 px-2.5 py-1 text-xs font-bold text-[#2F6B3F]">
-                    教學執照：{NOVICE_TUTORIAL_LICENSE_META.name}（{NOVICE_TUTORIAL_LICENSE_META.costDescription}）
+                {bandCfg && (
+                  <p className="mt-1 text-xs font-bold text-[#8C5E35]">
+                    {bandCfg.tierRangeLabel} · 本季通關 {season.seasonStats.daysCleared} 天 · 已打{' '}
+                    {season.seasonStats.runsPlayed} 局
                   </p>
                 )}
-                {seasonCanReselect && (
-                  <button
-                    type="button"
-                    data-testid="season-reselect-btn"
-                    onClick={() => openSeasonSelectIfExpired()}
-                    className="mt-2 cursor-pointer rounded-xl border-2 border-[#4A3525] bg-[#F4B942] px-3 py-1.5 text-xs font-black text-[#4A3525] shadow-[0_2px_0_#4A3525]"
-                  >
-                    新賽季開張：重選本月檔位
-                  </button>
-                )}
+                <p className="mt-1 text-xs text-[#4A3525]/85">
+                  {midDayLocked
+                    ? '今日營業中僅可查看階級，下一天開局前可於區間內切換。'
+                    : '一天開始前可在所屬檔位區間內自由切換階級。'}
+                </p>
               </div>
 
-              {/* Weekend Special Entry Shell (Content in Task Pack 6) */}
+              {/* Weekend Status Card (non-blocking main story per §4.5 & U1) */}
               <div
                 data-testid="weekend-special-card"
                 data-is-weekend={weekend.isWeekend ? 'true' : 'false'}
@@ -238,56 +239,46 @@ export function GachaDressingModal() {
                   <div className="flex items-center gap-1.5 font-black">
                     <Sparkles className="h-4 w-4 text-[#C27832]" />
                     <span>
-                      {weekend.isWeekend
-                        ? '週末公休特別玩法入口'
-                        : `平日營業中（${weekend.dayLabel}）`}
+                      {weekend.dayLabel} · {weekend.modeLabel}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    data-testid="weekend-special-btn"
-                    disabled={!weekend.isWeekend}
-                    onClick={() => {
-                      setActionToast('波波正在佈置公休攤位，週末特別玩法將於任務包 6 開張！');
-                    }}
-                    className="cursor-pointer rounded-xl border border-[#4A3525] bg-[#F4B942] px-3 py-1 text-xs font-black text-[#4A3525] disabled:cursor-not-allowed disabled:bg-[#E8D5BE] disabled:opacity-65"
-                  >
-                    {weekend.isWeekend ? '查看公休活動' : '週六、日開放'}
-                  </button>
+                  <span className="rounded-lg border border-[#4A3525] bg-[#FFF8EE] px-2 py-0.5 text-xs font-black">
+                    {weekendRankedOpen ? '週末排位：已開放介面' : '週末排位：新手檔不開'}
+                  </span>
                 </div>
                 <p className="mt-1 text-xs text-[#4A3525]/85">{weekend.notice}</p>
               </div>
 
-              {/* 8 Difficulty Tiers (gated by locked bracket range) */}
-              <div className="space-y-2">
-                {DIFFICULTY_TIERS.map((tier) => {
-                  const inBracket =
-                    tier.tier >= bracketCfg.minTier && tier.tier <= bracketCfg.maxTier;
-                  const selected = tier.tier === selectedDifficultyTier;
-                  return (
-                    <button
-                      key={tier.tier}
-                      type="button"
-                      data-testid={`tier-option-${tier.tier}`}
-                      disabled={!inBracket}
-                      onClick={() => selectDifficultyTier(tier.tier)}
-                      className={`flex w-full cursor-pointer items-center justify-between rounded-2xl border-2 border-[#4A3525] p-3 text-left text-xs disabled:cursor-not-allowed disabled:opacity-45 ${
-                        selected ? 'bg-[#FFF3C4]' : 'bg-[#F5E6D3]'
-                      }`}
-                    >
-                      <div>
-                        <div className="text-sm font-black tabular-nums">
-                          T{tier.tier} · {tier.title}
+              {/* Allowed Tiers ONLY (§6: 區間外階級不顯示，不要灰掉一排) */}
+              {allowedTiers.length > 0 && (
+                <div className="space-y-2">
+                  {allowedTiers.map((tier) => {
+                    const selected = tier.tier === selectedDifficultyTier;
+                    return (
+                      <button
+                        key={tier.tier}
+                        type="button"
+                        data-testid={`tier-option-${tier.tier}`}
+                        disabled={midDayLocked}
+                        onClick={() => selectDifficultyTier(tier.tier)}
+                        className={`flex w-full cursor-pointer items-center justify-between rounded-2xl border-2 border-[#4A3525] p-3 text-left text-xs disabled:cursor-not-allowed disabled:opacity-75 ${
+                          selected ? 'bg-[#FFF3C4]' : 'bg-[#F5E6D3]'
+                        }`}
+                      >
+                        <div>
+                          <div className="text-sm font-black tabular-nums">
+                            第 {tier.tier} 階 · {tier.title}
+                          </div>
+                          <div className="text-xs text-[#4A3525]/85">{tier.description}</div>
                         </div>
-                        <div className="text-xs text-[#4A3525]/85">{tier.description}</div>
-                      </div>
-                      <span className="shrink-0 rounded-lg border border-[#4A3525] bg-[#FFF8EE] px-2.5 py-1 text-xs font-black">
-                        {!inBracket ? '非本季檔位' : selected ? '使用中' : '切換'}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+                        <span className="shrink-0 rounded-lg border border-[#4A3525] bg-[#FFF8EE] px-2.5 py-1 text-xs font-black">
+                          {selected ? '使用中' : midDayLocked ? '營業中' : '切換'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>

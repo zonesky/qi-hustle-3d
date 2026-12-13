@@ -1,29 +1,35 @@
 import assert from 'node:assert/strict';
 import {
-  DIFFICULTY_BRACKETS,
+  DIFFICULTY_BANDS,
   DIFFICULTY_TIERS,
-  NOVICE_TUTORIAL_LICENSE_ID,
-  NOVICE_TUTORIAL_LICENSE_META,
-  STAGES_BY_DAY,
-  getBracketFeatureFlags,
-  getDifficultyTier,
-  resolveLicenseModifiers,
+  FIRST_RUN_TUTORIAL_LICENSE_IDS,
+  SEASON_COPY,
+  SEASON_TUNING,
 } from '../src/data';
 import {
   CURRENT_RUN_SCHEMA_VERSION,
-  canSwitchBracket,
-  clampTierToBracket,
+  bandForTier,
+  businessDaysInSeason,
+  clampTierToBand,
+  createInitialSeasonState,
   createPrng,
-  createSeasonRecord,
-  generateOrderForSlot,
-  generateOrdersForStage,
-  getAllowedTiersForBracket,
-  getSeasonWindow,
-  getWeekendStatus,
-  isSeasonActive,
+  currentSeasonId,
+  daysRemainingInSeason,
+  ensureSeasonCurrent,
+  featureGate,
+  isTierAllowed,
+  isWeekend,
+  ledgerKey,
+  lockSeasonBand,
   migrateLegacySeason,
   migrateRunSnapshot,
+  normalizeSeasonState,
+  recommendBandForPlayer,
+  recordSeasonDaySettle,
+  recordSeasonRunStart,
+  setClockForTest,
   shouldGenerateBountyErrand,
+  tiersForBand,
 } from '../src/engine';
 import type { ActiveRunSnapshot } from '../src/types/board';
 
@@ -61,297 +67,184 @@ const fakeWindow = {
 
 async function runTests() {
   const { useGameStore } = await import('../src/store/useGameStore');
-  const { META_RETENTION_KEY, STORAGE_KEY, loadMetaRetention } = await import(
+  const { META_RETENTION_KEY, STORAGE_KEY, buildSettlementPatch, loadMetaRetention } = await import(
     '../src/store/storeHelpers'
   );
 
   let passed = 0;
   const test = (name: string, fn: () => void) => {
+    setClockForTest(null);
     fn();
+    setClockForTest(null);
     passed += 1;
     console.log(`  ✓ ${name}`);
   };
 
-  console.log('🧪 Running Difficulty Brackets & Monthly Season Framework tests...');
+  console.log('🧪 Running Spec v2 Difficulty Bands & Monthly Season Framework tests...');
 
-  // 1. Catalog & worldview copy rules (<= 35 chars, 3 brackets mapping 1-2, 3-5, 6-8)
-  test('3 brackets map 1-2 / 3-5 / 6-8 and all copy obeys <= 35 chars rule', () => {
-    assert.equal(DIFFICULTY_BRACKETS.length, 3);
-    const byId = Object.fromEntries(DIFFICULTY_BRACKETS.map((b) => [b.id, b]));
-    assert.deepEqual([byId.novice.minTier, byId.novice.maxTier], [1, 2]);
-    assert.deepEqual([byId.normal.minTier, byId.normal.maxTier], [3, 5]);
-    assert.deepEqual([byId.elite.minTier, byId.elite.maxTier], [6, 8]);
-
-    for (const b of DIFFICULTY_BRACKETS) {
-      assert.ok(b.description.length <= 35, `${b.id} description > 35 chars (${b.description.length})`);
-      assert.ok(b.flavorText.length <= 35, `${b.id} flavorText > 35 chars (${b.flavorText.length})`);
-    }
-    assert.ok(NOVICE_TUTORIAL_LICENSE_META.description.length <= 35);
-    assert.ok(NOVICE_TUTORIAL_LICENSE_META.costDescription.length <= 35);
-    assert.ok(getWeekendStatus(new Date(2026, 11, 12)).notice.length <= 35);
-    assert.ok(getWeekendStatus(new Date(2026, 11, 14)).notice.length <= 35);
-  });
-
-  // 2. Monthly season locking & re-selection after month rollover
-  test('season locks bracket within same month and unlocks for re-selection next month', () => {
-    const decMid = new Date(2026, 11, 15, 12, 0, 0); // 2026-12-15
-    const decEnd = new Date(2026, 11, 31, 23, 59, 0); // 2026-12-31
-    const janStart = new Date(2027, 0, 1, 0, 1, 0); // 2027-01-01
-
-    const winDec = getSeasonWindow(decMid);
-    assert.equal(winDec.seasonId, '2026-12');
-    assert.equal(winDec.daysRemaining, 17);
-
-    const rec = createSeasonRecord('novice', decMid);
-    assert.equal(rec.seasonId, '2026-12');
-    assert.equal(rec.bracketId, 'novice');
-    assert.deepEqual(rec.tierRange, [1, 2]);
-    assert.equal(rec.selectedTier, 1);
-
-    assert.equal(isSeasonActive(rec, decMid), true);
-    assert.equal(canSwitchBracket(rec, decEnd), false);
-    assert.equal(isSeasonActive(rec, janStart), false);
-    assert.equal(canSwitchBracket(rec, janStart), true);
-
-    // Store enforcement: locked in Dec, unlocked in Jan
-    fakeWindow.localStorage.clear();
-    useGameStore.getState().debugClearSave();
-    const ok1 = useGameStore.getState().selectSeasonBracket('novice', decMid);
-    assert.equal(ok1, true);
-    assert.equal(useGameStore.getState().difficultyBracket, 'novice');
-
-    // Attempt to switch mid-season -> rejected
-    const blocked = useGameStore.getState().selectSeasonBracket('elite', decEnd);
-    assert.equal(blocked, false);
-    assert.equal(useGameStore.getState().difficultyBracket, 'novice');
-
-    // Next month arrives -> re-selection succeeds
-    const ok2 = useGameStore.getState().selectSeasonBracket('elite', janStart);
-    assert.equal(ok2, true);
-    assert.equal(useGameStore.getState().difficultyBracket, 'elite');
-    assert.equal(useGameStore.getState().season?.seasonId, '2027-01');
-    assert.deepEqual(useGameStore.getState().season?.tierRange, [6, 8]);
-  });
-
-  // 3. Tier range restriction & Day/Difficulty independence
-  test('tier selection clamps strictly to bracket range and applies difficultyTiers modifiers on any day', () => {
-    assert.equal(clampTierToBracket(5, 'novice'), 2);
-    assert.equal(clampTierToBracket(0, 'novice'), 1);
-    assert.equal(clampTierToBracket(1, 'normal'), 3);
-    assert.equal(clampTierToBracket(8, 'normal'), 5);
-    assert.equal(clampTierToBracket(3, 'elite'), 6);
-    assert.equal(clampTierToBracket(8, 'elite'), 8);
-
-    assert.deepEqual(
-      getAllowedTiersForBracket('novice').map((t) => t.tier),
-      [1, 2]
-    );
-    assert.deepEqual(
-      getAllowedTiersForBracket('normal').map((t) => t.tier),
-      [3, 4, 5]
-    );
-    assert.deepEqual(
-      getAllowedTiersForBracket('elite').map((t) => t.tier),
-      [6, 7, 8]
-    );
-
-    // Same Day 1 played with Elite T6 vs T8 applies DIFFICULTY_TIERS targetScoreMult & stepModifier
-    const now = new Date(2026, 11, 15, 10, 0, 0);
-    fakeWindow.localStorage.clear();
-    useGameStore.getState().debugClearSave();
-    useGameStore.getState().selectSeasonBracket('elite', now);
-
-    // Out-of-range tier 1 clamps to 6
-    useGameStore.getState().selectDifficultyTier(1);
-    assert.equal(useGameStore.getState().selectedDifficultyTier, 6);
-    useGameStore.getState().startNewRun('starter_boba_king', 1, 'license_shaker');
-    const stage1 = STAGES_BY_DAY[1];
-    const t6 = getDifficultyTier(6);
-    assert.equal(useGameStore.getState().targetScore, Math.round(stage1.targetScore * t6.targetScoreMult));
-    assert.equal(useGameStore.getState().stepsLeft, Math.max(1, stage1.maxSteps + t6.stepModifier));
-
-    // Switch to T8 on same Day 1
-    useGameStore.getState().selectDifficultyTier(8);
-    assert.equal(useGameStore.getState().selectedDifficultyTier, 8);
-    useGameStore.getState().startNewRun('starter_boba_king', 1, 'license_shaker');
-    const t8 = getDifficultyTier(8);
-    assert.equal(useGameStore.getState().targetScore, Math.round(stage1.targetScore * t8.targetScoreMult));
-    assert.equal(useGameStore.getState().stepsLeft, Math.max(1, stage1.maxSteps + t8.stepModifier));
-    assert.ok(t8.targetScoreMult > t6.targetScoreMult);
+  // Test 1: bandForTier mapping & out-of-range handling
+  test('1. bandForTier maps 1-2->novice, 3-5->normal, 6-8->expert, and 0/9->null', () => {
+    assert.equal(bandForTier(1), 'novice');
+    assert.equal(bandForTier(2), 'novice');
+    assert.equal(bandForTier(3), 'normal');
+    assert.equal(bandForTier(4), 'normal');
+    assert.equal(bandForTier(5), 'normal');
+    assert.equal(bandForTier(6), 'expert');
+    assert.equal(bandForTier(7), 'expert');
+    assert.equal(bandForTier(8), 'expert');
+    assert.equal(bandForTier(0), null);
+    assert.equal(bandForTier(9), null);
+    assert.equal(bandForTier(2.5), null);
+    assert.deepEqual(tiersForBand('novice'), [1, 2]);
+    assert.deepEqual(tiersForBand('normal'), [3, 4, 5]);
+    assert.deepEqual(tiersForBand('expert'), [6, 7, 8]);
     assert.equal(DIFFICULTY_TIERS.length, 8);
   });
 
-  // 4. Novice bracket feature flags: no ice spread, no rush, no errands, fixed no-cost tutorial license
-  test('novice bracket disables ice spread, rush orders, bounty errands, and uses no-cost tutorial license', () => {
-    const noviceFlags = getBracketFeatureFlags('novice');
-    assert.equal(noviceFlags.iceSpreadEnabled, false);
-    assert.equal(noviceFlags.rushOrdersEnabled, false);
-    assert.equal(noviceFlags.bountyErrandsEnabled, false);
-    assert.equal(noviceFlags.fixedNoCostTutorialLicense, true);
+  // Test 2: Novice tier API & clamping
+  test('2. novice band rejects tier 3 and clamps out-of-range tier 6 back to lower bound', () => {
+    assert.equal(isTierAllowed('novice', 1), true);
+    assert.equal(isTierAllowed('novice', 2), true);
+    assert.equal(isTierAllowed('novice', 3), false);
+    assert.equal(isTierAllowed('novice', 6), false);
+    assert.equal(clampTierToBand(6, 'novice'), SEASON_TUNING.defaultTierByBand.novice);
 
-    // 4a. No rush orders across 50 generated Day 3 stages
-    let prng = createPrng('novice-no-rush');
-    for (let i = 0; i < 50; i++) {
-      const res = generateOrdersForStage({
-        day: 3,
-        activeSpawners: ['spawner_tea', 'spawner_alchemy'],
-        prng,
-        licenseId: NOVICE_TUTORIAL_LICENSE_ID,
-        bracketId: 'novice',
-      });
-      prng = res.nextPrng;
-      for (const ord of res.orders) {
-        assert.equal(ord.rushStepsLeft, undefined, 'Novice must never spawn rush orders');
-        assert.equal(ord.rushMult, undefined, 'Novice must never spawn rush mult');
-      }
-    }
-
-    // 4b. No bounty errands on Day 2+ odd refreshes
-    assert.equal(
-      shouldGenerateBountyErrand({
-        day: 3,
-        bountyRefreshCount: 1,
-        licenseId: NOVICE_TUTORIAL_LICENSE_ID,
-        bracketId: 'novice',
-      }),
-      false
-    );
-    const bountySlot = generateOrderForSlot({
-      slotType: 'bounty',
-      day: 3,
-      activeSpawners: ['spawner_tea', 'spawner_alchemy'],
-      prng: createPrng('novice-no-errand'),
-      bountyRefreshCount: 1,
-      licenseId: NOVICE_TUTORIAL_LICENSE_ID,
-      bracketId: 'novice',
-    });
-    assert.equal(bountySlot.order.errand, undefined);
-
-    // 4c. Fixed tutorial license has zero cost (no forceBreakComboOnSpawnerTap, no step/target penalty)
-    const noviceMods = resolveLicenseModifiers(NOVICE_TUTORIAL_LICENSE_ID, 'starter_boba_king', 'novice');
-    assert.equal(Boolean(noviceMods.forceBreakComboOnSpawnerTap), false);
-    assert.equal(noviceMods.stageStepsMultiplier, undefined);
-    assert.equal(noviceMods.stageTargetScoreMultiplier, undefined);
-
-    // 4d. Ice does NOT count down or spread on spawner tap in novice mode
-    const now = new Date(2026, 11, 15, 10, 0, 0);
+    const dec15 = new Date('2026-12-15T04:00:00Z');
+    setClockForTest(() => dec15);
     fakeWindow.localStorage.clear();
     useGameStore.getState().debugClearSave();
-    useGameStore.getState().selectSeasonBracket('novice', now);
-    // Novice immediately starts Day 1 without showing StarterSelectModal
-    assert.equal(useGameStore.getState().showStarterSelect, false);
-    assert.equal(useGameStore.getState().licenseId, NOVICE_TUTORIAL_LICENSE_ID);
-
-    useGameStore.getState().startNewRun('starter_boba_king', 3, NOVICE_TUTORIAL_LICENSE_ID);
-    useGameStore.setState({ phase: 'IDLE', activeEpisode: null, activeDayGuideDay: null });
-    useGameStore.getState().debugSetObstacle(2, 2, 'ICE', 1);
-
-    // Find spawner_tea and tap it 3 times
-    let spawnerCoord: { row: number; col: number } | null = null;
-    for (const row of useGameStore.getState().board) {
-      for (const cell of row) {
-        if (cell.itemId === 'spawner_tea') {
-          spawnerCoord = { row: cell.row, col: cell.col };
-        }
-      }
-    }
-    assert.ok(spawnerCoord, 'spawner_tea should exist on Day 3');
-    const iceCountBefore = useGameStore
-      .getState()
-      .board.flat()
-      .filter((c) => c.obstacle === 'ICE').length;
-
-    useGameStore.getState().tapCell(spawnerCoord!.row, spawnerCoord!.col);
-    useGameStore.getState().tapCell(spawnerCoord!.row, spawnerCoord!.col);
-
-    const afterBoard = useGameStore.getState().board;
-    const iceCountAfter = afterBoard.flat().filter((c) => c.obstacle === 'ICE').length;
-    assert.equal(afterBoard[2][2].iceCountdown, 1, 'Novice ice countdown must not decrement');
-    assert.equal(iceCountAfter, iceCountBefore, 'Novice ice must not spread');
-    assert.equal(useGameStore.getState().iceSpreadAnim, null);
+    useGameStore.getState().selectSeasonBand('novice', dec15);
+    const accepted = useGameStore.getState().selectDifficultyTier(6);
+    assert.equal(accepted, false);
+    assert.equal(useGameStore.getState().selectedDifficultyTier, 1);
+    assert.equal(useGameStore.getState().season.selectedTier, 1);
   });
 
-  // 5. Normal bracket keeps full systems enabled
-  test('normal bracket keeps ice spread, rush orders, and bounty errands enabled', () => {
-    const normalFlags = getBracketFeatureFlags('normal');
-    assert.equal(normalFlags.iceSpreadEnabled, true);
-    assert.equal(normalFlags.rushOrdersEnabled, true);
-    assert.equal(normalFlags.bountyErrandsEnabled, true);
-    assert.equal(normalFlags.fixedNoCostTutorialLicense, false);
+  // Test 3: Monthly season lock enforcement
+  test('3. locking normal band prevents any band switch within the same month', () => {
+    const dec10 = new Date('2026-12-10T04:00:00Z');
+    const dec31 = new Date('2026-12-31T15:00:00Z'); // 2026-12-31 23:00 Asia/Taipei
+    setClockForTest(() => dec10);
+    fakeWindow.localStorage.clear();
+    useGameStore.getState().debugClearSave();
 
-    assert.equal(
-      shouldGenerateBountyErrand({
-        day: 3,
-        bountyRefreshCount: 1,
-        licenseId: 'license_shaker',
-        bracketId: 'normal',
-      }),
-      true
-    );
+    assert.equal(useGameStore.getState().selectSeasonBand('normal', dec10), true);
+    assert.equal(useGameStore.getState().season.band, 'normal');
+    assert.ok(useGameStore.getState().season.bandLockedAt);
 
-    let sawRush = false;
-    let prng = createPrng('normal-rush-check');
-    for (let i = 0; i < 30; i++) {
-      const res = generateOrdersForStage({
-        day: 3,
-        activeSpawners: ['spawner_tea', 'spawner_alchemy'],
-        prng,
-        licenseId: 'license_shaker',
-        bracketId: 'normal',
-      });
-      prng = res.nextPrng;
-      if (res.orders.some((o) => o.rushStepsLeft !== undefined)) {
-        sawRush = true;
-        break;
-      }
-    }
-    assert.equal(sawRush, true, 'Normal bracket should generate rush orders on Day 3');
+    // Attempt switching to expert or novice within same month -> rejected
+    setClockForTest(() => dec31);
+    assert.equal(useGameStore.getState().selectSeasonBand('expert', dec31), false);
+    assert.equal(useGameStore.getState().selectSeasonBand('novice', dec31), false);
+    assert.equal(useGameStore.getState().season.band, 'normal');
   });
 
-  // 6. Real-calendar weekend detection (Sat=6, Sun=0 => weekend; Mon-Fri => weekday)
-  test('real-calendar weekend detection accurately classifies all 7 days of the week', () => {
-    // 2026-12-12 is Saturday, 2026-12-13 is Sunday, 2026-12-14..18 are Mon..Fri
-    const sat = getWeekendStatus(new Date(2026, 11, 12, 10, 0, 0));
-    assert.equal(sat.isWeekend, true);
-    assert.equal(sat.dayOfWeek, 6);
-    assert.equal(sat.dayLabel, '週六');
+  // Test 4: Cross-month settlement & idempotency
+  test('4. cross-month rollover archives 2026-12 into lastSeasonSummary, resets stats, and is idempotent', () => {
+    const dec20 = new Date('2026-12-20T04:00:00Z');
+    const jan01 = new Date('2027-01-01T00:05:00+08:00');
+    let season = createInitialSeasonState(dec20);
+    season = lockSeasonBand(season, 'normal', dec20).season;
+    season = recordSeasonRunStart(season);
+    season = recordSeasonDaySettle(season, { day: 1, won: true, stageScore: 880, tierAtDayStart: 3 });
 
-    const sun = getWeekendStatus(new Date(2026, 11, 13, 18, 30, 0));
-    assert.equal(sun.isWeekend, true);
-    assert.equal(sun.dayOfWeek, 0);
-    assert.equal(sun.dayLabel, '週日');
+    const r1 = ensureSeasonCurrent(season, jan01);
+    assert.equal(r1.changed, true);
+    assert.ok(r1.settledSummary);
+    assert.equal(r1.settledSummary!.seasonId, '2026-12');
+    assert.equal(r1.settledSummary!.band, 'normal');
+    assert.equal(r1.settledSummary!.stats.daysCleared, 1);
+    assert.equal(r1.settledSummary!.stats.bestScoreByTier[3], 880);
+    assert.equal(r1.season.seasonId, '2027-01');
+    assert.equal(r1.season.band, null);
+    assert.equal(r1.season.bandLockedAt, null);
+    assert.equal(r1.season.seasonStats.daysCleared, 0);
+    assert.equal(r1.season.seasonStats.runsPlayed, 0);
+    assert.deepEqual(r1.season.seasonStats.bestScoreByTier, {});
 
-    for (let dayNum = 14; dayNum <= 18; dayNum++) {
-      const wd = getWeekendStatus(new Date(2026, 11, dayNum, 9, 0, 0));
-      assert.equal(wd.isWeekend, false, `2026-12-${dayNum} should be a weekday`);
-    }
+    // Idempotent second call in same month does NOT overwrite summary or re-settle
+    const r2 = ensureSeasonCurrent(r1.season, new Date('2027-01-02T10:00:00+08:00'));
+    assert.equal(r2.settledSummary, null);
+    assert.deepEqual(r2.season.lastSeasonSummary, r1.season.lastSeasonSummary);
   });
 
-  // 7. Legacy save migration: no season/bracket defaults to 'normal' without breaking active run
-  test('legacy meta and v1/v2 run snapshots migrate to normal bracket without breaking ongoing run', () => {
-    const now = new Date(2026, 11, 15, 12, 0, 0);
+  // Test 5: Skip-season (2026-10 -> 2027-01) produces ONLY one summary for 2026-10
+  test('5. skipping multiple months settles only stored 2026-10 season with no empty intermediate summaries', () => {
+    const oct12 = new Date('2026-10-12T04:00:00Z');
+    const jan05 = new Date('2027-01-05T04:00:00Z');
+    let season = createInitialSeasonState(oct12);
+    season = lockSeasonBand(season, 'expert', oct12).season;
+    season = recordSeasonRunStart(season);
+    season = recordSeasonDaySettle(season, { day: 2, won: true, stageScore: 3200, tierAtDayStart: 6 });
 
-    // 7a. Pure helper migration
-    const migratedMetaSeason = migrateLegacySeason({
-      rawSeason: undefined,
-      hasLegacyData: true,
-      legacySelectedTier: 1,
-      now,
-    });
-    assert.ok(migratedMetaSeason);
-    assert.equal(migratedMetaSeason!.bracketId, 'normal');
-    assert.equal(migratedMetaSeason!.selectedTier, 3);
-    assert.deepEqual(migratedMetaSeason!.tierRange, [3, 5]);
+    const res = ensureSeasonCurrent(season, jan05);
+    assert.equal(res.season.seasonId, '2027-01');
+    assert.equal(res.season.band, null);
+    assert.ok(res.settledSummary);
+    assert.equal(res.settledSummary!.seasonId, '2026-10');
+    assert.equal(res.settledSummary!.band, 'expert');
+    assert.equal(res.season.lastSeasonSummary?.seasonId, '2026-10');
+  });
 
-    // Brand new player (no legacy data) gets null season so SeasonSelectModal opens
-    const freshSeason = migrateLegacySeason({
-      rawSeason: undefined,
-      hasLegacyData: false,
-      now,
-    });
-    assert.equal(freshSeason, null);
+  // Test 6: Clock rollback guard
+  test('6. clock rollback from 2027-01 expert to 2026-12-15 does NOT settle or unlock band', () => {
+    const jan10 = new Date('2027-01-10T04:00:00Z');
+    const rollbackDec = new Date('2026-12-15T04:00:00Z');
+    let season = createInitialSeasonState(jan10);
+    season = lockSeasonBand(season, 'expert', jan10).season;
 
-    // 7b. Legacy localStorage meta + v2 active run snapshot
+    const res = ensureSeasonCurrent(season, rollbackDec);
+    assert.equal(res.settledSummary, null);
+    assert.equal(res.season.seasonId, '2027-01');
+    assert.equal(res.season.band, 'expert');
+    assert.equal(res.season.lastSeenAt, jan10.toISOString());
+  });
+
+  // Test 7: In-progress cross-month credits OLD season before settling after day ends
+  test('7. in-progress day crossing month credits old season bestScoreByTier and settles after day ends', () => {
+    const dec31 = new Date('2026-12-31T23:50:00+08:00');
+    const jan01 = new Date('2027-01-01T00:10:00+08:00');
+    setClockForTest(() => dec31);
+    fakeWindow.localStorage.clear();
+    useGameStore.getState().debugClearSave();
+    useGameStore.getState().selectSeasonBand('normal', dec31);
+    useGameStore.getState().selectDifficultyTier(4);
+    useGameStore.getState().selectLicenseAndStart('license_shaker');
+    useGameStore.getState().skipDialogue();
+
+    assert.equal(useGameStore.getState().bandAtDayStart, 'normal');
+    assert.equal(useGameStore.getState().tierAtDayStart, 4);
+    assert.equal(useGameStore.getState().season.seasonId, '2026-12');
+
+    // Midnight crosses to 2027-01 while day is in progress -> must NOT interrupt board
+    setClockForTest(() => jan01);
+    const midRoll = useGameStore.getState().ensureSeasonRollover(jan01, { isDayInProgress: true });
+    assert.equal(midRoll, false);
+    assert.equal(useGameStore.getState().showSeasonSummary, false);
+    assert.equal(useGameStore.getState().season.seasonId, '2026-12');
+
+    // Finish the day with score 1500 -> credits OLD season's bestScoreByTier[4]
+    useGameStore.setState({ stageScore: 1500 });
+    const patch = buildSettlementPatch(useGameStore.getState(), true);
+    useGameStore.setState(patch);
+    assert.equal(useGameStore.getState().season.seasonStats.bestScoreByTier[4], 1500);
+
+    // Closing settlement (proceedToShop) now triggers season rollover & shows SeasonSummaryModal
+    useGameStore.getState().proceedToShop();
+    const afterClose = useGameStore.getState();
+    assert.equal(afterClose.showSeasonSummary, true);
+    assert.equal(afterClose.season.seasonId, '2027-01');
+    assert.equal(afterClose.season.band, null);
+    assert.equal(afterClose.season.lastSeasonSummary?.seasonId, '2026-12');
+    assert.equal(afterClose.season.lastSeasonSummary?.stats.bestScoreByTier[4], 1500);
+    // New season stats must NOT contain the old day's score
+    assert.deepEqual(afterClose.season.seasonStats.bestScoreByTier, {});
+  });
+
+  // Test 8: Legacy save migration (v2 Phase 1 & v1 starterId) -> band=null, in-progress day intact
+  test('8. legacy v1 & v2 saves migrate with band=null while preserving license and ongoing day', () => {
+    const now = new Date('2026-12-15T12:00:00+08:00');
+    setClockForTest(() => now);
     fakeWindow.localStorage.clear();
     fakeWindow.localStorage.setItem(
       META_RETENTION_KEY,
@@ -364,30 +257,30 @@ async function runTests() {
         shopRenovations: {},
       })
     );
-    const loadedMeta = loadMetaRetention(now);
-    assert.ok(loadedMeta.season);
-    assert.equal(loadedMeta.season!.bracketId, 'normal');
-    assert.equal(loadedMeta.selectedDifficultyTier, 4);
-    assert.equal(loadedMeta.gachaTickets, 5);
+    const meta = loadMetaRetention(now);
+    assert.equal(meta.season.band, null);
+    assert.equal(meta.season.seasonId, '2026-12');
+    assert.equal(meta.season.selectedTier, 4); // kept as recommendation hint
+    assert.equal(recommendBandForPlayer({ savedTier: meta.season.selectedTier }), 'normal');
 
-    const legacyV2Snap: ActiveRunSnapshot = {
+    const legacyV2: ActiveRunSnapshot = {
       schemaVersion: 2,
-      prngState: createPrng('legacy-v2-run'),
-      day: 4,
+      prngState: createPrng('legacy-v2'),
+      day: 3,
       starterId: 'starter_boba_king',
-      licenseId: 'license_shaker',
-      offeredLicenseIds: ['license_shaker'],
+      licenseId: 'license_blackmarket',
+      offeredLicenseIds: ['license_blackmarket'],
       board: [],
       rows: 5,
       cols: 6,
       jokers: ['joker_1'],
-      stepsLeft: 9,
-      stageScore: 420,
-      targetScore: 1000,
-      shopGold: 35,
+      stepsLeft: 10,
+      stageScore: 550,
+      targetScore: 1200,
+      shopGold: 22,
       orders: [],
-      recipeLevels: { tea: 2, alchemy: 1 },
-      feverCharge: 40,
+      recipeLevels: { tea: 1, alchemy: 1 },
+      feverCharge: 30,
       flipTableUsed: false,
       prdByproductMisses: 0,
       prdShopRerollMisses: 0,
@@ -395,38 +288,215 @@ async function runTests() {
       phase: 'IDLE',
       updatedAt: now.getTime(),
     };
+    const m2 = migrateRunSnapshot(legacyV2, now);
+    assert.ok(m2);
+    assert.equal(m2!.schemaVersion, CURRENT_RUN_SCHEMA_VERSION);
+    assert.equal(m2!.licenseId, 'license_blackmarket');
+    assert.equal(m2!.bandAtDayStart, null);
+    assert.equal(m2!.day, 3);
+    assert.equal(m2!.stageScore, 550);
 
-    const migratedSnap = migrateRunSnapshot(legacyV2Snap, now);
-    assert.ok(migratedSnap);
-    assert.equal(migratedSnap!.schemaVersion, CURRENT_RUN_SCHEMA_VERSION);
-    assert.equal(migratedSnap!.difficultyBracket, 'normal');
-    assert.equal(migratedSnap!.difficultyTier, 3);
-    assert.equal(migratedSnap!.seasonId, '2026-12');
-    // Ongoing run progress is preserved intact
-    assert.equal(migratedSnap!.day, 4);
-    assert.equal(migratedSnap!.stepsLeft, 9);
-    assert.equal(migratedSnap!.stageScore, 420);
-    assert.equal(migratedSnap!.shopGold, 35);
-    assert.deepEqual(migratedSnap!.jokers, ['joker_1']);
+    // v1 starterId snapshot migrates all the way to v3
+    const legacyV1 = { ...legacyV2, schemaVersion: 1, licenseId: undefined, starterId: 'starter_chill_mart' };
+    const m1 = migrateRunSnapshot(legacyV1, now);
+    assert.ok(m1);
+    assert.equal(m1!.schemaVersion, CURRENT_RUN_SCHEMA_VERSION);
+    assert.equal(m1!.licenseId, 'license_emptytable');
+    assert.equal(m1!.bandAtDayStart, null);
 
-    // Hydrate + unlockShutter resumes ongoing run without opening SeasonSelectModal
-    fakeWindow.localStorage.setItem(STORAGE_KEY, JSON.stringify(legacyV2Snap));
+    // Ongoing legacy day resumes without interrupting with SeasonSelectModal
+    fakeWindow.localStorage.setItem(STORAGE_KEY, JSON.stringify(legacyV2));
     useGameStore.setState({ phase: 'TITLE_LOCKED', showSeasonSelect: false, showStarterSelect: false });
     useGameStore.getState().hydrateFromStorage();
     useGameStore.getState().unlockShutter();
-    const resumed = useGameStore.getState();
-    assert.equal(resumed.showSeasonSelect, false);
-    assert.equal(resumed.showStarterSelect, false);
-    assert.equal(resumed.difficultyBracket, 'normal');
-    assert.equal(resumed.day, 4);
-    assert.equal(resumed.stageScore, 420);
-    assert.equal(resumed.stepsLeft, 9);
+    assert.equal(useGameStore.getState().showSeasonSelect, false);
+    assert.equal(useGameStore.getState().day, 3);
+    assert.equal(useGameStore.getState().licenseId, 'license_blackmarket');
   });
 
-  console.log(`✅ All ${passed} season & difficulty bracket tests passed!`);
+  // Test 9: Migration idempotency & out-of-range selectedTier clamping without crash
+  test('9. migration is idempotent and corrupted out-of-range selectedTier clamps to band lower bound', () => {
+    const now = new Date('2026-12-15T12:00:00+08:00');
+    const rawV2 = {
+      schemaVersion: 2,
+      prngState: createPrng('idem'),
+      day: 2,
+      starterId: 'starter_boba_king',
+      licenseId: 'license_shaker',
+      board: [],
+      rows: 5,
+      cols: 6,
+      jokers: [],
+      stepsLeft: 12,
+      stageScore: 100,
+      targetScore: 600,
+      shopGold: 5,
+      orders: [],
+      recipeLevels: { tea: 1, alchemy: 1 },
+      feverCharge: 0,
+      flipTableUsed: false,
+      prdByproductMisses: 0,
+      prdShopRerollMisses: 0,
+      unlockedUiFeatures: ['board_grid'],
+      phase: 'IDLE',
+      updatedAt: now.getTime(),
+    };
+    const once = migrateRunSnapshot(rawV2, now);
+    const twice = migrateRunSnapshot(once, now);
+    assert.deepEqual(twice, once);
+
+    const metaOnce = migrateLegacySeason({ rawSeason: undefined, legacySelectedTier: 2, now });
+    const metaTwice = migrateLegacySeason({ rawSeason: metaOnce, legacySelectedTier: 2, now });
+    assert.deepEqual(metaTwice, metaOnce);
+
+    // Corrupted save: novice band with selectedTier = 8 -> clamps to lower bound (1)
+    const badSeason = normalizeSeasonState(
+      {
+        seasonId: '2026-12',
+        band: 'novice',
+        bandLockedAt: now.toISOString(),
+        selectedTier: 8,
+        seasonStats: { daysCleared: 1, bestScoreByTier: {}, runsPlayed: 1 },
+        lastSeasonSummary: null,
+        lastSeenAt: now.toISOString(),
+      },
+      now
+    );
+    assert.ok(badSeason);
+    assert.equal(badSeason!.selectedTier, 1);
+  });
+
+  // Test 10: restartRun does NOT reset season band or seasonStats
+  test('10. restartRun + license redraw preserves locked season band and seasonStats', () => {
+    const dec15 = new Date('2026-12-15T12:00:00+08:00');
+    setClockForTest(() => dec15);
+    fakeWindow.localStorage.clear();
+    useGameStore.getState().debugClearSave();
+    useGameStore.getState().selectSeasonBand('expert', dec15);
+    useGameStore.getState().selectLicenseAndStart('license_shaker');
+    useGameStore.getState().skipDialogue();
+
+    const runsBefore = useGameStore.getState().season.seasonStats.runsPlayed;
+    assert.equal(runsBefore, 1);
+
+    useGameStore.getState().restartRun();
+    const after = useGameStore.getState();
+    assert.equal(after.season.band, 'expert');
+    assert.equal(after.season.seasonStats.runsPlayed, 1);
+    assert.equal(after.showStarterSelect, true);
+    assert.equal(after.showSeasonSelect, false);
+  });
+
+  // Test 11: Feature gate AND with stages.ts day flags
+  test('11. featureGate AND with day flags: D1 normal blocks smallErrand; novice disables weekendRanked', () => {
+    assert.equal(featureGate('novice', 'weekendRanked'), false);
+    assert.equal(featureGate('normal', 'weekendRanked'), true);
+    assert.equal(featureGate('expert', 'weekendRanked'), true);
+    assert.equal(featureGate('normal', 'smallErrand'), true);
+    // Day 1 stage rule still blocks errands even when normal band enables smallErrand (AND)
+    assert.equal(
+      shouldGenerateBountyErrand({
+        day: 1,
+        bountyRefreshCount: 1,
+        licenseId: 'license_shaker',
+        band: 'normal',
+      }),
+      false
+    );
+    assert.equal(
+      shouldGenerateBountyErrand({
+        day: 2,
+        bountyRefreshCount: 1,
+        licenseId: 'license_shaker',
+        band: 'normal',
+      }),
+      true
+    );
+  });
+
+  // Test 12: SeasonStats deduplicates daysCleared and keeps max bestScoreByTier
+  test('12. clearing same Day twice increments daysCleared once; bestScoreByTier tracks max by tierAtDayStart', () => {
+    const now = new Date('2026-12-15T12:00:00+08:00');
+    let season = createInitialSeasonState(now);
+    season = lockSeasonBand(season, 'normal', now).season;
+    season = recordSeasonDaySettle(season, { day: 2, won: true, stageScore: 900, tierAtDayStart: 3 });
+    season = recordSeasonDaySettle(season, { day: 2, won: true, stageScore: 700, tierAtDayStart: 3 });
+    season = recordSeasonDaySettle(season, { day: 2, won: true, stageScore: 1400, tierAtDayStart: 4 });
+    season = recordSeasonDaySettle(season, { day: 3, won: false, stageScore: 1600, tierAtDayStart: 3 });
+
+    assert.equal(season.seasonStats.daysCleared, 1); // Day 2 only counted once; Day 3 lost
+    assert.equal(season.seasonStats.bestScoreByTier[3], 1600);
+    assert.equal(season.seasonStats.bestScoreByTier[4], 1400);
+  });
+
+  // Test 13: Weekend detection in Asia/Taipei including UTC boundary
+  test('13. isWeekend uses Asia/Taipei timezone accurately across UTC midnight boundaries', () => {
+    // 2026-12-11T16:30:00Z == 2026-12-12 00:30 Asia/Taipei (Saturday!)
+    assert.equal(isWeekend(new Date('2026-12-11T16:30:00Z')), true);
+    // 2026-12-11T15:30:00Z == 2026-12-11 23:30 Asia/Taipei (Friday!)
+    assert.equal(isWeekend(new Date('2026-12-11T15:30:00Z')), false);
+    // 2026-12-13T15:30:00Z == 2026-12-13 23:30 Asia/Taipei (Sunday!)
+    assert.equal(isWeekend(new Date('2026-12-13T15:30:00Z')), true);
+    // 2026-12-13T16:05:00Z == 2026-12-14 00:05 Asia/Taipei (Monday!)
+    assert.equal(isWeekend(new Date('2026-12-13T16:05:00Z')), false);
+    assert.equal(currentSeasonId(new Date('2026-12-31T16:05:00Z')), '2027-01');
+  });
+
+  // Test 14: Unselected band blocks starting a new day; new player flow is band -> license -> D1 with no premature save
+  test('14. band=null blocks startNewRun; new player flow is unlockShutter -> band -> license -> D1', () => {
+    const now = new Date('2026-12-15T12:00:00+08:00');
+    setClockForTest(() => now);
+    fakeWindow.localStorage.clear();
+    useGameStore.getState().debugClearSave();
+
+    useGameStore.getState().unlockShutter();
+    assert.equal(useGameStore.getState().showSeasonSelect, true);
+    assert.equal(useGameStore.getState().showStarterSelect, false);
+    assert.equal(fakeWindow.localStorage.getItem(STORAGE_KEY), null);
+
+    // Attempting startNewRun while band is null -> blocked
+    useGameStore.getState().startNewRun('starter_boba_king', 1, 'license_shaker');
+    assert.equal(useGameStore.getState().showSeasonSelect, true);
+    assert.equal(fakeWindow.localStorage.getItem(STORAGE_KEY), null);
+
+    // Lock novice band -> proceeds to license draft (first-run fixed 3 cards), still no activeRun snapshot
+    useGameStore.getState().selectSeasonBand('novice', now);
+    assert.equal(useGameStore.getState().showSeasonSelect, false);
+    assert.equal(useGameStore.getState().showStarterSelect, true);
+    assert.deepEqual(useGameStore.getState().offeredLicenseIds, [...FIRST_RUN_TUTORIAL_LICENSE_IDS]);
+    assert.equal(fakeWindow.localStorage.getItem(STORAGE_KEY), null);
+
+    // Pick license -> D1 starts
+    useGameStore.getState().selectLicenseAndStart('license_shaker');
+    useGameStore.getState().skipDialogue();
+    assert.equal(useGameStore.getState().day, 1);
+    assert.ok(fakeWindow.localStorage.getItem(STORAGE_KEY));
+  });
+
+  // Test 15: Public helpers (ledgerKey, businessDaysInSeason, daysRemainingInSeason) & worldview copy <= 35 chars
+  test('15. ledgerKey, businessDaysInSeason, daysRemainingInSeason, and all copy <= 35 chars', () => {
+    assert.equal(ledgerKey('2026-12', 'normal'), '2026-12:normal');
+    assert.equal(businessDaysInSeason('2026-12'), 23); // Dec 2026 has 23 weekdays
+    assert.equal(daysRemainingInSeason(new Date('2026-12-31T10:00:00+08:00')), 1);
+    assert.equal(daysRemainingInSeason(new Date('2026-12-01T10:00:00+08:00')), 31);
+
+    for (const b of DIFFICULTY_BANDS) {
+      assert.ok(b.tagline.length <= 35, `${b.id} tagline > 35`);
+      assert.ok(b.flavorText.length <= 35, `${b.id} flavorText > 35`);
+      assert.ok(b.lockNotice.length <= 35, `${b.id} lockNotice > 35`);
+    }
+    assert.ok(SEASON_COPY.modalSubtitle.length <= 35);
+    assert.ok(SEASON_COPY.separatePoolNotice.length <= 35);
+    assert.ok(SEASON_COPY.confirmWarning.length <= 35);
+    for (const line of SEASON_COPY.summaryClosingLines) {
+      assert.ok(line.length <= 35, `summaryClosingLine > 35: ${line}`);
+    }
+  });
+
+  console.log(`✅ All ${passed} Spec v2 season & difficulty band tests passed!`);
 }
 
 runTests().catch((err) => {
-  console.error('❌ Season & difficulty bracket tests failed:', err);
+  console.error('❌ Season & difficulty band tests failed:', err);
   process.exit(1);
 });

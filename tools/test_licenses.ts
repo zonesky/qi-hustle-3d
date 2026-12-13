@@ -158,7 +158,7 @@ async function runTests() {
     useGameStore.getState().debugClearSave();
     useGameStore.getState().unlockShutter();
     assert.equal(useGameStore.getState().showSeasonSelect, true);
-    useGameStore.getState().selectSeasonBracket('normal');
+    useGameStore.getState().selectSeasonBand('normal');
 
     const s0 = useGameStore.getState();
     assert.equal(s0.showStarterSelect, true);
@@ -195,7 +195,7 @@ async function runTests() {
     fakeWindow.localStorage.clear();
     useGameStore.getState().debugClearSave();
     useGameStore.getState().unlockShutter();
-    useGameStore.getState().selectSeasonBracket('normal');
+    useGameStore.getState().selectSeasonBand('normal');
     useGameStore.getState().selectLicenseAndStart('license_blackmarket');
     // Skip Day 1 intro dialogue so snapshot is written
     useGameStore.getState().skipDialogue();

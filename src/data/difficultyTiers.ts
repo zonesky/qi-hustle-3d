@@ -1,8 +1,5 @@
-import type {
-  BracketFeatureFlags,
-  DifficultyBracketConfig,
-  DifficultyBracketId,
-} from '../types/board';
+import type { DifficultyBand, DifficultyBandConfig } from '../types/season';
+import { SEASON_TUNING } from './tuning';
 
 export interface DifficultyTierConfig {
   tier: number;
@@ -13,86 +10,67 @@ export interface DifficultyTierConfig {
   description: string;
 }
 
-export const DEFAULT_LEGACY_BRACKET_ID: DifficultyBracketId = 'normal';
+export const SEASON_COPY = {
+  modalTitle: '登記本月營業檔位',
+  modalSubtitle: '本月只能打這一檔喔，下個月結算後可重選。',
+  separatePoolNotice: '排行榜與扭蛋將依所選檔位分開計算。',
+  confirmWarning: '選了本月不能換，確定要鎖定這一檔嗎？',
+  recommendedStamp: '建議檔位',
+  summaryClosingLines: [
+    '這個月洞府房租差點繳不出來，結果還是撐過去了！',
+    '上界發電實習先等等，咱們巷口茶舖生意才剛起飛。',
+    '波波算完帳差點翻白眼，但靈石袋還算有份量。',
+    '這個月也活下來了，下個月再一起拚翻桌！',
+  ] as const,
+} as const;
 
-export const DIFFICULTY_BRACKETS: DifficultyBracketConfig[] = [
+export const DIFFICULTY_BANDS: DifficultyBandConfig[] = [
   {
     id: 'novice',
-    name: '凡人試喝檔',
-    shortName: '試喝檔',
-    badgeLabel: '新手入門 · 階級 1–2',
-    minTier: 1,
-    maxTier: 2,
-    defaultTier: 1,
-    description: '只開合併、三槽交單、回收與蜘蛛網；冰不擴散、無急單與小託付。',
-    flavorText: '波波帶你暖手試喝，先把基本功練穩不怕房東催租。',
-    featurePills: ['核心循環', '冰不擴散', '無急單／小託付', '教學執照無代價'],
-    features: {
-      iceSpreadEnabled: false,
-      rushOrdersEnabled: false,
-      bountyErrandsEnabled: false,
-      fixedNoCostTutorialLicense: true,
-      highTierPressure: false,
-    },
+    name: '巷口新攤',
+    shortName: '新手檔',
+    tierRangeLabel: `難度 ${SEASON_TUNING.bandTierRange.novice.min}–${SEASON_TUNING.bandTierRange.novice.max} 階`,
+    minTier: SEASON_TUNING.bandTierRange.novice.min,
+    maxTier: SEASON_TUNING.bandTierRange.novice.max,
+    defaultTier: SEASON_TUNING.defaultTierByBand.novice,
+    tagline: '適合剛開張暖手，先把合併跟交單練順。',
+    flavorText: '波波先陪你熟悉茶舖，月底租金別太緊張。',
+    lockNotice: '週末僅開輕鬆劇情，不打排位賽。',
   },
   {
     id: 'normal',
-    name: '巷口老主顧檔',
-    shortName: '老主顧檔',
-    badgeLabel: '標準營業 · 階級 3–5',
-    minTier: 3,
-    maxTier: 5,
-    defaultTier: 3,
-    description: '全開現行系統，含執照抽牌、急單、小託付與冰塊擴散。',
-    flavorText: '阿宏說熟客最愛催單加料，這才是正港巷口打工味。',
-    featurePills: ['全開現行系統', '執照抽牌', '急單與小託付', '冰塊倒數擴散'],
-    features: {
-      iceSpreadEnabled: true,
-      rushOrdersEnabled: true,
-      bountyErrandsEnabled: true,
-      fixedNoCostTutorialLicense: false,
-      highTierPressure: false,
-    },
+    name: '街坊老店',
+    shortName: '普通檔',
+    tierRangeLabel: `難度 ${SEASON_TUNING.bandTierRange.normal.min}–${SEASON_TUNING.bandTierRange.normal.max} 階`,
+    minTier: SEASON_TUNING.bandTierRange.normal.min,
+    maxTier: SEASON_TUNING.bandTierRange.normal.max,
+    defaultTier: SEASON_TUNING.defaultTierByBand.normal,
+    tagline: '完整巷口營業節奏，熟客點單有挑戰。',
+    flavorText: '阿宏說這檔最剛好，業績跟獎池都很穩。',
+    lockNotice: '完整開放系統與週末排位活動。',
   },
   {
-    id: 'elite',
-    name: '飛升大掌櫃檔',
-    shortName: '大掌櫃檔',
-    badgeLabel: '高壓試煉 · 階級 6–8',
-    minTier: 6,
-    maxTier: 8,
-    defaultTier: 6,
-    description: '全開系統並鎖定階級 6–8 高壓目標，拚翻桌與榜首榮譽。',
-    flavorText: '雷劫打烊也要準時出餐，敢簽這檔就別喊手軟。',
-    featurePills: ['全開高壓', '階級 6–8', '高倍率目標', '榜首榮譽'],
-    features: {
-      iceSpreadEnabled: true,
-      rushOrdersEnabled: true,
-      bountyErrandsEnabled: true,
-      fixedNoCostTutorialLicense: false,
-      highTierPressure: true,
-    },
+    id: 'expert',
+    name: '宗門指定',
+    shortName: '高端檔',
+    tierRangeLabel: `難度 ${SEASON_TUNING.bandTierRange.expert.min}–${SEASON_TUNING.bandTierRange.expert.max} 階`,
+    minTier: SEASON_TUNING.bandTierRange.expert.min,
+    maxTier: SEASON_TUNING.bandTierRange.expert.max,
+    defaultTier: SEASON_TUNING.defaultTierByBand.expert,
+    tagline: '高壓 6–8 階目標，拚翻桌跟榜首榮譽。',
+    flavorText: '丹尼笑說敢簽這檔才算高手，別喊手軟。',
+    lockNotice: '直上 6–8 階高壓試煉，爭奪宗門榜首。',
   },
 ];
 
-export const DIFFICULTY_BRACKETS_BY_ID: Record<DifficultyBracketId, DifficultyBracketConfig> =
-  Object.fromEntries(DIFFICULTY_BRACKETS.map((b) => [b.id, b])) as Record<
-    DifficultyBracketId,
-    DifficultyBracketConfig
+export const DIFFICULTY_BANDS_BY_ID: Record<DifficultyBand, DifficultyBandConfig> =
+  Object.fromEntries(DIFFICULTY_BANDS.map((b) => [b.id, b])) as Record<
+    DifficultyBand,
+    DifficultyBandConfig
   >;
 
-export function getDifficultyBracket(bracketId: DifficultyBracketId): DifficultyBracketConfig {
-  return DIFFICULTY_BRACKETS_BY_ID[bracketId] ?? DIFFICULTY_BRACKETS_BY_ID.normal;
-}
-
-export function getBracketFeatureFlags(bracketId: DifficultyBracketId): BracketFeatureFlags {
-  return getDifficultyBracket(bracketId).features;
-}
-
-export function getBracketForTier(tier: number): DifficultyBracketConfig {
-  const clamped = Math.min(8, Math.max(1, Math.floor(tier)));
-  const found = DIFFICULTY_BRACKETS.find((b) => clamped >= b.minTier && clamped <= b.maxTier);
-  return found ?? DIFFICULTY_BRACKETS_BY_ID.normal;
+export function getDifficultyBandConfig(band: DifficultyBand): DifficultyBandConfig {
+  return DIFFICULTY_BANDS_BY_ID[band] ?? DIFFICULTY_BANDS_BY_ID.normal;
 }
 
 export const DIFFICULTY_TIERS: DifficultyTierConfig[] = [
