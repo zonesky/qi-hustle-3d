@@ -454,6 +454,114 @@ async function main() {
         await page.screenshot({ path: 'qa_output/desktop_drag_blocked.png' });
       }
 
+      // Bounty Errand Wooden Plaque + Order Delivery Preview QA on Desktop (1920x1080)
+      await page.evaluate(() => {
+        const g = (window as unknown as {
+          __qiGame: {
+            jumpDay: (day: number) => void;
+            store: {
+              getState: () => {
+                board: Array<Array<{ row: number; col: number; itemId: string | null; obstacle: string; isLocked: boolean; toppings?: string[] }>>;
+                orders: Array<{ id: string; slotType: string; customerId: string; customerName: string; requirements: Array<{ itemId: string; count: number }>; bonusChips: number; fulfilled: boolean; rushStepsLeft?: number; rushMult?: number; preferredTopping?: string; errand?: Record<string, unknown> }>;
+                setSelectedOrderId: (id: string | null) => void;
+              };
+              setState: (patch: Record<string, unknown>) => void;
+            };
+          };
+        }).__qiGame;
+        g.jumpDay(2);
+        const s = g.store.getState();
+        const nextBoard = s.board.map((row) => row.map((c) => ({ ...c })));
+        nextBoard[2][1].itemId = 'tea_2';
+        nextBoard[2][1].obstacle = 'NONE';
+        nextBoard[2][1].isLocked = false;
+        nextBoard[2][1].toppings = ['boba'];
+        nextBoard[2][2].itemId = 'tea_2';
+        nextBoard[2][2].obstacle = 'NONE';
+        nextBoard[2][2].isLocked = false;
+        const nextOrders = s.orders.map((o) => {
+          if (o.slotType === 'quick') {
+            return {
+              ...o,
+              id: 'order_qa_preview_quick',
+              requirements: [{ itemId: 'tea_2', count: 1 }],
+              rushStepsLeft: 4,
+              rushMult: 1.5,
+              preferredTopping: 'boba',
+            };
+          }
+          if (o.slotType === 'bounty') {
+            return {
+              ...o,
+              id: 'errand_qa_bounty_no_recycle',
+              requirements: [],
+              bonusChips: 0,
+              errand: {
+                kind: 'no_recycle',
+                title: '惜物不丟',
+                prompt: '連點工作台 8 次不回收',
+                icon: '🪵',
+                progress: 3,
+                target: 8,
+                rewardGold: 0,
+                rewardScore: 80,
+                completed: false,
+                rewarded: false,
+              },
+            };
+          }
+          return o;
+        });
+        g.store.setState({
+          phase: 'IDLE',
+          activeEpisode: null,
+          activeDayGuideDay: null,
+          board: nextBoard,
+          orders: nextOrders,
+          bountyRefreshCount: 1,
+          comboCount: 2,
+          stepsLeft: 18,
+          selectedOrderId: null,
+          lastActionToast: null,
+        });
+      });
+      await page.waitForTimeout(350);
+      await page.click('[data-testid="order-bubble-order_qa_preview_quick"]', { force: true });
+      await page.waitForSelector('[data-testid="order-preview-panel"]');
+      await page.waitForTimeout(250);
+      const desktopErrandPreviewCheck = await page.evaluate(() => {
+        const plaque = document.querySelector('[data-errand-kind="no_recycle"]');
+        const progressEl = document.querySelector('[data-testid="errand-progress-no_recycle"]');
+        const panel = document.querySelector('[data-testid="order-preview-panel"]');
+        const breakdownText = document.querySelector('[data-testid="order-preview-breakdown"]')?.textContent ?? '';
+        const previewCellBadge = document.querySelector('[data-testid="order-preview-cell-2-1"]');
+        const panelRect = panel?.getBoundingClientRect();
+        const vh = window.innerHeight;
+        return {
+          plaqueVisible: Boolean(plaque),
+          progressText: progressEl?.textContent?.trim() ?? '',
+          panelVisible: Boolean(panel),
+          hasBreakdownFields:
+            breakdownText.includes('基礎') &&
+            breakdownText.includes('配料') &&
+            breakdownText.includes('急單') &&
+            breakdownText.includes('連擊'),
+          previewCellBadgeVisible: Boolean(previewCellBadge),
+          panelDoesNotBlockCenter: Boolean(panelRect && panelRect.top > vh * 0.65),
+        };
+      });
+      await page.screenshot({ path: 'qa_output/desktop_errand_preview.png' });
+      // Verify cancel preview does not consume steps or items
+      await page.click('[data-testid="order-preview-cancel"]');
+      await page.waitForTimeout(150);
+      const desktopCancelSafe = await page.evaluate(() => {
+        const g = (window as unknown as {
+          __qiGame: { store: { getState: () => { stepsLeft: number; selectedOrderId: string | null; board: Array<Array<{ itemId: string | null }>> } } };
+        }).__qiGame;
+        const s = g.store.getState();
+        return s.selectedOrderId === null && s.stepsLeft === 18 && s.board[2][1].itemId === 'tea_2';
+      });
+
       // Check Shop & Stage Settle Win
       await page.goto(`${BASE_URL}/?debug=1&jump=shop`, { waitUntil: 'networkidle' });
       await page.waitForSelector('[data-testid="shop-modal"]');
@@ -620,6 +728,107 @@ async function main() {
         };
       });
       await mPage.screenshot({ path: 'qa_output/ice_countdown_mobile.png' });
+
+      // Bounty Errand Wooden Plaque + Order Delivery Preview QA on Mobile (390x844)
+      await mPage.evaluate(() => {
+        const g = (window as unknown as {
+          __qiGame: {
+            jumpDay: (day: number) => void;
+            store: {
+              getState: () => {
+                board: Array<Array<{ row: number; col: number; itemId: string | null; obstacle: string; isLocked: boolean; toppings?: string[] }>>;
+                orders: Array<{ id: string; slotType: string; customerId: string; customerName: string; requirements: Array<{ itemId: string; count: number }>; bonusChips: number; fulfilled: boolean; rushStepsLeft?: number; rushMult?: number; preferredTopping?: string; errand?: Record<string, unknown> }>;
+              };
+              setState: (patch: Record<string, unknown>) => void;
+            };
+          };
+        }).__qiGame;
+        g.jumpDay(2);
+        const s = g.store.getState();
+        const nextBoard = s.board.map((row) => row.map((c) => ({ ...c })));
+        nextBoard[2][1].itemId = 'tea_2';
+        nextBoard[2][1].obstacle = 'NONE';
+        nextBoard[2][1].isLocked = false;
+        nextBoard[2][1].toppings = ['boba'];
+        const nextOrders = s.orders.map((o) => {
+          if (o.slotType === 'quick') {
+            return {
+              ...o,
+              id: 'order_qa_preview_quick_m',
+              requirements: [{ itemId: 'tea_2', count: 1 }],
+              rushStepsLeft: 4,
+              rushMult: 1.5,
+              preferredTopping: 'boba',
+            };
+          }
+          if (o.slotType === 'bounty') {
+            return {
+              ...o,
+              id: 'errand_qa_bounty_no_recycle_m',
+              requirements: [],
+              bonusChips: 0,
+              errand: {
+                kind: 'no_recycle',
+                title: '惜物不丟',
+                prompt: '連點工作台 8 次不回收',
+                icon: '🪵',
+                progress: 3,
+                target: 8,
+                rewardGold: 0,
+                rewardScore: 80,
+                completed: false,
+                rewarded: false,
+              },
+            };
+          }
+          return o;
+        });
+        g.store.setState({
+          phase: 'IDLE',
+          activeEpisode: null,
+          activeDayGuideDay: null,
+          board: nextBoard,
+          orders: nextOrders,
+          bountyRefreshCount: 1,
+          comboCount: 2,
+          stepsLeft: 18,
+          selectedOrderId: null,
+          lastActionToast: null,
+        });
+      });
+      await mPage.waitForTimeout(350);
+      await mPage.click('[data-testid="order-bubble-order_qa_preview_quick_m"]', { force: true });
+      await mPage.waitForSelector('[data-testid="order-preview-panel"]');
+      await mPage.waitForTimeout(250);
+      const mobileErrandPreviewCheck = await mPage.evaluate(() => {
+        const plaque = document.querySelector('[data-errand-kind="no_recycle"]');
+        const progressEl = document.querySelector('[data-testid="errand-progress-no_recycle"]');
+        const panel = document.querySelector('[data-testid="order-preview-panel"]');
+        const previewCellBadge = document.querySelector('[data-testid="order-preview-cell-2-1"]');
+        const panelRect = panel?.getBoundingClientRect();
+        const bubbleEls = Array.from(document.querySelectorAll('[data-testid^="order-bubble-"]'));
+        const bubbleRects = bubbleEls.map((el) => el.getBoundingClientRect());
+        let orderBubblesNoOverlap = true;
+        for (let i = 0; i < bubbleRects.length; i++) {
+          for (let j = i + 1; j < bubbleRects.length; j++) {
+            const a = bubbleRects[i];
+            const b = bubbleRects[j];
+            const overlaps = !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
+            if (overlaps) orderBubblesNoOverlap = false;
+          }
+        }
+        return {
+          plaqueVisible: Boolean(plaque),
+          progressText: progressEl?.textContent?.trim() ?? '',
+          panelVisible: Boolean(panel),
+          previewCellBadgeVisible: Boolean(previewCellBadge),
+          panelDoesNotBlockCenter: Boolean(panelRect && panelRect.top > window.innerHeight * 0.65),
+          orderBubblesNoOverlap,
+          scrollWidth: document.documentElement.scrollWidth,
+          clientWidth: document.documentElement.clientWidth,
+        };
+      });
+      await mPage.screenshot({ path: 'qa_output/mobile_errand_preview.png' });
       await mobileCtx.close();
 
       // Small Android portrait viewport check (360x800)
@@ -717,6 +926,9 @@ async function main() {
         mergePopupNotResurrected,
         desktopIceCheck,
         mobileIceCheck,
+        desktopErrandPreviewCheck,
+        desktopCancelSafe,
+        mobileErrandPreviewCheck,
       };
       console.log(JSON.stringify(report, null, 2));
 
@@ -765,7 +977,21 @@ async function main() {
         mobileIceCheck.warningCount < 2 ||
         mobileIceCheck.minFontPx < 12 ||
         mobileIceCheck.hasPureBlack ||
-        !mobileIceCheck.noAdjacentCenterOverlap
+        !mobileIceCheck.noAdjacentCenterOverlap ||
+        !desktopErrandPreviewCheck.plaqueVisible ||
+        desktopErrandPreviewCheck.progressText !== '3/8' ||
+        !desktopErrandPreviewCheck.panelVisible ||
+        !desktopErrandPreviewCheck.hasBreakdownFields ||
+        !desktopErrandPreviewCheck.previewCellBadgeVisible ||
+        !desktopErrandPreviewCheck.panelDoesNotBlockCenter ||
+        !desktopCancelSafe ||
+        !mobileErrandPreviewCheck.plaqueVisible ||
+        mobileErrandPreviewCheck.progressText !== '3/8' ||
+        !mobileErrandPreviewCheck.panelVisible ||
+        !mobileErrandPreviewCheck.previewCellBadgeVisible ||
+        !mobileErrandPreviewCheck.panelDoesNotBlockCenter ||
+        !mobileErrandPreviewCheck.orderBubblesNoOverlap ||
+        mobileErrandPreviewCheck.scrollWidth > mobileErrandPreviewCheck.clientWidth
       ) {
         process.exitCode = 1;
       }

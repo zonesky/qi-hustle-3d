@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Coins, Gem, RefreshCw } from 'lucide-react';
+import { Coins, Gem, LayoutGrid, RefreshCw, ShieldCheck, Sparkles, Zap } from 'lucide-react';
 import {
   DARK_RECIPES_BY_RESULT_ID,
   ICE_TUNING,
@@ -63,6 +63,7 @@ export function WorldAnchorsOverlay({
   const lastActionToast = useGameStore((s) => s.lastActionToast);
   const softlockWarning = useGameStore((s) => s.softlockWarning);
   const dragHoveredOrderId = useGameStore((s) => s.dragHoveredOrderId);
+  const selectedOrderId = useGameStore((s) => s.selectedOrderId);
 
   const submitOrder = useGameStore((s) => s.submitOrder);
   const refreshOrderSlot = useGameStore((s) => s.refreshOrderSlot);
@@ -70,6 +71,7 @@ export function WorldAnchorsOverlay({
   const drinkSpecialBrew = useGameStore((s) => s.drinkSpecialBrew);
   const clearInspection = useGameStore((s) => s.clearInspection);
   const setActionToast = useGameStore((s) => s.setActionToast);
+  const setSelectedOrderId = useGameStore((s) => s.setSelectedOrderId);
 
   // Two-step interactive group-merge selection state
   const [groupSelectMode, setGroupSelectMode] = useState<{
@@ -172,10 +174,49 @@ export function WorldAnchorsOverlay({
     return map;
   }, [board]);
 
-  if (!anchors) return null;
-
   const isBoardPlayable =
     !showStarterSelect && (phase === 'IDLE' || phase === 'DRAGGING' || phase === 'FEVER_ACTIVE');
+
+  const previewInfo = useMemo(() => {
+    if (!isBoardPlayable || !selectedOrderId) return null;
+    const order = orders.find((o) => o.id === selectedOrderId && !o.errand);
+    if (!order) return null;
+    const check = canFulfillOrder(board, order);
+    if (!check.canFulfill) return null;
+    const estimate = estimateOrderScore({
+      order,
+      matchedCells: check.matchedCells,
+      board,
+      jokers,
+      recipeLevels,
+      starterId,
+      licenseId,
+      stepsLeft,
+      isFeverActive: phase === 'FEVER_ACTIVE',
+      teaBrickActive: teaBrickCharges > 0,
+      comboMult: getComboMultiplier(comboCount, jokers),
+    });
+    return {
+      order,
+      matchedCells: check.matchedCells,
+      estimate,
+    };
+  }, [
+    isBoardPlayable,
+    selectedOrderId,
+    orders,
+    board,
+    jokers,
+    recipeLevels,
+    starterId,
+    licenseId,
+    stepsLeft,
+    phase,
+    teaBrickCharges,
+    comboCount,
+  ]);
+
+  if (!anchors) return null;
 
   return (
     <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
@@ -200,9 +241,103 @@ export function WorldAnchorsOverlay({
             : 0;
 
           return sortedVisible.map(({ order, pos }, laneIdx) => {
+            const clampedX = isMobileViewport
+              ? Math.round(6 + mobileLaneWidth * (laneIdx + 0.5))
+              : Math.max(58, Math.min(vw - 58, pos.x));
+
+            // Neighborhood Errand Wooden Plaque (木籤) at Bounty Customer Anchor
+            if (order.errand) {
+              const errand = order.errand;
+              const rewardLabel =
+                errand.rewardGold > 0
+                  ? `+${errand.rewardGold} 金`
+                  : `+${errand.rewardScore} 靈石`;
+              return (
+                <div
+                  key={order.id}
+                  style={{
+                    left: `${clampedX}px`,
+                    top: `${pos.y}px`,
+                    transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
+                    transformOrigin: 'bottom center',
+                    fontFamily: "'Noto Sans TC', sans-serif",
+                    ...(isMobileViewport ? { maxWidth: `${Math.max(106, mobileLaneWidth - 4)}px` } : {}),
+                  }}
+                  className={`pointer-events-none absolute ${isMobileViewport ? 'w-auto' : 'w-max'}`}
+                >
+                  <div
+                    data-testid={`order-bubble-${order.id}`}
+                    data-errand-kind={errand.kind}
+                    data-errand-progress={`${errand.progress}/${errand.target}`}
+                    onClick={() => {
+                      if (selectedOrderId) setSelectedOrderId(null);
+                    }}
+                    className="pointer-events-auto relative flex max-w-full flex-col items-center gap-0.5 rounded-xl border-2 border-[#4A3525] bg-[#E9CC9F] px-2 py-1.5 text-xs text-[#4A3525] shadow-[0_3px_0_#4A3525] sm:px-2.5"
+                  >
+                    {/* Red hanging cord knot accent */}
+                    <span className="absolute -top-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rounded-full border border-[#4A3525] bg-[#C84B31]" />
+                    <div className="flex items-center gap-1 whitespace-nowrap">
+                      {errand.kind === 'skip_merge' ? (
+                        <Zap className="h-3.5 w-3.5 shrink-0 text-[#B86B1A]" />
+                      ) : errand.kind === 'clear_obstacle' ? (
+                        <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#4A89B8]" />
+                      ) : errand.kind === 'keep_empty' ? (
+                        <LayoutGrid className="h-3.5 w-3.5 shrink-0 text-[#5C8047]" />
+                      ) : (
+                        <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#8C4A27]" />
+                      )}
+                      <span className="text-xs font-black tracking-tight">{errand.title}</span>
+                      <span
+                        data-testid={`errand-progress-${errand.kind}`}
+                        className="rounded-full border border-[#4A3525] bg-[#FFF8EE] px-1.5 py-0.5 text-xs font-black leading-none tabular-nums"
+                      >
+                        {errand.progress}/{errand.target}
+                      </span>
+                    </div>
+                    <div className="max-w-[116px] text-center text-xs font-bold leading-tight text-[#4A3525]/90 sm:max-w-[164px]">
+                      {errand.prompt}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center gap-1">
+                      <span className="inline-flex items-center gap-0.5 rounded-full border border-[#4A3525]/80 bg-[#FFF3C4] px-1.5 py-0.5 text-xs font-black leading-none tabular-nums">
+                        {errand.rewardGold > 0 ? (
+                          <Coins className="h-3 w-3 shrink-0 text-[#C27832]" />
+                        ) : (
+                          <Gem className="h-3 w-3 shrink-0 text-[#4A89B8]" />
+                        )}
+                        <span>{rewardLabel}</span>
+                      </span>
+                      {orderRefreshesLeft > 0 && phase === 'IDLE' && (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          data-testid={`order-refresh-${order.id}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            refreshOrderSlot(order.id);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              refreshOrderSlot(order.id);
+                            }
+                          }}
+                          className="inline-flex cursor-pointer items-center gap-0.5 rounded-full border border-[#4A3525] bg-[#A8D8EA] px-1.5 py-0.5 text-xs font-black text-[#4A3525]"
+                        >
+                          <RefreshCw className="h-3 w-3 shrink-0" />
+                          <span>{orderRefreshesLeft}</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+
             const fulfillCheck = canFulfillOrder(board, order);
             const ready = fulfillCheck.canFulfill;
             const isDragHover = dragHoveredOrderId === order.id;
+            const isPreviewSelected = selectedOrderId === order.id && ready;
 
             const est = estimateOrderScore({
               order,
@@ -220,10 +355,6 @@ export function WorldAnchorsOverlay({
 
             const wishTopping = order.preferredTopping ? TOPPINGS_BY_ID[order.preferredTopping] : null;
 
-            const clampedX = isMobileViewport
-              ? Math.round(6 + mobileLaneWidth * (laneIdx + 0.5))
-              : Math.max(58, Math.min(vw - 58, pos.x));
-
             return (
               <div
                 key={order.id}
@@ -239,14 +370,23 @@ export function WorldAnchorsOverlay({
                 <button
                   type="button"
                   data-testid={`order-bubble-${order.id}`}
+                  data-preview-active={isPreviewSelected ? 'true' : 'false'}
                   onClick={() => {
                     if (ready && !iceSpreadAnim) {
-                      submitOrder(order.id);
-                      onOrderDelivered?.(order.id);
+                      if (selectedOrderId === order.id) {
+                        submitOrder(order.id);
+                        onOrderDelivered?.(order.id);
+                      } else {
+                        setSelectedOrderId(order.id);
+                      }
+                    } else if (selectedOrderId) {
+                      setSelectedOrderId(null);
                     }
                   }}
                   className={`pointer-events-auto flex max-w-full flex-col items-center gap-0.5 rounded-2xl border-2 border-[#4A3525] px-1.5 py-1 text-xs text-[#4A3525] transition-transform sm:px-2.5 sm:py-1.5 ${
-                    ready
+                    isPreviewSelected
+                      ? 'scale-105 cursor-pointer bg-[#FFE8B6] shadow-[0_4px_0_#4A3525] ring-2 ring-[#E85D4A]'
+                      : ready
                       ? 'animate-bounce cursor-pointer bg-[#FFF3C4] shadow-[0_4px_0_#4A3525] ring-2 ring-[#E85D4A]'
                       : isDragHover
                       ? 'scale-105 bg-[#FFF8EE] shadow-[0_4px_0_#4A3525] ring-2 ring-[#F4B942]'
@@ -299,7 +439,7 @@ export function WorldAnchorsOverlay({
                       )}
                       {ready && (
                         <span className="rounded-full bg-[#E85D4A] px-2 py-0.5 text-xs font-black text-[#FFF8EE]">
-                          交單
+                          {isPreviewSelected ? '再點交單' : '交單'}
                         </span>
                       )}
                       {orderRefreshesLeft > 0 && phase === 'IDLE' && (
@@ -716,11 +856,134 @@ export function WorldAnchorsOverlay({
           );
         })()}
 
+      {/* 7b. Order Delivery Preview: 3D Cell Consumption Badges + Compact Score Breakdown Slip */}
+      {previewInfo && (
+        <>
+          {previewInfo.matchedCells.map((cell) => {
+            const pos = anchors.cells[`${cell.row},${cell.col}`];
+            if (!pos || !pos.visible) return null;
+            return (
+              <div
+                key={`preview-cell-${cell.row}-${cell.col}`}
+                data-testid={`order-preview-cell-${cell.row}-${cell.col}`}
+                style={{
+                  left: `${pos.x}px`,
+                  top: `${pos.y}px`,
+                  transform: 'translate(-50%, -135%) scale(var(--ui-scale))',
+                  transformOrigin: 'bottom center',
+                  fontFamily: "'Noto Sans TC', sans-serif",
+                }}
+                className="pointer-events-none absolute z-25"
+              >
+                <span className="inline-flex items-center whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#E85D4A] px-2 py-0.5 text-xs font-black leading-none text-[#FFF8EE] shadow-[0_2px_0_#4A3525]">
+                  ✓ 消耗
+                </span>
+              </div>
+            );
+          })}
+
+          {(() => {
+            const { order, estimate } = previewInfo;
+            const baseChipsTotal = estimate.itemsBaseChips + estimate.orderBonusChips;
+            const combinedToppingMult = Number(
+              (estimate.toppingMult * estimate.preferredToppingMult).toFixed(2)
+            );
+            const scoreRangeText =
+              estimate.hasRandomness && estimate.maxScore > estimate.minScore
+                ? `${formatCompactNumber(estimate.minScore)}~${formatCompactNumber(estimate.maxScore)}`
+                : formatCompactNumber(estimate.minScore);
+            return (
+              <div
+                data-testid="order-preview-panel"
+                data-preview-order-id={order.id}
+                style={{
+                  transform: 'translateX(-50%) scale(var(--ui-scale))',
+                  transformOrigin: 'bottom center',
+                  fontFamily: "'Noto Sans TC', sans-serif",
+                }}
+                className="pointer-events-auto fixed bottom-3 left-1/2 z-30 flex max-w-[calc(100vw-16px)] flex-col items-center gap-1.5 rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE]/98 px-3 py-2 text-xs text-[#4A3525] shadow-[0_4px_0_#4A3525]"
+              >
+                <div className="flex flex-wrap items-center justify-center gap-1.5 font-black tabular-nums">
+                  <span>交單預覽</span>
+                  <span className="inline-flex items-center gap-0.5 rounded-full border border-[#4A3525] bg-[#FFF3C4] px-2 py-0.5 text-xs">
+                    <Gem className="h-3 w-3 shrink-0 text-[#4A89B8]" />
+                    <span data-testid="order-preview-score">{scoreRangeText}</span>
+                  </span>
+                  {estimate.toppingBonusGold > 0 && (
+                    <span className="inline-flex items-center gap-0.5 rounded-full border border-[#4A3525] bg-[#FFE8B6] px-1.5 py-0.5 text-xs">
+                      <Coins className="h-3 w-3 shrink-0 text-[#C27832]" />
+                      <span>+{estimate.toppingBonusGold}</span>
+                    </span>
+                  )}
+                </div>
+
+                <div
+                  data-testid="order-preview-breakdown"
+                  className="flex flex-wrap items-center justify-center gap-1 text-xs font-bold tabular-nums"
+                >
+                  <span className="rounded-full border border-[#4A3525]/60 bg-[#EFE2CF] px-2 py-0.5">
+                    基礎 {baseChipsTotal}
+                  </span>
+                  <span
+                    className={`rounded-full border border-[#4A3525]/60 px-2 py-0.5 ${
+                      combinedToppingMult > 1 ? 'bg-[#FFF3C4]' : 'bg-[#EFE2CF]/70'
+                    }`}
+                  >
+                    配料 ×{combinedToppingMult}
+                  </span>
+                  <span
+                    className={`rounded-full border border-[#4A3525]/60 px-2 py-0.5 ${
+                      estimate.rushMult > 1 ? 'bg-[#F7A072]' : 'bg-[#EFE2CF]/70'
+                    }`}
+                  >
+                    急單 ×{estimate.rushMult}
+                  </span>
+                  <span
+                    className={`rounded-full border border-[#4A3525]/60 px-2 py-0.5 ${
+                      estimate.effectiveComboMult > 1 ? 'bg-[#FFF3C4]' : 'bg-[#EFE2CF]/70'
+                    }`}
+                  >
+                    連擊 ×{estimate.effectiveComboMult}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="order-preview-confirm"
+                    disabled={Boolean(iceSpreadAnim)}
+                    onClick={() => {
+                      if (!iceSpreadAnim) {
+                        submitOrder(order.id);
+                        onOrderDelivered?.(order.id);
+                      }
+                    }}
+                    className="cursor-pointer rounded-full border-2 border-[#4A3525] bg-[#E85D4A] px-3.5 py-1 text-xs font-black text-[#FFF8EE] shadow-[0_2px_0_#4A3525] hover:brightness-105 disabled:opacity-50"
+                  >
+                    確認交單
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="order-preview-cancel"
+                    onClick={() => setSelectedOrderId(null)}
+                    className="cursor-pointer rounded-full border-2 border-[#4A3525] bg-[#E8D5BE] px-3 py-1 text-xs font-bold text-[#4A3525]"
+                  >
+                    取消
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+        </>
+      )}
+
       {/* 8. Action Toast / Softlock Banner */}
       {(lastActionToast || softlockWarning) && (
         <div
           style={{ transform: 'translateX(-50%) scale(var(--ui-scale))', transformOrigin: 'bottom center' }}
-          className="pointer-events-none fixed bottom-5 left-1/2 z-30 rounded-full border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-4 py-1.5 text-xs font-black text-[#4A3525] shadow-[0_3px_0_#4A3525] sm:text-sm"
+          className={`pointer-events-none fixed left-1/2 z-30 rounded-full border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-4 py-1.5 text-xs font-black text-[#4A3525] shadow-[0_3px_0_#4A3525] sm:text-sm ${
+            previewInfo ? 'bottom-32' : 'bottom-5'
+          }`}
         >
           {softlockWarning ? '盤面擁擠，自動洗牌整理中！' : lastActionToast}
         </div>

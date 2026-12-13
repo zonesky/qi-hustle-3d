@@ -21,7 +21,9 @@ import {
 } from '../../data';
 import {
   calculateOrderScore as _unusedCalcOrderScore,
+  countEmptyPlayableCells,
   detectSoftlock,
+  evaluateErrandEvent,
   fulfillOrder,
   generateOrderForSlot,
   generateOrdersForStage,
@@ -42,6 +44,7 @@ import {
   checkImmediateSettlement,
   clearScoreAnimTimers,
   extractBoardItemIds,
+  formatErrandCompleteToast,
   getEffectiveSpawners,
   loadMetaUnlocked,
   mergeDiscoveredItems,
@@ -87,12 +90,14 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
 
     const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
     const currentComboMult = getComboMultiplier(state.comboCount, state.jokers);
+    const activeSpawners = getEffectiveSpawners(state.day, state.starterId, state.licenseId);
+    const emptyCellsAtDeliver = countEmptyPlayableCells(state.board);
     const res = fulfillOrder({
       board: state.board,
       orders: state.orders,
       orderId,
       day: state.day,
-      activeSpawners: getEffectiveSpawners(state.day, state.starterId, state.licenseId),
+      activeSpawners,
       jokers: state.jokers,
       recipeLevels: state.recipeLevels,
       starterId: state.starterId,
@@ -103,6 +108,8 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       teaBrickActive: state.teaBrickCharges > 0,
       comboMult: currentComboMult,
       preferredCell,
+      bountyRefreshCount: state.bountyRefreshCount,
+      usedErrandKindsToday: state.usedErrandKindsToday,
       prng: state.prngState,
     });
 
@@ -112,6 +119,24 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       }
       return;
     }
+
+    const errandRes = evaluateErrandEvent({
+      orders: res.orders,
+      event: { type: 'keep_empty', emptyCells: emptyCellsAtDeliver },
+      day: state.day,
+      activeSpawners,
+      prng: res.prng,
+      bountyRefreshCount: res.bountyRefreshCount,
+      usedErrandKindsToday: res.usedErrandKindsToday,
+      licenseId: state.licenseId,
+      licenseModifiers: mods,
+    });
+    if (errandRes.completedErrand) {
+      audioManager.playSfx('sfx_coin_cascade');
+    }
+    const errandToast = errandRes.completedErrand
+      ? formatErrandCompleteToast(errandRes.completedErrand)
+      : null;
 
     const breakdown = res.breakdown;
     const nextTeaBrickCharges = state.teaBrickCharges > 0 ? state.teaBrickCharges - 1 : 0;
@@ -175,13 +200,15 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
     if (breakdown.jokerSteps.length === 0) {
       set({
         board: res.board,
-        orders: res.orders,
-        prngState: res.prng,
+        orders: errandRes.orders,
+        bountyRefreshCount: errandRes.bountyRefreshCount,
+        usedErrandKindsToday: errandRes.usedErrandKindsToday,
+        prngState: errandRes.prng,
         teaBrickCharges: nextTeaBrickCharges,
         comboCount: nextComboCount,
         stepsLeft: state.stepsLeft + bonusSteps,
-        shopGold: state.shopGold + bonusGold,
-        stageScore: state.stageScore + breakdown.finalScore,
+        shopGold: state.shopGold + bonusGold + errandRes.rewardGold,
+        stageScore: state.stageScore + breakdown.finalScore + errandRes.rewardScore,
         feverCharge: nextFeverCharge,
         resolvingBreakdown: null,
         lastScoreBreakdown: breakdown,
@@ -194,6 +221,7 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
         draggingFrom: null,
         dragHoveredOrderId: null,
         selectedOrderId: null,
+        ...(errandToast ? { lastActionToast: errandToast } : {}),
       });
       scheduleClearLastScoreBreakdown(() => {
         set({ lastScoreBreakdown: null });
@@ -205,12 +233,15 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
 
     set({
       board: res.board,
-      orders: res.orders,
-      prngState: res.prng,
+      orders: errandRes.orders,
+      bountyRefreshCount: errandRes.bountyRefreshCount,
+      usedErrandKindsToday: errandRes.usedErrandKindsToday,
+      prngState: errandRes.prng,
       teaBrickCharges: nextTeaBrickCharges,
       comboCount: nextComboCount,
       stepsLeft: state.stepsLeft + bonusSteps,
-      shopGold: state.shopGold + bonusGold,
+      shopGold: state.shopGold + bonusGold + errandRes.rewardGold,
+      stageScore: state.stageScore + errandRes.rewardScore,
       feverCharge: nextFeverCharge,
       resolvingBreakdown: breakdown,
       lastScoreBreakdown: null,
@@ -220,6 +251,7 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       draggingFrom: null,
       dragHoveredOrderId: null,
       selectedOrderId: null,
+      ...(errandToast ? { lastActionToast: errandToast } : {}),
       phase: 'RESOLVING_MERGE',
       scoreAnimStage: 'BASE',
       activeJokerHighlightIndex: null,
@@ -299,6 +331,10 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
     if (!targetOrder) return;
 
     const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
+    const isBounty = targetOrder.slotType === 'bounty';
+    const nextBountyRefreshCount = isBounty
+      ? state.bountyRefreshCount + 1
+      : state.bountyRefreshCount;
     const replacement = generateOrderForSlot({
       slotType: targetOrder.slotType,
       day: state.day,
@@ -309,15 +345,27 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
         .map((o) => o.customerId),
       licenseId: state.licenseId,
       licenseModifiers: mods,
+      bountyRefreshCount: nextBountyRefreshCount,
+      usedErrandKindsToday: state.usedErrandKindsToday,
+      lastErrandKind:
+        targetOrder.errand?.kind ??
+        state.usedErrandKindsToday[state.usedErrandKindsToday.length - 1] ??
+        null,
     });
 
     audioManager.playSfx('sfx_ui_click');
     const nextOrders = state.orders.map((o) => (o.id === orderId ? replacement.order : o));
+    const nextUsedErrands = replacement.pickedErrandKind
+      ? [...state.usedErrandKindsToday, replacement.pickedErrandKind]
+      : state.usedErrandKindsToday;
     const nextRefreshes = Math.max(0, state.orderRefreshesLeft - 1);
     set({
       orders: nextOrders,
+      bountyRefreshCount: nextBountyRefreshCount,
+      usedErrandKindsToday: nextUsedErrands,
       orderRefreshesLeft: nextRefreshes,
       prngState: replacement.nextPrng,
+      selectedOrderId: state.selectedOrderId === orderId ? null : state.selectedOrderId,
       lastActionToast: `🔄 已免費刷新訂單（剩餘 ${nextRefreshes} 次）`,
     });
     writeAtomicSnapshot(get());
@@ -521,6 +569,9 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       targetScore: adjustedTarget,
       orderRefreshesLeft: mods.freeOrderRefreshesPerStage ?? 0,
       orders: ord.orders,
+      bountyRefreshCount: 0,
+      usedErrandKindsToday: [],
+      selectedOrderId: null,
       stepTickCount: 0,
       flipTableUsed: false,
       pendingBoosters: [],

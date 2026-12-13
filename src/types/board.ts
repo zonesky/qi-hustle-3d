@@ -162,6 +162,21 @@ export interface DarkRecipeDefinition {
 
 export type OrderSlotType = 'quick' | 'main' | 'bounty';
 
+export type ErrandKind = 'skip_merge' | 'clear_obstacle' | 'keep_empty' | 'no_recycle';
+
+export interface NeighborhoodErrand {
+  kind: ErrandKind;
+  title: string;
+  prompt: string;
+  icon: string;
+  progress: number;
+  target: number;
+  rewardGold: number;
+  rewardScore: number;
+  completed: boolean;
+  rewarded: boolean;
+}
+
 export interface OrderRequirement {
   itemId: string;
   count: number;
@@ -178,6 +193,7 @@ export interface CustomerOrder {
   rushStepsLeft?: number;
   rushMult?: number;
   preferredTopping?: ItemTopping;
+  errand?: NeighborhoodErrand;
 }
 
 export type StarterId =
@@ -434,6 +450,8 @@ export interface ActiveRunSnapshot {
   targetScore: number;
   shopGold: number;
   orders: CustomerOrder[];
+  bountyRefreshCount?: number;
+  usedErrandKindsToday?: ErrandKind[];
   recipeLevels: Record<string, number>;
   feverCharge: number;
   flipTableUsed: boolean;

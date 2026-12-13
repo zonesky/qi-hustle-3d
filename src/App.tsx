@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { audioManager } from './audio';
 import { resolveStageBgm } from './audio/audioManager';
+import { canFulfillOrder } from './engine';
 import {
   DioramaGameController,
   type SceneAnchorsSnapshot,
@@ -48,7 +49,17 @@ export function App() {
   const iceSpreadAnim = useGameStore((s) => s.iceSpreadAnim);
   const inspectedTarget = useGameStore((s) => s.inspectedTarget);
   const hintPair = useGameStore((s) => s.hintPair);
+  const selectedOrderId = useGameStore((s) => s.selectedOrderId);
   const showGachaDressing = useGameStore((s) => s.showGachaDressing);
+
+  const previewCells = useMemo(() => {
+    if (!selectedOrderId) return null;
+    const ord = orders.find((o) => o.id === selectedOrderId);
+    if (!ord || ord.errand) return null;
+    const check = canFulfillOrder(board, ord);
+    if (!check.canFulfill) return null;
+    return check.matchedCells.map((c) => ({ row: c.row, col: c.col }));
+  }, [selectedOrderId, orders, board]);
 
   const handleAnchorsUpdate = useCallback((next: SceneAnchorsSnapshot) => {
     setAnchors(next);
@@ -89,7 +100,28 @@ export function App() {
       onRecycleCell: (row, col) => useGameStore.getState().recycleItem(row, col),
       onSubmitOrder: (orderId, preferredCell) =>
         useGameStore.getState().submitOrder(orderId, preferredCell),
-      onSelectOrder: (orderId) => useGameStore.getState().setSelectedOrderId(orderId),
+      onSelectOrder: (orderId) => {
+        const s = useGameStore.getState();
+        if (!orderId) {
+          s.setSelectedOrderId(null);
+          return;
+        }
+        const ord = s.orders.find((o) => o.id === orderId);
+        if (!ord || ord.errand || s.iceSpreadAnim) {
+          s.setSelectedOrderId(null);
+          return;
+        }
+        if (canFulfillOrder(s.board, ord).canFulfill) {
+          if (s.selectedOrderId === orderId) {
+            s.submitOrder(orderId);
+            controllerRef.current?.triggerOrderDeliveryFx(orderId);
+          } else {
+            s.setSelectedOrderId(orderId);
+          }
+        } else {
+          s.setSelectedOrderId(null);
+        }
+      },
       onStartDragging: (row, col) => useGameStore.getState().startDragging(row, col),
       onEndDragging: () => useGameStore.getState().endDragging(),
       onHoverOrder: (orderId) => useGameStore.getState().setDragHoveredOrderId(orderId),
@@ -125,6 +157,7 @@ export function App() {
         ? { row: inspectedTarget.row, col: inspectedTarget.col }
         : null,
       hintPair,
+      previewCells,
       iceSpreadAnim,
       isInputLocked: Boolean(iceSpreadAnim),
     });
@@ -141,6 +174,7 @@ export function App() {
     iceSpreadAnim,
     inspectedTarget,
     hintPair,
+    previewCells,
   ]);
 
   // Fever timer loop

@@ -45,6 +45,7 @@ export interface DioramaSyncParams {
   lastMergeCoord?: GridCoord | null;
   inspectedCoord?: GridCoord | null;
   hintPair?: GridCoord[] | null;
+  previewCells?: GridCoord[] | null;
   iceSpreadAnim?: {
     id: number;
     events: Array<{ from: GridCoord; to: GridCoord }>;

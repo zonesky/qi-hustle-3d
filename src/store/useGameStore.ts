@@ -68,6 +68,8 @@ export const useGameStore = create<GameStoreState>((...args) => ({
   targetScore: Math.round(initStage.targetScore * initTier.targetScoreMult),
   shopGold: 0,
   orders: initOrdersRes.orders,
+  bountyRefreshCount: 0,
+  usedErrandKindsToday: [],
   recipeLevels: { tea: 1, alchemy: 1 },
   feverCharge: 0,
   flipTableUsed: false,

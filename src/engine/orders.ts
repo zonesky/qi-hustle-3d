@@ -1,5 +1,6 @@
 import {
   ALL_TOPPING_IDS,
+  ERRAND_TUNING,
   ITEMS,
   ITEMS_BY_ID,
   JOKERS,
@@ -10,12 +11,14 @@ import {
 import type {
   BoardCell,
   CustomerOrder,
+  ErrandKind,
   GridCoord,
   ItemLine,
   ItemTopping,
   JokerDefinition,
   LicenseId,
   LicenseModifiers,
+  NeighborhoodErrand,
   OrderRequirement,
   OrderSlotType,
   PrngState,
@@ -56,6 +59,88 @@ function getItemsByLineAndLevel(line: ItemLine, minLevel: number, maxLevel: numb
   );
 }
 
+export const ALL_ERRAND_KINDS: readonly ErrandKind[] = [
+  'skip_merge',
+  'clear_obstacle',
+  'keep_empty',
+  'no_recycle',
+] as const;
+
+export function createNeighborhoodErrand(kind: ErrandKind): NeighborhoodErrand {
+  const rewards = ERRAND_TUNING.rewards[kind];
+  switch (kind) {
+    case 'skip_merge':
+      return {
+        kind,
+        title: '跳階手藝',
+        prompt: '單次跳 2 階合併',
+        icon: '⚡',
+        progress: 0,
+        target: 1,
+        rewardGold: rewards.gold,
+        rewardScore: rewards.score,
+        completed: false,
+        rewarded: false,
+      };
+    case 'clear_obstacle':
+      return {
+        kind,
+        title: '幫忙清障',
+        prompt: '清掉 1 格網／冰／瓦礫',
+        icon: '🧹',
+        progress: 0,
+        target: 1,
+        rewardGold: rewards.gold,
+        rewardScore: rewards.score,
+        completed: false,
+        rewarded: false,
+      };
+    case 'keep_empty':
+      return {
+        kind,
+        title: '留空檯面',
+        prompt: `交單時保留 ${ERRAND_TUNING.keepEmptyMinCells} 格空位`,
+        icon: '🧺',
+        progress: 0,
+        target: 1,
+        rewardGold: rewards.gold,
+        rewardScore: rewards.score,
+        completed: false,
+        rewarded: false,
+      };
+    case 'no_recycle':
+      return {
+        kind,
+        title: '惜物不丟',
+        prompt: `連點工作台 ${ERRAND_TUNING.noRecycleTargetTicks} 次不回收`,
+        icon: '🪵',
+        progress: 0,
+        target: ERRAND_TUNING.noRecycleTargetTicks,
+        rewardGold: rewards.gold,
+        rewardScore: rewards.score,
+        completed: false,
+        rewarded: false,
+      };
+  }
+}
+
+/**
+ * Determine whether the bounty slot should spawn a neighborhood errand instead of a delivery order.
+ * - Day 1 stays coach-only (no errands).
+ * - Black Market (or any license forcing dark bounty via `shouldForceDarkBounty`) NEVER rotates to errands.
+ * - Day 2+ alternates every other bounty refresh (odd refresh counts become errands).
+ */
+export function shouldGenerateBountyErrand(params: {
+  day: number;
+  bountyRefreshCount: number;
+  licenseId?: LicenseId | null;
+  licenseModifiers?: LicenseModifiers;
+}): boolean {
+  if (params.day < ERRAND_TUNING.startDay) return false;
+  if (shouldForceDarkBounty(params.licenseId, params.licenseModifiers)) return false;
+  return params.bountyRefreshCount % 2 === 1;
+}
+
 export function generateOrderForSlot(params: {
   slotType: OrderSlotType;
   day: number;
@@ -65,7 +150,10 @@ export function generateOrderForSlot(params: {
   excludeCustomerIds?: string[];
   licenseId?: LicenseId | null;
   licenseModifiers?: LicenseModifiers;
-}): { order: CustomerOrder; nextPrng: PrngState } {
+  bountyRefreshCount?: number;
+  usedErrandKindsToday?: readonly ErrandKind[];
+  lastErrandKind?: ErrandKind | null;
+}): { order: CustomerOrder; nextPrng: PrngState; pickedErrandKind?: ErrandKind } {
   const {
     slotType,
     day,
@@ -75,6 +163,9 @@ export function generateOrderForSlot(params: {
     excludeCustomerIds,
     licenseId,
     licenseModifiers,
+    bountyRefreshCount = 0,
+    usedErrandKindsToday = [],
+    lastErrandKind = null,
   } = params;
   const mods = licenseModifiers ?? (licenseId ? resolveLicenseModifiers(licenseId) : undefined);
   const allowedLines = getAllowedItemLines(activeSpawners);
@@ -88,6 +179,39 @@ export function generateOrderForSlot(params: {
   const customerPool = availableCustomers.length > 0 ? availableCustomers : CUSTOMERS;
   const { item: customer, nextPrng: p1 } = pickOne(currentPrng, customerPool);
   currentPrng = p1;
+
+  if (
+    slotType === 'bounty' &&
+    shouldGenerateBountyErrand({
+      day,
+      bountyRefreshCount,
+      licenseId,
+      licenseModifiers: mods,
+    })
+  ) {
+    const unused = ALL_ERRAND_KINDS.filter((k) => !usedErrandKindsToday.includes(k));
+    const rotatedFallback = lastErrandKind
+      ? ALL_ERRAND_KINDS.filter((k) => k !== lastErrandKind)
+      : ALL_ERRAND_KINDS;
+    const pool = unused.length > 0 ? unused : rotatedFallback;
+    const { item: chosenKind, nextPrng: pErrand } = pickOne(currentPrng, pool);
+    currentPrng = pErrand;
+    const errand = createNeighborhoodErrand(chosenKind);
+    return {
+      order: {
+        id: `errand_d${day}_${chosenKind}_${currentPrng.calls}_${orderIndex}`,
+        slotType: 'bounty',
+        customerId: customer.id,
+        customerName: customer.name,
+        requirements: [],
+        bonusChips: 0,
+        fulfilled: false,
+        errand,
+      },
+      nextPrng: currentPrng,
+      pickedErrandKind: chosenKind,
+    };
+  }
 
   const requirements: OrderRequirement[] = [];
   let bonusChips = 0;
@@ -289,7 +413,7 @@ export function canFulfillOrder(
   canFulfill: boolean;
   matchedCells: BoardCell[];
 } {
-  if (order.fulfilled) {
+  if (order.fulfilled || order.errand) {
     return { canFulfill: false, matchedCells: [] };
   }
 
@@ -362,6 +486,8 @@ export interface FulfillOrderResult {
   orders: CustomerOrder[];
   breakdown: ScoreBreakdown | null;
   prng: PrngState;
+  bountyRefreshCount: number;
+  usedErrandKindsToday: ErrandKind[];
 }
 
 /**
@@ -384,8 +510,12 @@ export function fulfillOrder(params: {
   coopResonanceMult?: number;
   comboMult?: number;
   preferredCell?: GridCoord | null;
+  bountyRefreshCount?: number;
+  usedErrandKindsToday?: readonly ErrandKind[];
   prng: PrngState;
 }): FulfillOrderResult {
+  const bountyRefreshCount = params.bountyRefreshCount ?? 0;
+  const usedErrandKindsToday = [...(params.usedErrandKindsToday ?? [])];
   const mods =
     params.licenseModifiers ?? resolveLicenseModifiers(params.licenseId, params.starterId);
   const targetOrder = params.orders.find((o) => o.id === params.orderId);
@@ -396,6 +526,8 @@ export function fulfillOrder(params: {
       orders: params.orders,
       breakdown: null,
       prng: params.prng,
+      bountyRefreshCount,
+      usedErrandKindsToday,
     };
   }
 
@@ -407,6 +539,8 @@ export function fulfillOrder(params: {
       orders: params.orders,
       breakdown: null,
       prng: params.prng,
+      bountyRefreshCount,
+      usedErrandKindsToday,
     };
   }
 
@@ -444,6 +578,9 @@ export function fulfillOrder(params: {
     target.toppings = undefined;
   }
 
+  const nextBountyRefreshCount =
+    targetOrder.slotType === 'bounty' ? bountyRefreshCount + 1 : bountyRefreshCount;
+
   const replacement = generateOrderForSlot({
     slotType: targetOrder.slotType,
     day: params.day,
@@ -454,7 +591,14 @@ export function fulfillOrder(params: {
       .map((o) => o.customerId),
     licenseId: params.licenseId,
     licenseModifiers: mods,
+    bountyRefreshCount: nextBountyRefreshCount,
+    usedErrandKindsToday,
+    lastErrandKind: usedErrandKindsToday[usedErrandKindsToday.length - 1] ?? null,
   });
+
+  const nextUsedErrandKinds = replacement.pickedErrandKind
+    ? [...usedErrandKindsToday, replacement.pickedErrandKind]
+    : usedErrandKindsToday;
 
   const nextOrders = params.orders.map((o) =>
     o.id === params.orderId ? replacement.order : o
@@ -466,6 +610,176 @@ export function fulfillOrder(params: {
     orders: nextOrders,
     breakdown: scoreRes.breakdown,
     prng: replacement.nextPrng,
+    bountyRefreshCount: nextBountyRefreshCount,
+    usedErrandKindsToday: nextUsedErrandKinds,
+  };
+}
+
+export type ErrandEvent =
+  | { type: 'skip_merge' }
+  | { type: 'clear_obstacle'; count: number }
+  | { type: 'keep_empty'; emptyCells: number }
+  | { type: 'no_recycle_tick' }
+  | { type: 'recycle_reset' };
+
+export interface EvaluateErrandResult {
+  orders: CustomerOrder[];
+  bountyRefreshCount: number;
+  usedErrandKindsToday: ErrandKind[];
+  prng: PrngState;
+  changed: boolean;
+  completedErrand: NeighborhoodErrand | null;
+  rewardGold: number;
+  rewardScore: number;
+}
+
+/**
+ * Evaluate a gameplay event against any active neighborhood errand in the bounty slot.
+ * - Auto-settles conservative reward exactly once when progress reaches target.
+ * - Immediately replaces the completed errand slot with the next bounty refresh (alternating back to an order).
+ */
+export function evaluateErrandEvent(params: {
+  orders: CustomerOrder[];
+  event: ErrandEvent;
+  day: number;
+  activeSpawners: Array<'spawner_tea' | 'spawner_alchemy'>;
+  prng: PrngState;
+  bountyRefreshCount: number;
+  usedErrandKindsToday: readonly ErrandKind[];
+  licenseId?: LicenseId | null;
+  licenseModifiers?: LicenseModifiers;
+}): EvaluateErrandResult {
+  const {
+    orders,
+    event,
+    day,
+    activeSpawners,
+    prng,
+    bountyRefreshCount,
+    usedErrandKindsToday,
+    licenseId,
+    licenseModifiers,
+  } = params;
+
+  const errandOrderIdx = orders.findIndex(
+    (o) => o.slotType === 'bounty' && o.errand && !o.errand.completed && !o.errand.rewarded
+  );
+  if (errandOrderIdx < 0) {
+    return {
+      orders,
+      bountyRefreshCount,
+      usedErrandKindsToday: [...usedErrandKindsToday],
+      prng,
+      changed: false,
+      completedErrand: null,
+      rewardGold: 0,
+      rewardScore: 0,
+    };
+  }
+
+  const targetOrder = orders[errandOrderIdx];
+  const errand = targetOrder.errand!;
+  let nextProgress = errand.progress;
+
+  switch (errand.kind) {
+    case 'skip_merge':
+      if (event.type === 'skip_merge') {
+        nextProgress = Math.min(errand.target, errand.progress + 1);
+      }
+      break;
+    case 'clear_obstacle':
+      if (event.type === 'clear_obstacle' && event.count > 0) {
+        nextProgress = Math.min(errand.target, errand.progress + event.count);
+      }
+      break;
+    case 'keep_empty':
+      if (event.type === 'keep_empty' && event.emptyCells >= ERRAND_TUNING.keepEmptyMinCells) {
+        nextProgress = errand.target;
+      }
+      break;
+    case 'no_recycle':
+      if (event.type === 'no_recycle_tick') {
+        nextProgress = Math.min(errand.target, errand.progress + 1);
+      } else if (event.type === 'recycle_reset') {
+        nextProgress = 0;
+      }
+      break;
+  }
+
+  if (nextProgress === errand.progress) {
+    return {
+      orders,
+      bountyRefreshCount,
+      usedErrandKindsToday: [...usedErrandKindsToday],
+      prng,
+      changed: false,
+      completedErrand: null,
+      rewardGold: 0,
+      rewardScore: 0,
+    };
+  }
+
+  if (nextProgress >= errand.target) {
+    const completedErrand: NeighborhoodErrand = {
+      ...errand,
+      progress: errand.target,
+      completed: true,
+      rewarded: true,
+    };
+    const nextBountyRefreshCount = bountyRefreshCount + 1;
+    const replacement = generateOrderForSlot({
+      slotType: 'bounty',
+      day,
+      activeSpawners,
+      prng,
+      excludeCustomerIds: orders
+        .filter((o) => o.id !== targetOrder.id)
+        .map((o) => o.customerId),
+      licenseId,
+      licenseModifiers,
+      bountyRefreshCount: nextBountyRefreshCount,
+      usedErrandKindsToday,
+      lastErrandKind: errand.kind,
+    });
+    const nextUsed = replacement.pickedErrandKind
+      ? [...usedErrandKindsToday, replacement.pickedErrandKind]
+      : [...usedErrandKindsToday];
+    const nextOrders = orders.map((o, idx) =>
+      idx === errandOrderIdx ? replacement.order : o
+    );
+    return {
+      orders: nextOrders,
+      bountyRefreshCount: nextBountyRefreshCount,
+      usedErrandKindsToday: nextUsed,
+      prng: replacement.nextPrng,
+      changed: true,
+      completedErrand,
+      rewardGold: completedErrand.rewardGold,
+      rewardScore: completedErrand.rewardScore,
+    };
+  }
+
+  const nextOrders = orders.map((o, idx) =>
+    idx === errandOrderIdx
+      ? {
+          ...o,
+          errand: {
+            ...errand,
+            progress: nextProgress,
+          },
+        }
+      : o
+  );
+
+  return {
+    orders: nextOrders,
+    bountyRefreshCount,
+    usedErrandKindsToday: [...usedErrandKindsToday],
+    prng,
+    changed: true,
+    completedErrand: null,
+    rewardGold: 0,
+    rewardScore: 0,
   };
 }
 

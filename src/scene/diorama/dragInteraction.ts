@@ -69,6 +69,7 @@ export class DioramaDragController {
   private hoveredRecycle = false;
   private hoveredOrderId: string | null = null;
   private hoveredJokerIndex: number | null = null;
+  private previewCells: GridCoord[] = [];
 
   constructor(host: DragInteractionHost) {
     this.host = host;
@@ -101,6 +102,10 @@ export class DioramaDragController {
 
   public getHoveredCell(): GridCoord | null {
     return this.hoveredCell;
+  }
+
+  public setPreviewCells(cells: GridCoord[] | null): void {
+    this.previewCells = cells ? [...cells] : [];
   }
 
   private getNDC(clientX: number, clientY: number): THREE.Vector2 {
@@ -286,6 +291,7 @@ export class DioramaDragController {
     const isHovered = this.hoveredCell?.row === r && this.hoveredCell?.col === c;
     const isInspected = inspectedCoord?.row === r && inspectedCoord?.col === c;
     const isHinted = hintPair?.some((p) => p.row === r && p.col === c);
+    const isPreviewed = this.previewCells.some((p) => p.row === r && p.col === c);
     const padMat = vis.highlightPad.material as THREE.MeshBasicMaterial;
     const ringMat = vis.highlightRing.material as THREE.MeshBasicMaterial;
 
@@ -341,7 +347,12 @@ export class DioramaDragController {
       }
     }
 
-    if (isHovered) {
+    if (isPreviewed) {
+      padMat.color.setHex(0xffc966);
+      padMat.opacity = 0.45;
+      ringMat.color.setHex(0xe85d4a);
+      ringMat.opacity = 0.96;
+    } else if (isHovered) {
       padMat.color.setHex(0xffd24c);
       padMat.opacity = 0.25;
       ringMat.color.setHex(0xffd24c);
@@ -579,17 +590,12 @@ export class DioramaDragController {
       if (this.pointerDownKind === 'cell' && this.pointerDownCell) {
         this.host.callbacks.onTapCell(this.pointerDownCell.row, this.pointerDownCell.col);
       } else if (this.pointerDownKind === 'customer' && this.pointerDownOrderId) {
-        const cust = this.host.customerMeshes.get(this.pointerDownOrderId);
-        if (cust?.ready) {
-          this.host.callbacks.onSubmitOrder(this.pointerDownOrderId);
-          this.host.triggerOrderDeliveryFx(this.pointerDownOrderId);
-        } else {
-          this.host.callbacks.onSelectOrder(this.pointerDownOrderId);
-        }
+        this.host.callbacks.onSelectOrder(this.pointerDownOrderId);
       } else if (this.pointerDownKind === 'joker' && this.pointerDownJokerIndex !== null) {
         this.host.callbacks.onHoverJoker(this.pointerDownJokerIndex);
       } else {
         this.host.callbacks.onHoverJoker(null);
+        this.host.callbacks.onSelectOrder(null);
       }
     }
 
