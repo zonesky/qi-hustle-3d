@@ -6,13 +6,17 @@ import {
   SLOT_UNLOCK_COST,
   getAssetEntry,
   getRecipeUpgradeCost,
+  resolveLicenseModifiers,
   shouldRenderRealAsset,
 } from '../../data';
+import { getEffectiveJokerPrice, getEffectiveShopRerollCost } from '../../engine';
 import { useGameStore } from '../../store/useGameStore';
 
 export function ShopModal() {
   const phase = useGameStore((s) => s.phase);
   const day = useGameStore((s) => s.day);
+  const starterId = useGameStore((s) => s.starterId);
+  const licenseId = useGameStore((s) => s.licenseId);
   const shopGold = useGameStore((s) => s.shopGold);
   const shopOfferings = useGameStore((s) => s.shopOfferings);
   const shopRerollCount = useGameStore((s) => s.shopRerollCount);
@@ -31,7 +35,8 @@ export function ShopModal() {
 
   if (phase !== 'SHOP_PHASE') return null;
 
-  const rerollCost = 3 + shopRerollCount * 2;
+  const mods = resolveLicenseModifiers(licenseId, starterId);
+  const rerollCost = getEffectiveShopRerollCost(shopRerollCount, mods);
   const teaCost = getRecipeUpgradeCost('tea', recipeLevels.tea ?? 1);
   const alchemyCost = getRecipeUpgradeCost('alchemy', recipeLevels.alchemy ?? 1);
   const catEntry = getAssetEntry('npc_shopkeeper_cat');
@@ -71,7 +76,7 @@ export function ShopModal() {
               disabled={shopGold < rerollCost}
               className="cursor-pointer rounded-xl border-2 border-[#4A3525] bg-[#A8D8EA] px-3 py-1 text-xs font-black tabular-nums shadow-[0_2px_0_#4A3525] disabled:opacity-45"
             >
-              🔄 換一批 ({rerollCost}🪙)
+              🔄 換一批 ({rerollCost === 0 ? '免費' : `${rerollCost}🪙`})
             </button>
           </div>
         </div>
@@ -91,7 +96,8 @@ export function ShopModal() {
                   const jDef = JOKERS_BY_ID[jId];
                   if (!jDef) return null;
                   const entry = getAssetEntry(jDef.assetKey);
-                  const canAfford = shopGold >= jDef.costGold && jokers.length < maxJokerSlots;
+                  const effectivePrice = getEffectiveJokerPrice(jDef.costGold, mods);
+                  const canAfford = shopGold >= effectivePrice && jokers.length < maxJokerSlots;
                   return (
                     <div
                       key={jId}
@@ -119,7 +125,7 @@ export function ShopModal() {
                         onClick={() => buyShopJoker(jId)}
                         className="w-full cursor-pointer rounded-xl border border-[#4A3525] bg-[#F4B942] py-1.5 text-xs font-black tabular-nums shadow-[0_2px_0_#4A3525] disabled:opacity-45"
                       >
-                        購買 {jDef.costGold} 🪙
+                        購買 {effectivePrice} 🪙
                       </button>
                     </div>
                   );

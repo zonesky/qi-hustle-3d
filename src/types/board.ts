@@ -190,6 +190,70 @@ export type BoardSkinId =
   | 'skin_thunder_gambler'
   | 'skin_chill_mart';
 
+export type LicenseAxis = 'chain' | 'cross' | 'board' | 'tempo';
+
+export type LicenseId =
+  | 'license_shaker'
+  | 'license_frenzy'
+  | 'license_blackmarket'
+  | 'license_toxic'
+  | 'license_emptytable'
+  | 'license_terrain'
+  | 'license_operator'
+  | 'license_capital';
+
+export interface LicenseModifiers {
+  // 連鎖軸
+  forceBreakComboOnSpawnerTap?: boolean;
+  orderComboScale?: number;
+  feverDurationMs?: number;
+  feverScoreMult?: number;
+  feverOnlyFromComboMilestone?: boolean;
+  // 跨界軸
+  bountyDarkFromDay1?: boolean;
+  darkCuisineOrderMult?: number;
+  mainOrderLevelBonus?: number;
+  initialToxicMistCells?: number;
+  toxicMistSpreadIntervalTicks?: number;
+  toxicMistPurifyFeverBonus?: number;
+  toxicMistNormalItemDeliverMult?: number;
+  // 盤面軸
+  emptyCellGroupSize?: number;
+  emptyCellMultPerStep?: number;
+  emptyCellMultCap?: number;
+  stageStepsMultiplier?: number;
+  terrainCooldownDelta?: number;
+  guaranteeTerrainTopping?: boolean;
+  byproductChanceMultiplier?: number;
+  // 操盤軸
+  freeOrderRefreshesPerStage?: number;
+  rushOrderMultOverride?: number;
+  mergeScoreMultiplier?: number;
+  shopJokerPriceMultiplier?: number;
+  shopRerollFree?: boolean;
+  settleGoldInterestRateBonus?: number;
+  stageTargetScoreMultiplier?: number;
+  // 共用相容欄位
+  activeSpawners?: Array<'spawner_tea' | 'spawner_alchemy'>;
+  preferredLine?: 'tea' | 'alchemy' | 'dark_cuisine' | 'any';
+  teaSkipLevelChance?: number;
+  thunderIntervalSteps?: number | null;
+  autoMergeIntervalSteps?: number | null;
+}
+
+export interface LicenseDefinition {
+  id: LicenseId;
+  axis: LicenseAxis;
+  axisLabel: string;
+  name: string;
+  subtitle: string;
+  description: string;
+  costDescription: string;
+  boardSkinId: BoardSkinId;
+  legacyStarterId: StarterId;
+  modifiers: LicenseModifiers;
+}
+
 export interface StarterLicense {
   id: StarterId;
   name: string;
@@ -356,6 +420,9 @@ export interface ActiveRunSnapshot {
   prngState: PrngState;
   day: number;
   starterId: StarterId;
+  licenseId?: LicenseId | null;
+  offeredLicenseIds?: LicenseId[];
+  orderRefreshesLeft?: number;
   board: BoardCell[][];
   rows: number;
   cols: number;

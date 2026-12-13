@@ -72,13 +72,37 @@ async function main() {
         pageErrors.push(`[desktop] ${err.message}`);
       });
 
-      // Check Title Shutter -> Dialogue -> Starter Select
+      // Check Title Shutter -> First-run License Select (3 tutorial cards, no save before pick)
       await page.goto(`${BASE_URL}/?debug=1`, { waitUntil: 'networkidle' });
       await page.waitForSelector('[data-testid="title-open-btn"]');
       await page.click('[data-testid="title-open-btn"]');
-      await page.goto(`${BASE_URL}/?debug=1&jump=starter_select`, { waitUntil: 'networkidle' });
-      await page.waitForSelector('[data-testid="starter-starter_boba_king"]');
-      await page.click('[data-testid="starter-starter_boba_king"]');
+      await page.waitForSelector('[data-testid="license-select-modal"]');
+      await page.waitForSelector('[data-testid="license-card-license_shaker"]');
+      await page.waitForSelector('[data-testid="license-card-license_blackmarket"]');
+      await page.waitForSelector('[data-testid="license-card-license_emptytable"]');
+      await page.waitForTimeout(350);
+      await page.screenshot({ path: 'qa_output/license_select_desktop.png' });
+
+      const desktopLicenseCheck = await page.evaluate(() => {
+        const cards = Array.from(document.querySelectorAll('[data-testid^="license-card-"]'));
+        const axes = new Set(cards.map((el) => el.getAttribute('data-axis')));
+        return {
+          cardCount: cards.length,
+          distinctAxes: axes.size,
+          hasSaveBeforePick: Boolean(window.localStorage.getItem('qi_hustle_active_run_v1')),
+          scrollWidth: document.documentElement.scrollWidth,
+          clientWidth: document.documentElement.clientWidth,
+        };
+      });
+
+      // Verify free reroll works once and disables button
+      await page.click('[data-testid="license-reroll-btn"]');
+      await page.waitForTimeout(150);
+      const rerollDisabledAfterOnce = await page
+        .locator('[data-testid="license-reroll-btn"]')
+        .isDisabled();
+      await page.locator('[data-testid^="license-card-"]').first().click();
+      await page.waitForTimeout(250);
 
       // Boot directly into playable Day 1 board via ?debug=1&jump=day_1
       await page.goto(`${BASE_URL}/?debug=1&jump=day_1`, { waitUntil: 'networkidle' });
@@ -378,6 +402,19 @@ async function main() {
         pageErrors.push(`[mobile] ${err.message}`);
       });
 
+      // Capture Mobile 390x844 License Select modal first (clean first-run context)
+      await mPage.goto(`${BASE_URL}/?debug=1`, { waitUntil: 'networkidle' });
+      await mPage.waitForSelector('[data-testid="title-open-btn"]');
+      await mPage.click('[data-testid="title-open-btn"]');
+      await mPage.waitForSelector('[data-testid="license-select-modal"]');
+      await mPage.waitForTimeout(350);
+      const mobileLicenseCheck = await mPage.evaluate(() => ({
+        cardCount: document.querySelectorAll('[data-testid^="license-card-"]').length,
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      await mPage.screenshot({ path: 'qa_output/license_select_mobile.png' });
+
       await mPage.goto(`${BASE_URL}/?debug=1&jump=day_1`, { waitUntil: 'networkidle' });
       await mPage.waitForSelector('canvas');
       await mPage.waitForTimeout(900);
@@ -449,6 +486,9 @@ async function main() {
       const report = {
         consoleErrors,
         pageErrors,
+        desktopLicenseCheck,
+        rerollDisabledAfterOnce,
+        mobileLicenseCheck,
         desktopLayout,
         mobileLayout,
         mobile360Layout,
@@ -463,6 +503,13 @@ async function main() {
       if (
         consoleErrors.length > 0 ||
         pageErrors.length > 0 ||
+        desktopLicenseCheck.cardCount !== 3 ||
+        desktopLicenseCheck.distinctAxes !== 3 ||
+        desktopLicenseCheck.hasSaveBeforePick ||
+        desktopLicenseCheck.scrollWidth > desktopLicenseCheck.clientWidth ||
+        !rerollDisabledAfterOnce ||
+        mobileLicenseCheck.cardCount !== 3 ||
+        mobileLicenseCheck.scrollWidth > mobileLicenseCheck.clientWidth ||
         desktopLayout.canvasWidth !== 1920 ||
         desktopLayout.canvasHeight !== 1080 ||
         mobileLayout.canvasWidth !== 390 ||

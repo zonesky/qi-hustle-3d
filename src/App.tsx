@@ -56,6 +56,11 @@ export function App() {
     }
   }, [isDebugEnabled]);
 
+  // Hydrate persisted save & meta retention on mount
+  useEffect(() => {
+    useGameStore.getState().hydrateFromStorage();
+  }, []);
+
   // Responsive UI scale factor (~1.0 on 390x844 mobile, ~1.15 on 1280x800, ~1.35-1.52 on 1080p-1440p)
   useEffect(() => {
     const updateUiScale = () => {

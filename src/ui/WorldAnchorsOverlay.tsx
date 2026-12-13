@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Coins, Gem } from 'lucide-react';
+import { Coins, Gem, RefreshCw } from 'lucide-react';
 import {
   DARK_RECIPES_BY_RESULT_ID,
   ITEMS_BY_ID,
@@ -16,6 +16,7 @@ import {
   estimateOrderScore,
   findMergeGroupClusters,
   formatCompactNumber,
+  getComboMultiplier,
   getPlayableCells,
 } from '../engine';
 import type { SceneAnchorsSnapshot } from '../scene/DioramaGameController';
@@ -48,6 +49,9 @@ export function WorldAnchorsOverlay({
   const jokers = useGameStore((s) => s.jokers);
   const recipeLevels = useGameStore((s) => s.recipeLevels);
   const starterId = useGameStore((s) => s.starterId);
+  const licenseId = useGameStore((s) => s.licenseId);
+  const showStarterSelect = useGameStore((s) => s.showStarterSelect);
+  const orderRefreshesLeft = useGameStore((s) => s.orderRefreshesLeft);
   const stepsLeft = useGameStore((s) => s.stepsLeft);
   const teaBrickCharges = useGameStore((s) => s.teaBrickCharges);
   const comboCount = useGameStore((s) => s.comboCount);
@@ -59,6 +63,7 @@ export function WorldAnchorsOverlay({
   const dragHoveredOrderId = useGameStore((s) => s.dragHoveredOrderId);
 
   const submitOrder = useGameStore((s) => s.submitOrder);
+  const refreshOrderSlot = useGameStore((s) => s.refreshOrderSlot);
   const triggerGroupMerge = useGameStore((s) => s.triggerGroupMerge);
   const drinkSpecialBrew = useGameStore((s) => s.drinkSpecialBrew);
   const clearInspection = useGameStore((s) => s.clearInspection);
@@ -167,7 +172,8 @@ export function WorldAnchorsOverlay({
 
   if (!anchors) return null;
 
-  const isBoardPlayable = phase === 'IDLE' || phase === 'DRAGGING' || phase === 'FEVER_ACTIVE';
+  const isBoardPlayable =
+    !showStarterSelect && (phase === 'IDLE' || phase === 'DRAGGING' || phase === 'FEVER_ACTIVE');
 
   return (
     <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
@@ -188,10 +194,11 @@ export function WorldAnchorsOverlay({
             jokers,
             recipeLevels,
             starterId,
+            licenseId,
             stepsLeft,
             isFeverActive: phase === 'FEVER_ACTIVE',
             teaBrickActive: teaBrickCharges > 0,
-            comboMult: comboCount > 1 ? 1 + (comboCount - 1) * 0.1 : 1,
+            comboMult: getComboMultiplier(comboCount, jokers),
           });
 
           const wishTopping = order.preferredTopping ? TOPPINGS_BY_ID[order.preferredTopping] : null;
@@ -259,7 +266,7 @@ export function WorldAnchorsOverlay({
                 })}
               </div>
 
-              {(wishTopping || order.rushStepsLeft !== undefined || ready) && (
+              {(wishTopping || order.rushStepsLeft !== undefined || ready || orderRefreshesLeft > 0) && (
                 <div className="flex items-center gap-1 text-xs font-bold">
                   {wishTopping && (
                     <span className="rounded-full bg-[#EFE2CF] px-1.5 py-0.5 text-xs">
@@ -274,6 +281,28 @@ export function WorldAnchorsOverlay({
                   {ready && (
                     <span className="rounded-full bg-[#E85D4A] px-2 py-0.5 text-xs font-black text-[#FFF8EE]">
                       交單
+                    </span>
+                  )}
+                  {orderRefreshesLeft > 0 && phase === 'IDLE' && (
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      data-testid={`order-refresh-${order.id}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        refreshOrderSlot(order.id);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          refreshOrderSlot(order.id);
+                        }
+                      }}
+                      className="inline-flex cursor-pointer items-center gap-0.5 rounded-full border border-[#4A3525] bg-[#A8D8EA] px-1.5 py-0.5 text-xs font-black text-[#4A3525]"
+                    >
+                      <RefreshCw className="h-3 w-3 shrink-0" />
+                      <span>{orderRefreshesLeft}</span>
                     </span>
                   )}
                 </div>

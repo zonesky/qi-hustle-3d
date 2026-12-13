@@ -1,10 +1,10 @@
 import {
   ITEMS_BY_ID,
   SPAWNERS_BY_ID,
-  STARTERS_BY_ID,
   getStageForDay,
   getTuning,
   getUnlockedFeaturesForDay,
+  resolveLicenseModifiers,
 } from '../../data';
 import {
   FEVER_CONFIG,
@@ -22,7 +22,7 @@ import {
   tickOrderRushTimers,
   triggerMergeGroupCluster,
 } from '../../engine';
-import type { BoardCell, PrngState, StarterId } from '../../types/board';
+import type { BoardCell, LicenseId, PrngState, StarterId } from '../../types/board';
 import { audioManager, resolveStageBgm } from '../../audio/audioManager';
 import {
   type GameSliceCreator,
@@ -47,7 +47,8 @@ function runStepTickMechanics(
   prng: PrngState,
   nextTick: number,
   day: number,
-  starterId: StarterId
+  starterId: StarterId,
+  licenseId: LicenseId | null
 ): StepTickResult {
   let currentBoard = tickBoardTerrainCooldowns(board);
   let currentPrng = prng;
@@ -55,8 +56,8 @@ function runStepTickMechanics(
   const discoveredIds: Array<string | null | undefined> = [];
   const toasts: string[] = [];
 
-  const starter = STARTERS_BY_ID[starterId];
-  if (starter.autoMergeIntervalSteps && nextTick % starter.autoMergeIntervalSteps === 0) {
+  const mods = resolveLicenseModifiers(licenseId, starterId);
+  if (mods.autoMergeIntervalSteps && nextTick % mods.autoMergeIntervalSteps === 0) {
     const autoRes = applyAutoMerge(currentBoard, 3);
     if (autoRes.merged) {
       currentBoard = autoRes.board;
@@ -67,7 +68,7 @@ function runStepTickMechanics(
     }
   }
 
-  if (starter.thunderIntervalSteps && nextTick % starter.thunderIntervalSteps === 0) {
+  if (mods.thunderIntervalSteps && nextTick % mods.thunderIntervalSteps === 0) {
     const strike = applyThunderStrike(currentBoard, currentPrng);
     currentPrng = strike.prng;
     if (strike.triggered) {
@@ -98,7 +99,8 @@ function runStepTickMechanics(
     }
   }
 
-  if (stage.mechanics.hasToxicMist && nextTick % 5 === 0) {
+  const mistInterval = mods.toxicMistSpreadIntervalTicks ?? (stage.mechanics.hasToxicMist ? 5 : null);
+  if (mistInterval && nextTick % mistInterval === 0) {
     const mist = spreadToxicMist(currentBoard, currentPrng);
     currentPrng = mist.prng;
     if (mist.spread) {
@@ -145,7 +147,7 @@ export type BoardSlice = Pick<
 export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
   startDragging: (row, col) => {
     const state = get();
-    if (state.phase !== 'IDLE') return;
+    if (state.phase !== 'IDLE' || state.showStarterSelect) return;
     set({
       phase: 'DRAGGING',
       draggingFrom: { row, col },
@@ -165,7 +167,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
 
   tapCell: (row, col) => {
     const state = get();
-    if (state.phase !== 'IDLE') return;
+    if (state.phase !== 'IDLE' || state.showStarterSelect) return;
     const cell = state.board[row]?.[col];
     if (!cell || cell.terrain === 'VOID') {
       set({ inspectedTarget: null });
@@ -198,6 +200,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
 
     const spawner = SPAWNERS_BY_ID[cell.itemId];
     if (spawner) {
+      const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
       const { maxOverdraftSteps } = getOverdraftConfig(state.jokers);
       const isFreeFeverSpawn = state.feverRemainingMs > 0 && state.feverFreeSpawnsLeft > 0;
       const res = tapSpawner({
@@ -208,6 +211,8 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
         prng: state.prngState,
         prdByproductMisses: state.prdByproductMisses,
         starterId: state.starterId,
+        licenseId: state.licenseId,
+        licenseModifiers: mods,
         maxOverdraftSteps,
         freeSpawn: isFreeFeverSpawn,
       });
@@ -240,15 +245,19 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
         res.prng,
         nextTick,
         state.day,
-        state.starterId
+        state.starterId,
+        state.licenseId
       );
-      const comboTapRes = isFreeFeverSpawn
-        ? { nextComboCount: state.comboCount, preserved: state.comboCount > 0, prng: tickRes.prng }
-        : resolveSpawnerTapCombo({
-            currentCombo: state.comboCount,
-            jokers: state.jokers,
-            prng: tickRes.prng,
-          });
+      const comboTapRes =
+        isFreeFeverSpawn && !mods.forceBreakComboOnSpawnerTap
+          ? { nextComboCount: state.comboCount, preserved: state.comboCount > 0, prng: tickRes.prng }
+          : resolveSpawnerTapCombo({
+              currentCombo: state.comboCount,
+              jokers: state.jokers,
+              prng: tickRes.prng,
+              licenseId: state.licenseId,
+              licenseModifiers: mods,
+            });
       const comboToast = isFreeFeverSpawn
         ? `狂熱免步保連！剩 ${state.feverFreeSpawnsLeft - 1} 次`
         : state.comboCount > 0 && comboTapRes.preserved
@@ -338,8 +347,9 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
 
   dropItem: (fromRow, fromCol, toRow, toCol) => {
     const state = get();
-    if (state.phase !== 'DRAGGING' && state.phase !== 'IDLE') return;
+    if ((state.phase !== 'DRAGGING' && state.phase !== 'IDLE') || state.showStarterSelect) return;
 
+    const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
     const { maxOverdraftSteps } = getOverdraftConfig(state.jokers);
     const allowToppings = getUnlockedFeaturesForDay(state.day).includes('toppings_system');
     const res = mergeOrSwapCells({
@@ -350,6 +360,8 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       toCol,
       prng: state.prngState,
       starterId: state.starterId,
+      licenseId: state.licenseId,
+      licenseModifiers: mods,
       comboCount: state.comboCount,
       jokers: state.jokers,
       stepRefundsThisStage: state.stepRefundsThisStage,
@@ -502,10 +514,11 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
 
   triggerGroupMerge: (row, col, mode, selectedCoords) => {
     const state = get();
-    if (state.phase !== 'IDLE') return;
+    if (state.phase !== 'IDLE' || state.showStarterSelect) return;
     const dayFeatures = getUnlockedFeaturesForDay(state.day);
     if (!dayFeatures.includes('group_merge_3_5')) return;
 
+    const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
     const effectiveAnchor = selectedCoords?.[0] ?? { row, col };
     const allowToppings = dayFeatures.includes('toppings_system');
     const res = triggerMergeGroupCluster({
@@ -520,6 +533,8 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       stepRefundsThisStage: state.stepRefundsThisStage,
       requestedMode: mode,
       selectedCoords,
+      licenseId: state.licenseId,
+      licenseModifiers: mods,
     });
     if (!res.success) return;
 
@@ -599,6 +614,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
 
   recycleItem: (row, col) => {
     const state = get();
+    if (state.showStarterSelect) return;
     const res = recycleCell(state.board, row, col);
     if (!res.success) {
       set({
@@ -647,7 +663,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
 
   drinkSpecialBrew: (row, col) => {
     const state = get();
-    if (state.phase !== 'IDLE') return false;
+    if (state.phase !== 'IDLE' || state.showStarterSelect) return false;
     if (!getUnlockedFeaturesForDay(state.day).includes('special_brew_skills')) {
       return false;
     }
@@ -720,11 +736,19 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
 
   activateFever: () => {
     const state = get();
-    if (state.phase !== 'IDLE' || state.feverCharge < 100 || state.feverRemainingMs > 0) return;
+    if (
+      state.phase !== 'IDLE' ||
+      state.showStarterSelect ||
+      state.feverCharge < 100 ||
+      state.feverRemainingMs > 0
+    ) {
+      return;
+    }
+    const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
     audioManager.playBgm('bgm_fever_shaker', 300);
     set({
       feverCharge: 0,
-      feverRemainingMs: FEVER_CONFIG.durationMs,
+      feverRemainingMs: mods.feverDurationMs ?? FEVER_CONFIG.durationMs,
       feverFreeSpawnsLeft: FEVER_CONFIG.maxFreeSpawns,
     });
   },

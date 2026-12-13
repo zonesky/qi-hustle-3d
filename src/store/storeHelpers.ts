@@ -8,6 +8,7 @@ import type {
   CustomerOrder,
   GamePhase,
   GridCoord,
+  LicenseId,
   PrngState,
   QueuedEvent,
   ScoreBreakdown,
@@ -22,11 +23,13 @@ import {
   DEFAULT_LOADOUTS,
   EPISODES_BY_ID,
   SPAWNERS_BY_ID,
-  STARTERS_BY_ID,
   getDifficultyTier,
   getStageForDay,
+  isLicenseId,
+  resolveLicenseModifiers,
 } from '../data';
 import {
+  CURRENT_RUN_SCHEMA_VERSION,
   calculateStageSettleGold,
   countEmptyPlayableCells,
   detectSoftlock,
@@ -39,7 +42,7 @@ export const STORAGE_KEY = 'qi_hustle_active_run_v1';
 export const META_UNLOCKED_KEY = 'qi_hustle_meta_unlocked_v1';
 export const META_RETENTION_KEY = 'qi_hustle_meta_retention_v1';
 export const COACH_STORAGE_KEY = 'qi_hustle_coach_v1';
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = CURRENT_RUN_SCHEMA_VERSION;
 
 export function loadCoachCompletedDays(): number[] {
   if (typeof window === 'undefined' || !window.localStorage) return [];
@@ -72,6 +75,8 @@ export interface MetaRetentionState {
   ownedCosmeticIds: string[];
   characterLoadouts: Record<string, CharacterLoadout>;
   shopRenovations: Record<string, number>;
+  lastSelectedLicenseId?: LicenseId | null;
+  hasCompletedFirstLicensePick?: boolean;
 }
 
 export function cloneDefaultLoadouts(): Record<string, CharacterLoadout> {
@@ -93,6 +98,8 @@ export function getDefaultMetaRetention(): MetaRetentionState {
     ownedCosmeticIds: [],
     characterLoadouts: cloneDefaultLoadouts(),
     shopRenovations: {},
+    lastSelectedLicenseId: null,
+    hasCompletedFirstLicensePick: false,
   };
 }
 
@@ -138,6 +145,10 @@ export function loadMetaRetention(): MetaRetentionState {
         }
       }
     }
+    const lastSelectedLicenseId = isLicenseId(parsed.lastSelectedLicenseId)
+      ? parsed.lastSelectedLicenseId
+      : null;
+    const hasCompletedFirstLicensePick = Boolean(parsed.hasCompletedFirstLicensePick);
     return {
       unlockedDifficultyTier,
       selectedDifficultyTier,
@@ -145,6 +156,8 @@ export function loadMetaRetention(): MetaRetentionState {
       ownedCosmeticIds,
       characterLoadouts,
       shopRenovations,
+      lastSelectedLicenseId,
+      hasCompletedFirstLicensePick,
     };
   } catch {
     return fallback;
@@ -218,6 +231,10 @@ export interface GameStoreState {
   prngState: PrngState;
   day: number;
   starterId: StarterId;
+  licenseId: LicenseId | null;
+  offeredLicenseIds: LicenseId[];
+  licenseRerollUsed: boolean;
+  orderRefreshesLeft: number;
   board: BoardCell[][];
   rows: number;
   cols: number;
@@ -252,6 +269,8 @@ export interface GameStoreState {
   ownedCosmeticIds: string[];
   characterLoadouts: Record<string, CharacterLoadout>;
   shopRenovations: Record<string, number>;
+  lastSelectedLicenseId: LicenseId | null;
+  hasCompletedFirstLicensePick: boolean;
 
   // Runtime & UI Transient State
   pendingQueue: QueuedEvent[];
@@ -302,8 +321,10 @@ export interface GameStoreState {
   // Lifecycle & FSM Actions
   hydrateFromStorage: () => void;
   unlockShutter: () => void;
-  startNewRun: (starterId: StarterId, startDay?: number) => void;
+  startNewRun: (starterId: StarterId, startDay?: number, licenseId?: LicenseId | null) => void;
   selectStarterAndStart: (starterId: StarterId) => void;
+  selectLicenseAndStart: (licenseId: LicenseId) => void;
+  rerollOfferedLicenses: () => void;
   advanceDialogue: () => void;
   skipDialogue: () => void;
 
@@ -324,6 +345,7 @@ export interface GameStoreState {
 
   // Order & Joker Actions
   submitOrder: (orderId: string, preferredCell?: GridCoord | null) => void;
+  refreshOrderSlot: (orderId: string) => void;
   skipScoreAnimation: () => void;
   reorderJokers: (fromIndex: number, toIndex: number) => void;
 
@@ -382,12 +404,16 @@ export type GameSliceCreator<T> = StateCreator<GameStoreState, [], [], T>;
 
 export function writeAtomicSnapshot(state: GameStoreState): void {
   if (typeof window === 'undefined' || !window.localStorage) return;
+  if (state.showStarterSelect || !state.licenseId) return;
   try {
     const snapshot: ActiveRunSnapshot = {
       schemaVersion: SCHEMA_VERSION,
       prngState: state.prngState,
       day: state.day,
       starterId: state.starterId,
+      licenseId: state.licenseId,
+      offeredLicenseIds: state.offeredLicenseIds,
+      orderRefreshesLeft: state.orderRefreshesLeft,
       board: state.board,
       rows: state.rows,
       cols: state.cols,
@@ -436,11 +462,13 @@ export function saveMetaUnlocked(): void {
 
 export function getEffectiveSpawners(
   day: number,
-  starterId: StarterId
+  starterId: StarterId,
+  licenseId?: LicenseId | null
 ): Array<'spawner_tea' | 'spawner_alchemy'> {
   const stage = getStageForDay(day);
-  const starter = STARTERS_BY_ID[starterId];
-  return stage.activeSpawners.filter((s) => starter.activeSpawners.includes(s));
+  const mods = resolveLicenseModifiers(licenseId, starterId);
+  const allowed = mods.activeSpawners ?? stage.activeSpawners;
+  return stage.activeSpawners.filter((s) => allowed.includes(s));
 }
 
 export function applySoftlockCheck(
@@ -507,6 +535,7 @@ export function computeBoardHint(
 
 export function buildSettlementPatch(cur: GameStoreState, won: boolean): Partial<GameStoreState> {
   const overdraftCfg = getOverdraftConfig(cur.jokers);
+  const mods = resolveLicenseModifiers(cur.licenseId, cur.starterId);
   const settle = calculateStageSettleGold({
     currentGold: cur.shopGold,
     stepsLeft: cur.stepsLeft,
@@ -515,6 +544,7 @@ export function buildSettlementPatch(cur: GameStoreState, won: boolean): Partial
     overdraftInterestFlat: overdraftCfg.interestFlat,
     stageScore: cur.stageScore,
     targetScore: cur.targetScore,
+    interestRateBonus: mods.settleGoldInterestRateBonus,
   });
   const earned = won ? settle.totalEarned : 0;
 
@@ -537,6 +567,8 @@ export function buildSettlementPatch(cur: GameStoreState, won: boolean): Partial
       ownedCosmeticIds: cur.ownedCosmeticIds,
       characterLoadouts: cur.characterLoadouts,
       shopRenovations: cur.shopRenovations,
+      lastSelectedLicenseId: cur.lastSelectedLicenseId,
+      hasCompletedFirstLicensePick: cur.hasCompletedFirstLicensePick,
     });
   }
 

@@ -4,11 +4,11 @@ import {
   EPISODES_BY_ID,
   JOKERS_BY_ID,
   LAYOUTS_BY_ID,
+  LICENSE_TUNING,
   MAX_JOKER_SLOTS_CAP,
   SHOP_BOOSTERS_BY_ID,
   SHOP_RENOVATIONS,
   SLOT_UNLOCK_COST,
-  STARTERS_BY_ID,
   getDifficultyTier,
   getRecipeUpgradeCost,
   getRenovationCost,
@@ -17,13 +17,17 @@ import {
   getUnlockedFeaturesForDay,
   hasGuidesForDay,
   pickGachaCosmetic,
+  resolveLicenseModifiers,
 } from '../../data';
 import {
   calculateOrderScore as _unusedCalcOrderScore,
   detectSoftlock,
   fulfillOrder,
+  generateOrderForSlot,
   generateOrdersForStage,
   getComboMultiplier,
+  getEffectiveJokerPrice,
+  getEffectiveShopRerollCost,
   getOrderComboIncrement,
   getOverdraftConfig,
   initializeStageBoard,
@@ -60,6 +64,7 @@ function scheduleClearLastScoreBreakdown(clearFn: () => void): void {
 export type EconomySlice = Pick<
   GameStoreState,
   | 'submitOrder'
+  | 'refreshOrderSlot'
   | 'skipScoreAnimation'
   | 'reorderJokers'
   | 'proceedToShop'
@@ -78,18 +83,21 @@ export type EconomySlice = Pick<
 export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => ({
   submitOrder: (orderId, preferredCell = null) => {
     const state = get();
-    if (state.phase !== 'IDLE' && state.phase !== 'DRAGGING') return;
+    if ((state.phase !== 'IDLE' && state.phase !== 'DRAGGING') || state.showStarterSelect) return;
 
+    const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
     const currentComboMult = getComboMultiplier(state.comboCount, state.jokers);
     const res = fulfillOrder({
       board: state.board,
       orders: state.orders,
       orderId,
       day: state.day,
-      activeSpawners: getEffectiveSpawners(state.day, state.starterId),
+      activeSpawners: getEffectiveSpawners(state.day, state.starterId, state.licenseId),
       jokers: state.jokers,
       recipeLevels: state.recipeLevels,
       starterId: state.starterId,
+      licenseId: state.licenseId,
+      licenseModifiers: mods,
       stepsLeft: state.stepsLeft,
       isFeverActive: state.feverRemainingMs > 0,
       teaBrickActive: state.teaBrickCharges > 0,
@@ -151,10 +159,18 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
     const bonusSteps = breakdown.toppingBonusSteps ?? 0;
     const bonusGold = breakdown.toppingBonusGold ?? 0;
     const bonusFever = breakdown.toppingBonusFever ?? 0;
+    const milestoneStep = LICENSE_TUNING.frenzy.comboMilestoneInterval;
+    const crossedComboMilestone =
+      Math.floor(nextComboCount / milestoneStep) > Math.floor(state.comboCount / milestoneStep);
+    const orderFeverGain = mods.feverOnlyFromComboMilestone
+      ? crossedComboMilestone
+        ? LICENSE_TUNING.frenzy.comboMilestoneFeverCharge
+        : 0
+      : 20 + bonusFever;
     const nextFeverCharge =
       state.feverRemainingMs > 0
         ? state.feverCharge
-        : Math.min(100, state.feverCharge + 20 + bonusFever);
+        : Math.min(100, state.feverCharge + orderFeverGain);
 
     if (breakdown.jokerSteps.length === 0) {
       set({
@@ -276,6 +292,37 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
     pushScoreAnimTimer(endTimer);
   },
 
+  refreshOrderSlot: (orderId) => {
+    const state = get();
+    if (state.phase !== 'IDLE' || state.showStarterSelect || state.orderRefreshesLeft <= 0) return;
+    const targetOrder = state.orders.find((o) => o.id === orderId);
+    if (!targetOrder) return;
+
+    const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
+    const replacement = generateOrderForSlot({
+      slotType: targetOrder.slotType,
+      day: state.day,
+      activeSpawners: getEffectiveSpawners(state.day, state.starterId, state.licenseId),
+      prng: state.prngState,
+      excludeCustomerIds: state.orders
+        .filter((o) => o.id !== orderId)
+        .map((o) => o.customerId),
+      licenseId: state.licenseId,
+      licenseModifiers: mods,
+    });
+
+    audioManager.playSfx('sfx_ui_click');
+    const nextOrders = state.orders.map((o) => (o.id === orderId ? replacement.order : o));
+    const nextRefreshes = Math.max(0, state.orderRefreshesLeft - 1);
+    set({
+      orders: nextOrders,
+      orderRefreshesLeft: nextRefreshes,
+      prngState: replacement.nextPrng,
+      lastActionToast: `🔄 已免費刷新訂單（剩餘 ${nextRefreshes} 次）`,
+    });
+    writeAtomicSnapshot(get());
+  },
+
   skipScoreAnimation: () => {
     const state = get();
     if (state.phase !== 'RESOLVING_MERGE') return;
@@ -318,10 +365,10 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
 
   proceedToShop: () => {
     const state = get();
-    const starter = STARTERS_BY_ID[state.starterId];
+    const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
     const rolled = rollShopJokers({
       prng: state.prngState,
-      preferredLine: starter.preferredLine,
+      preferredLine: mods.preferredLine ?? 'any',
       ownedJokers: state.jokers,
       prdShopRerollMisses: state.prdShopRerollMisses,
       day: state.day,
@@ -340,10 +387,13 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
   buyShopJoker: (jokerId) => {
     const state = get();
     const def = JOKERS_BY_ID[jokerId];
-    if (!def || state.jokers.length >= state.maxJokerSlots || state.shopGold < def.costGold) return;
+    if (!def) return;
+    const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
+    const effectiveCost = getEffectiveJokerPrice(def.costGold, mods);
+    if (state.jokers.length >= state.maxJokerSlots || state.shopGold < effectiveCost) return;
     set({
       jokers: [...state.jokers, jokerId],
-      shopGold: state.shopGold - def.costGold,
+      shopGold: state.shopGold - effectiveCost,
       shopOfferings: state.shopOfferings.filter((id) => id !== jokerId),
     });
   },
@@ -398,12 +448,12 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
 
   rerollShop: () => {
     const state = get();
-    const cost = 2 + state.shopRerollCount;
+    const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
+    const cost = getEffectiveShopRerollCost(state.shopRerollCount, mods);
     if (state.shopGold < cost) return;
-    const starter = STARTERS_BY_ID[state.starterId];
     const rolled = rollShopJokers({
       prng: state.prngState,
-      preferredLine: starter.preferredLine,
+      preferredLine: mods.preferredLine ?? 'any',
       ownedJokers: state.jokers,
       prdShopRerollMisses: state.prdShopRerollMisses,
       day: state.day,
@@ -422,10 +472,13 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
     const nextDay = state.day + 1;
     const stage = getStageForDay(nextDay);
     const layout = LAYOUTS_BY_ID[stage.layoutId];
+    const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
     const built = initializeStageBoard({
       layout,
       activeSpawners: stage.activeSpawners,
       starterId: state.starterId,
+      licenseId: state.licenseId,
+      licenseModifiers: mods,
       prng: state.prngState,
       pendingBoosters: state.pendingBoosters,
     });
@@ -437,8 +490,10 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
         : null;
     const ord = generateOrdersForStage({
       day: nextDay,
-      activeSpawners: getEffectiveSpawners(nextDay, state.starterId),
+      activeSpawners: getEffectiveSpawners(nextDay, state.starterId, state.licenseId),
       prng: built.prng,
+      licenseId: state.licenseId,
+      licenseModifiers: mods,
     });
     const metaUnlocked = loadMetaUnlocked();
     const features = metaUnlocked
@@ -446,6 +501,11 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       : getUnlockedFeaturesForDay(nextDay);
     const introEp = stage.introEpisodeId ? EPISODES_BY_ID[stage.introEpisodeId] : null;
     const tierCfg = getDifficultyTier(state.selectedDifficultyTier);
+    const baseSteps = Math.max(1, stage.maxSteps + tierCfg.stepModifier);
+    const adjustedSteps = Math.max(1, Math.round(baseSteps * (mods.stageStepsMultiplier ?? 1)));
+    const adjustedTarget = Math.round(
+      stage.targetScore * tierCfg.targetScoreMult * (mods.stageTargetScoreMultiplier ?? 1)
+    );
 
     const hasInsurance = state.pendingBoosters.includes('booster_step_insurance');
     const hasTeaBrick = state.pendingBoosters.includes('booster_tea_brick');
@@ -456,9 +516,10 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       board: built.board,
       rows: built.rows,
       cols: built.cols,
-      stepsLeft: Math.max(1, stage.maxSteps + tierCfg.stepModifier),
+      stepsLeft: adjustedSteps,
       stageScore: 0,
-      targetScore: Math.round(stage.targetScore * tierCfg.targetScoreMult),
+      targetScore: adjustedTarget,
+      orderRefreshesLeft: mods.freeOrderRefreshesPerStage ?? 0,
       orders: ord.orders,
       stepTickCount: 0,
       flipTableUsed: false,
@@ -535,6 +596,8 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       ownedCosmeticIds: nextOwned,
       characterLoadouts: state.characterLoadouts,
       shopRenovations: state.shopRenovations,
+      lastSelectedLicenseId: state.lastSelectedLicenseId,
+      hasCompletedFirstLicensePick: state.hasCompletedFirstLicensePick,
     });
 
     if (state.phase === 'IDLE') {
@@ -585,6 +648,8 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       ownedCosmeticIds: state.ownedCosmeticIds,
       characterLoadouts: nextLoadouts,
       shopRenovations: state.shopRenovations,
+      lastSelectedLicenseId: state.lastSelectedLicenseId,
+      hasCompletedFirstLicensePick: state.hasCompletedFirstLicensePick,
     });
   },
 
@@ -617,6 +682,8 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       ownedCosmeticIds: state.ownedCosmeticIds,
       characterLoadouts: state.characterLoadouts,
       shopRenovations: nextRenovations,
+      lastSelectedLicenseId: state.lastSelectedLicenseId,
+      hasCompletedFirstLicensePick: state.hasCompletedFirstLicensePick,
     });
 
     if (state.phase === 'IDLE') {

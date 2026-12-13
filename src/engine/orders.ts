@@ -1,4 +1,12 @@
-import { ALL_TOPPING_IDS, ITEMS, ITEMS_BY_ID, JOKERS, SPAWNERS_BY_ID } from '../data';
+import {
+  ALL_TOPPING_IDS,
+  ITEMS,
+  ITEMS_BY_ID,
+  JOKERS,
+  LICENSE_TUNING,
+  SPAWNERS_BY_ID,
+  resolveLicenseModifiers,
+} from '../data';
 import type {
   BoardCell,
   CustomerOrder,
@@ -6,6 +14,8 @@ import type {
   ItemLine,
   ItemTopping,
   JokerDefinition,
+  LicenseId,
+  LicenseModifiers,
   OrderRequirement,
   OrderSlotType,
   PrngState,
@@ -13,6 +23,7 @@ import type {
   StarterId,
 } from '../types/board';
 import { cloneBoard, getPlayableCells } from './board';
+import { getEffectiveTerrainCooldown, shouldForceDarkBounty } from './licenses';
 import { nextFloat, pickOne, shuffleArray } from './prng';
 import { calculateOrderScore } from './scoring';
 
@@ -52,8 +63,20 @@ export function generateOrderForSlot(params: {
   prng: PrngState;
   orderIndex?: number;
   excludeCustomerIds?: string[];
+  licenseId?: LicenseId | null;
+  licenseModifiers?: LicenseModifiers;
 }): { order: CustomerOrder; nextPrng: PrngState } {
-  const { slotType, day, activeSpawners, prng, orderIndex = 0, excludeCustomerIds } = params;
+  const {
+    slotType,
+    day,
+    activeSpawners,
+    prng,
+    orderIndex = 0,
+    excludeCustomerIds,
+    licenseId,
+    licenseModifiers,
+  } = params;
+  const mods = licenseModifiers ?? (licenseId ? resolveLicenseModifiers(licenseId) : undefined);
   const allowedLines = getAllowedItemLines(activeSpawners);
   const baseLines = allowedLines.filter((l) => l === 'tea' || l === 'alchemy');
   const safeBaseLines: ItemLine[] = baseLines.length > 0 ? baseLines : ['tea'];
@@ -80,7 +103,11 @@ export function generateOrderForSlot(params: {
   } else if (slotType === 'main') {
     const { item: line, nextPrng: p2 } = pickOne(currentPrng, safeBaseLines);
     currentPrng = p2;
-    const targetLevel = day <= 2 ? 3 : day <= 5 ? 4 : 5;
+    const baseTargetLevel = day <= 2 ? 3 : day <= 5 ? 4 : 5;
+    const targetLevel = Math.min(
+      LICENSE_TUNING.maxOrderItemLevel,
+      baseTargetLevel + (mods?.mainOrderLevelBonus ?? 0)
+    );
     const pool = getItemsByLineAndLevel(line, targetLevel, targetLevel);
     const { item: chosen, nextPrng: p3 } = pickOne(currentPrng, pool);
     currentPrng = p3;
@@ -88,8 +115,10 @@ export function generateOrderForSlot(params: {
     bonusChips = 0;
   } else {
     // bounty slot
+    // Interface hook for future mini-quest rotation: Black Market forces dark bounty from Day 1
+    const forceDarkBounty = shouldForceDarkBounty(licenseId, mods);
     const canDark = allowedLines.includes('dark_cuisine');
-    if (day >= 4 && canDark) {
+    if ((forceDarkBounty || day >= 4) && canDark) {
       const darkPool = ITEMS.filter((it) => it.line === 'dark_cuisine');
       const { item: chosen, nextPrng: p2 } = pickOne(currentPrng, darkPool);
       currentPrng = p2;
@@ -120,19 +149,20 @@ export function generateOrderForSlot(params: {
 
   let rushStepsLeft: number | undefined;
   let rushMult: number | undefined;
+  const effectiveRushMult = mods?.rushOrderMultOverride ?? LICENSE_TUNING.defaultRushMult;
   if (day >= 2 && slotType === 'quick') {
     const { value, nextPrng: pRush } = nextFloat(currentPrng);
     currentPrng = pRush;
     if (value < 0.55) {
       rushStepsLeft = 5;
-      rushMult = 1.5;
+      rushMult = effectiveRushMult;
     }
   } else if (day >= 3 && slotType === 'main') {
     const { value, nextPrng: pRush } = nextFloat(currentPrng);
     currentPrng = pRush;
     if (value < 0.35) {
       rushStepsLeft = 6;
-      rushMult = 1.5;
+      rushMult = effectiveRushMult;
     }
   }
 
@@ -190,6 +220,8 @@ export function generateOrdersForStage(params: {
   day: number;
   activeSpawners: Array<'spawner_tea' | 'spawner_alchemy'>;
   prng: PrngState;
+  licenseId?: LicenseId | null;
+  licenseModifiers?: LicenseModifiers;
 }): { orders: CustomerOrder[]; nextPrng: PrngState } {
   const slots: OrderSlotType[] = ['quick', 'main', 'bounty'];
   const orders: CustomerOrder[] = [];
@@ -203,6 +235,8 @@ export function generateOrdersForStage(params: {
       prng: currentPrng,
       orderIndex: i,
       excludeCustomerIds: orders.map((o) => o.customerId),
+      licenseId: params.licenseId,
+      licenseModifiers: params.licenseModifiers,
     });
     orders.push(res.order);
     currentPrng = res.nextPrng;
@@ -216,20 +250,21 @@ export function generateOrdersForStage(params: {
  */
 export function getCellValueMultiplier(
   cell: BoardCell,
-  preferredTopping?: ItemTopping
+  preferredTopping?: ItemTopping,
+  licenseModifiers?: LicenseModifiers
 ): number {
   let mult = 1.0;
   const terrainReady = (cell.terrainCooldown ?? 0) === 0;
   if (cell.spiritInfused && terrainReady) {
     mult *= 1.5;
   }
-  if (
-    terrainReady &&
-    cell.terrain === 'TOXIC_MIST' &&
-    cell.itemId &&
-    ITEMS_BY_ID[cell.itemId]?.line === 'dark_cuisine'
-  ) {
-    mult *= 3.0;
+  if (cell.terrain === 'TOXIC_MIST' && cell.itemId) {
+    const line = ITEMS_BY_ID[cell.itemId]?.line;
+    if (terrainReady && line === 'dark_cuisine') {
+      mult *= 3.0;
+    } else if (line && line !== 'dark_cuisine' && licenseModifiers?.toxicMistNormalItemDeliverMult) {
+      mult *= licenseModifiers.toxicMistNormalItemDeliverMult;
+    }
   }
   const toppings = cell.toppings ?? [];
   if (toppings.includes('boba')) {
@@ -341,6 +376,8 @@ export function fulfillOrder(params: {
   jokers: string[];
   recipeLevels: Record<string, number>;
   starterId: StarterId;
+  licenseId?: LicenseId | null;
+  licenseModifiers?: LicenseModifiers;
   stepsLeft: number;
   isFeverActive: boolean;
   teaBrickActive?: boolean;
@@ -349,6 +386,8 @@ export function fulfillOrder(params: {
   preferredCell?: GridCoord | null;
   prng: PrngState;
 }): FulfillOrderResult {
+  const mods =
+    params.licenseModifiers ?? resolveLicenseModifiers(params.licenseId, params.starterId);
   const targetOrder = params.orders.find((o) => o.id === params.orderId);
   if (!targetOrder) {
     return {
@@ -378,6 +417,8 @@ export function fulfillOrder(params: {
     jokers: params.jokers,
     recipeLevels: params.recipeLevels,
     starterId: params.starterId,
+    licenseId: params.licenseId,
+    licenseModifiers: mods,
     stepsLeft: params.stepsLeft,
     isFeverActive: params.isFeverActive,
     teaBrickActive: params.teaBrickActive,
@@ -387,6 +428,7 @@ export function fulfillOrder(params: {
   });
 
   const nextBoard = cloneBoard(params.board);
+  const terrainCooldownVal = getEffectiveTerrainCooldown(mods);
   for (const cell of check.matchedCells) {
     const target = nextBoard[cell.row][cell.col];
     const terrainTriggered =
@@ -395,7 +437,7 @@ export function fulfillOrder(params: {
         (target.terrain === 'TOXIC_MIST' &&
           Boolean(target.itemId && ITEMS_BY_ID[target.itemId]?.line === 'dark_cuisine')));
     if (terrainTriggered) {
-      target.terrainCooldown = 3;
+      target.terrainCooldown = terrainCooldownVal;
     }
     target.itemId = null;
     target.spiritInfused = false;
@@ -410,6 +452,8 @@ export function fulfillOrder(params: {
     excludeCustomerIds: params.orders
       .filter((o) => o.id !== params.orderId)
       .map((o) => o.customerId),
+    licenseId: params.licenseId,
+    licenseModifiers: mods,
   });
 
   const nextOrders = params.orders.map((o) =>

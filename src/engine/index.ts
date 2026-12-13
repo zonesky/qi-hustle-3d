@@ -90,3 +90,14 @@ export {
   getItemNameForDisplay,
   type FulfillOrderResult,
 } from './orders';
+
+export {
+  CURRENT_RUN_SCHEMA_VERSION,
+  drawLicenseOffers,
+  migrateRunSnapshot,
+  shouldForceDarkBounty,
+  getEffectiveJokerPrice,
+  getEffectiveShopRerollCost,
+  getEffectiveTerrainCooldown,
+  type DrawLicenseOffersResult,
+} from './licenses';
