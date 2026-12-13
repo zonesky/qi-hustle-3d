@@ -433,6 +433,8 @@ export interface EndlessScalingConfig {
   layoutRotationIds: string[];
 }
 
+import type { DifficultyBand } from './season';
+
 export interface ActiveRunSnapshot {
   schemaVersion: number;
   prngState: PrngState;
@@ -440,6 +442,9 @@ export interface ActiveRunSnapshot {
   starterId: StarterId;
   licenseId?: LicenseId | null;
   offeredLicenseIds?: LicenseId[];
+  tierAtDayStart?: number;
+  bandAtDayStart?: DifficultyBand | null;
+  seasonIdAtDayStart?: string;
   orderRefreshesLeft?: number;
   board: BoardCell[][];
   rows: number;

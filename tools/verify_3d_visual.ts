@@ -72,10 +72,21 @@ async function main() {
         pageErrors.push(`[desktop] ${err.message}`);
       });
 
-      // Check Title Shutter -> First-run License Select (3 tutorial cards, no save before pick)
+      // Check Title Shutter -> Season Band Select (3 wooden plaques + lock notice + recommended stamp) -> 2nd confirm -> License Select
       await page.goto(`${BASE_URL}/?debug=1`, { waitUntil: 'networkidle' });
       await page.waitForSelector('[data-testid="title-open-btn"]');
       await page.click('[data-testid="title-open-btn"]');
+      await page.waitForSelector('[data-testid="season-select-modal"]');
+      await page.waitForSelector('[data-testid="band-card-novice"]');
+      await page.waitForSelector('[data-testid="band-card-normal"]');
+      await page.waitForSelector('[data-testid="band-card-expert"]');
+      await page.waitForTimeout(350);
+      await page.screenshot({ path: 'qa_output/season_select_desktop.png' });
+
+      // Click Normal wooden plaque -> secondary confirm dialog -> confirm lock -> License Select modal
+      await page.click('[data-testid="band-card-normal"]');
+      await page.waitForSelector('[data-testid="season-confirm-dialog"]');
+      await page.click('[data-testid="season-confirm-btn"]');
       await page.waitForSelector('[data-testid="license-select-modal"]');
       await page.waitForSelector('[data-testid="license-card-license_shaker"]');
       await page.waitForSelector('[data-testid="license-card-license_blackmarket"]');
@@ -103,6 +114,12 @@ async function main() {
         .isDisabled();
       await page.locator('[data-testid^="license-card-"]').first().click();
       await page.waitForTimeout(250);
+
+      // Capture Desktop Season Summary Ledger modal (§8)
+      await page.goto(`${BASE_URL}/?debug=1&jump=season_summary`, { waitUntil: 'networkidle' });
+      await page.waitForSelector('[data-testid="season-summary-modal"]');
+      await page.waitForTimeout(350);
+      await page.screenshot({ path: 'qa_output/season_summary_desktop.png' });
 
       // Boot directly into playable Day 1 board via ?debug=1&jump=day_1
       await page.goto(`${BASE_URL}/?debug=1&jump=day_1`, { waitUntil: 'networkidle' });
@@ -588,10 +605,17 @@ async function main() {
         pageErrors.push(`[mobile] ${err.message}`);
       });
 
-      // Capture Mobile 390x844 License Select modal first (clean first-run context)
+      // Capture Mobile 390x844 Season Band Select -> 2nd confirm -> License Select (clean first-run context)
       await mPage.goto(`${BASE_URL}/?debug=1`, { waitUntil: 'networkidle' });
       await mPage.waitForSelector('[data-testid="title-open-btn"]');
       await mPage.click('[data-testid="title-open-btn"]');
+      await mPage.waitForSelector('[data-testid="season-select-modal"]');
+      await mPage.waitForTimeout(350);
+      await mPage.screenshot({ path: 'qa_output/season_select_mobile.png' });
+
+      await mPage.click('[data-testid="band-card-normal"]');
+      await mPage.waitForSelector('[data-testid="season-confirm-dialog"]');
+      await mPage.click('[data-testid="season-confirm-btn"]');
       await mPage.waitForSelector('[data-testid="license-select-modal"]');
       await mPage.waitForTimeout(350);
       const mobileLicenseCheck = await mPage.evaluate(() => {
@@ -847,10 +871,14 @@ async function main() {
       smPage.on('pageerror', (err) => {
         pageErrors.push(`[mobile-360] ${err.message}`);
       });
-      // Check 360x800 license modal fits one screen as well
+      // Check 360x800 season select -> 2nd confirm -> license modal fits one screen as well
       await smPage.goto(`${BASE_URL}/?debug=1`, { waitUntil: 'networkidle' });
       await smPage.waitForSelector('[data-testid="title-open-btn"]');
       await smPage.click('[data-testid="title-open-btn"]');
+      await smPage.waitForSelector('[data-testid="season-select-modal"]');
+      await smPage.click('[data-testid="band-card-normal"]');
+      await smPage.waitForSelector('[data-testid="season-confirm-dialog"]');
+      await smPage.click('[data-testid="season-confirm-btn"]');
       await smPage.waitForSelector('[data-testid="license-select-modal"]');
       await smPage.waitForTimeout(300);
       const mobile360LicenseCheck = await smPage.evaluate(() => {

@@ -5,18 +5,27 @@ import {
   getUnlockedFeaturesForDay,
   hasGuidesForDay,
 } from '../../data';
-import { cloneBoard, getPlayableCells } from '../../engine';
+import {
+  cloneBoard,
+  createInitialSeasonState,
+  getNow,
+  getPlayableCells,
+  lockSeasonBand,
+} from '../../engine';
 import {
   META_RETENTION_KEY,
   META_UNLOCKED_KEY,
   STORAGE_KEY,
   type GameSliceCreator,
   type GameStoreState,
+  buildMetaRetentionFromState,
   saveMetaRetention,
   writeAtomicSnapshot,
 } from '../storeHelpers';
 
 const CLEAR_TRANSIENT_OVERLAYS = {
+  showSeasonSelect: false,
+  showSeasonSummary: false,
   showStarterSelect: false,
   showRecipeBook: false,
   showGachaDressing: false,
@@ -46,6 +55,16 @@ export type DebugSlice = Pick<
 export const createDebugSlice: GameSliceCreator<DebugSlice> = (set, get) => ({
   debugJumpDay: (day) => {
     const targetDay = Math.max(1, Math.floor(day));
+    const cur = get();
+    if (cur.season.band === null) {
+      const locked = lockSeasonBand(cur.season, 'normal').season;
+      set({
+        season: locked,
+        selectedDifficultyTier: locked.selectedTier,
+        tierAtDayStart: locked.selectedTier,
+        bandAtDayStart: locked.band,
+      });
+    }
     get().startNewRun(get().starterId, targetDay);
     set({
       ...CLEAR_TRANSIENT_OVERLAYS,
@@ -71,6 +90,43 @@ export const createDebugSlice: GameSliceCreator<DebugSlice> = (set, get) => ({
           ...CLEAR_TRANSIENT_OVERLAYS,
           phase: 'TITLE_LOCKED',
           lastActionToast: 'Debug 跳轉：標題鐵捲門',
+        });
+        return true;
+      }
+
+      case 'season_select': {
+        set({
+          ...CLEAR_TRANSIENT_OVERLAYS,
+          phase: 'IDLE',
+          showSeasonSelect: true,
+          lastActionToast: 'Debug 跳轉：月制賽季選檔',
+        });
+        return true;
+      }
+
+      case 'season_summary': {
+        const cur = get();
+        const nowIso = getNow().toISOString();
+        const previewSummary = cur.season.lastSeasonSummary ?? {
+          seasonId: '2026-11',
+          band: cur.season.band ?? 'normal',
+          stats: {
+            daysCleared: 6,
+            clearedDays: [1, 2, 3, 4, 5, 6],
+            bestScoreByTier: { 3: 4280, 4: 9650, 5: 18400 },
+            runsPlayed: 9,
+          },
+          settledAt: nowIso,
+        };
+        set({
+          ...CLEAR_TRANSIENT_OVERLAYS,
+          phase: 'IDLE',
+          season: {
+            ...cur.season,
+            lastSeasonSummary: previewSummary,
+          },
+          showSeasonSummary: true,
+          lastActionToast: 'Debug 跳轉：賽季結算紙籤',
         });
         return true;
       }
@@ -146,6 +202,16 @@ export const createDebugSlice: GameSliceCreator<DebugSlice> = (set, get) => ({
       case 'day_7_boss':
       case 'endless': {
         const targetDay = targetId === 'day_1' ? 1 : targetId === 'day_7_boss' ? 7 : 8;
+        const cur = get();
+        if (cur.season.band === null) {
+          const locked = lockSeasonBand(cur.season, 'normal').season;
+          set({
+            season: locked,
+            selectedDifficultyTier: locked.selectedTier,
+            tierAtDayStart: locked.selectedTier,
+            bandAtDayStart: locked.band,
+          });
+        }
         get().startNewRun(get().starterId, targetDay, get().licenseId);
         const next = get();
         set({
@@ -186,16 +252,7 @@ export const createDebugSlice: GameSliceCreator<DebugSlice> = (set, get) => ({
           unlockedUiFeatures: getUnlockedFeaturesForDay(Math.max(8, s.day)),
         });
         const updated = get();
-        saveMetaRetention({
-          unlockedDifficultyTier: updated.unlockedDifficultyTier,
-          selectedDifficultyTier: updated.selectedDifficultyTier,
-          gachaTickets: updated.gachaTickets,
-          ownedCosmeticIds: updated.ownedCosmeticIds,
-          characterLoadouts: updated.characterLoadouts,
-          shopRenovations: updated.shopRenovations,
-          lastSelectedLicenseId: updated.lastSelectedLicenseId,
-          hasCompletedFirstLicensePick: updated.hasCompletedFirstLicensePick,
-        });
+        saveMetaRetention(buildMetaRetentionFromState(updated));
         get().setShowGachaDressing(true);
         set({ lastActionToast: 'Debug 跳轉：扭蛋衣櫃（已補 10 券）' });
         return true;
@@ -343,6 +400,7 @@ export const createDebugSlice: GameSliceCreator<DebugSlice> = (set, get) => ({
       window.localStorage.removeItem(META_UNLOCKED_KEY);
       window.localStorage.removeItem(META_RETENTION_KEY);
     }
+    const freshSeason = createInitialSeasonState();
     set({
       phase: 'TITLE_LOCKED',
       licenseId: null,
@@ -350,6 +408,14 @@ export const createDebugSlice: GameSliceCreator<DebugSlice> = (set, get) => ({
       licenseRerollUsed: false,
       lastSelectedLicenseId: null,
       hasCompletedFirstLicensePick: false,
+      highestClearDay: 0,
+      season: freshSeason,
+      selectedDifficultyTier: freshSeason.selectedTier,
+      tierAtDayStart: freshSeason.selectedTier,
+      bandAtDayStart: null,
+      seasonIdAtDayStart: freshSeason.seasonId,
+      showSeasonSelect: false,
+      showSeasonSummary: false,
       showStarterSelect: false,
     });
   },

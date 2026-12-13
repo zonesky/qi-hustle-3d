@@ -25,9 +25,11 @@ import type {
   ScoreBreakdown,
   StarterId,
 } from '../types/board';
+import type { DifficultyBand } from '../types/season';
 import { cloneBoard, getPlayableCells } from './board';
 import { getEffectiveTerrainCooldown, shouldForceDarkBounty } from './licenses';
 import { nextFloat, pickOne, shuffleArray } from './prng';
+import { featureGate } from './season';
 import { calculateOrderScore } from './scoring';
 
 const CUSTOMERS = [
@@ -135,7 +137,9 @@ export function shouldGenerateBountyErrand(params: {
   bountyRefreshCount: number;
   licenseId?: LicenseId | null;
   licenseModifiers?: LicenseModifiers;
+  band?: DifficultyBand | null;
 }): boolean {
+  if (!featureGate(params.band ?? 'normal', 'smallErrand')) return false;
   if (params.day < ERRAND_TUNING.startDay) return false;
   if (shouldForceDarkBounty(params.licenseId, params.licenseModifiers)) return false;
   return params.bountyRefreshCount % 2 === 1;
@@ -153,6 +157,7 @@ export function generateOrderForSlot(params: {
   bountyRefreshCount?: number;
   usedErrandKindsToday?: readonly ErrandKind[];
   lastErrandKind?: ErrandKind | null;
+  band?: DifficultyBand | null;
 }): { order: CustomerOrder; nextPrng: PrngState; pickedErrandKind?: ErrandKind } {
   const {
     slotType,
@@ -166,6 +171,7 @@ export function generateOrderForSlot(params: {
     bountyRefreshCount = 0,
     usedErrandKindsToday = [],
     lastErrandKind = null,
+    band = 'normal',
   } = params;
   const mods = licenseModifiers ?? (licenseId ? resolveLicenseModifiers(licenseId) : undefined);
   const allowedLines = getAllowedItemLines(activeSpawners);
@@ -187,6 +193,7 @@ export function generateOrderForSlot(params: {
       bountyRefreshCount,
       licenseId,
       licenseModifiers: mods,
+      band,
     })
   ) {
     const unused = ALL_ERRAND_KINDS.filter((k) => !usedErrandKindsToday.includes(k));
@@ -346,6 +353,7 @@ export function generateOrdersForStage(params: {
   prng: PrngState;
   licenseId?: LicenseId | null;
   licenseModifiers?: LicenseModifiers;
+  band?: DifficultyBand | null;
 }): { orders: CustomerOrder[]; nextPrng: PrngState } {
   const slots: OrderSlotType[] = ['quick', 'main', 'bounty'];
   const orders: CustomerOrder[] = [];
@@ -361,6 +369,7 @@ export function generateOrdersForStage(params: {
       excludeCustomerIds: orders.map((o) => o.customerId),
       licenseId: params.licenseId,
       licenseModifiers: params.licenseModifiers,
+      band: params.band,
     });
     orders.push(res.order);
     currentPrng = res.nextPrng;
@@ -512,10 +521,12 @@ export function fulfillOrder(params: {
   preferredCell?: GridCoord | null;
   bountyRefreshCount?: number;
   usedErrandKindsToday?: readonly ErrandKind[];
+  band?: DifficultyBand | null;
   prng: PrngState;
 }): FulfillOrderResult {
   const bountyRefreshCount = params.bountyRefreshCount ?? 0;
   const usedErrandKindsToday = [...(params.usedErrandKindsToday ?? [])];
+  const band = params.band ?? 'normal';
   const mods =
     params.licenseModifiers ?? resolveLicenseModifiers(params.licenseId, params.starterId);
   const targetOrder = params.orders.find((o) => o.id === params.orderId);
@@ -594,6 +605,7 @@ export function fulfillOrder(params: {
     bountyRefreshCount: nextBountyRefreshCount,
     usedErrandKindsToday,
     lastErrandKind: usedErrandKindsToday[usedErrandKindsToday.length - 1] ?? null,
+    band,
   });
 
   const nextUsedErrandKinds = replacement.pickedErrandKind
@@ -648,6 +660,7 @@ export function evaluateErrandEvent(params: {
   usedErrandKindsToday: readonly ErrandKind[];
   licenseId?: LicenseId | null;
   licenseModifiers?: LicenseModifiers;
+  band?: DifficultyBand | null;
 }): EvaluateErrandResult {
   const {
     orders,
@@ -659,6 +672,7 @@ export function evaluateErrandEvent(params: {
     usedErrandKindsToday,
     licenseId,
     licenseModifiers,
+    band = 'normal',
   } = params;
 
   const errandOrderIdx = orders.findIndex(
@@ -740,6 +754,7 @@ export function evaluateErrandEvent(params: {
       bountyRefreshCount: nextBountyRefreshCount,
       usedErrandKindsToday,
       lastErrandKind: errand.kind,
+      band,
     });
     const nextUsed = replacement.pickedErrandKind
       ? [...usedErrandKindsToday, replacement.pickedErrandKind]

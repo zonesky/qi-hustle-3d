@@ -8,6 +8,7 @@ import {
   LICENSES_BY_ID,
   LICENSE_TUNING,
   STAGES_BY_DAY,
+  getDifficultyTier,
   resolveLicenseModifiers,
 } from '../src/data';
 import {
@@ -156,6 +157,8 @@ async function runTests() {
     fakeWindow.localStorage.clear();
     useGameStore.getState().debugClearSave();
     useGameStore.getState().unlockShutter();
+    assert.equal(useGameStore.getState().showSeasonSelect, true);
+    useGameStore.getState().selectSeasonBand('normal');
 
     const s0 = useGameStore.getState();
     assert.equal(s0.showStarterSelect, true);
@@ -192,6 +195,7 @@ async function runTests() {
     fakeWindow.localStorage.clear();
     useGameStore.getState().debugClearSave();
     useGameStore.getState().unlockShutter();
+    useGameStore.getState().selectSeasonBand('normal');
     useGameStore.getState().selectLicenseAndStart('license_blackmarket');
     // Skip Day 1 intro dialogue so snapshot is written
     useGameStore.getState().skipDialogue();
@@ -723,9 +727,12 @@ async function runTests() {
 
     useGameStore.getState().selectLicenseAndStart('license_capital');
     useGameStore.getState().skipDialogue();
+    const capitalTierMult = getDifficultyTier(
+      useGameStore.getState().selectedDifficultyTier
+    ).targetScoreMult;
     assert.equal(
       useGameStore.getState().targetScore,
-      Math.round(STAGES_BY_DAY[1].targetScore * 1.1)
+      Math.round(STAGES_BY_DAY[1].targetScore * capitalTierMult * 1.1)
     );
 
     // Verify shop reroll costs 0 gold and joker costs -20% in store

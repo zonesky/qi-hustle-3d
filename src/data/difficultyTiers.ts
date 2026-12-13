@@ -1,3 +1,6 @@
+import type { DifficultyBand, DifficultyBandConfig } from '../types/season';
+import { SEASON_TUNING } from './tuning';
+
 export interface DifficultyTierConfig {
   tier: number;
   title: string;
@@ -5,6 +8,69 @@ export interface DifficultyTierConfig {
   stepModifier: number;
   ticketReward: number;
   description: string;
+}
+
+export const SEASON_COPY = {
+  modalTitle: '登記本月營業檔位',
+  modalSubtitle: '本月只能打這一檔喔，下個月結算後可重選。',
+  separatePoolNotice: '排行榜與扭蛋將依所選檔位分開計算。',
+  confirmWarning: '選了本月不能換，確定要鎖定這一檔嗎？',
+  recommendedStamp: '建議檔位',
+  summaryClosingLines: [
+    '這個月洞府房租差點繳不出來，結果還是撐過去了！',
+    '上界發電實習先等等，咱們巷口茶舖生意才剛起飛。',
+    '波波算完帳差點翻白眼，但靈石袋還算有份量。',
+    '這個月也活下來了，下個月再一起拚翻桌！',
+  ] as const,
+} as const;
+
+export const DIFFICULTY_BANDS: DifficultyBandConfig[] = [
+  {
+    id: 'novice',
+    name: '巷口新攤',
+    shortName: '新手檔',
+    tierRangeLabel: `難度 ${SEASON_TUNING.bandTierRange.novice.min}–${SEASON_TUNING.bandTierRange.novice.max} 階`,
+    minTier: SEASON_TUNING.bandTierRange.novice.min,
+    maxTier: SEASON_TUNING.bandTierRange.novice.max,
+    defaultTier: SEASON_TUNING.defaultTierByBand.novice,
+    tagline: '適合剛開張暖手，先把合併跟交單練順。',
+    flavorText: '波波先陪你熟悉茶舖，月底租金別太緊張。',
+    lockNotice: '週末僅開輕鬆劇情，不打排位賽。',
+  },
+  {
+    id: 'normal',
+    name: '街坊老店',
+    shortName: '普通檔',
+    tierRangeLabel: `難度 ${SEASON_TUNING.bandTierRange.normal.min}–${SEASON_TUNING.bandTierRange.normal.max} 階`,
+    minTier: SEASON_TUNING.bandTierRange.normal.min,
+    maxTier: SEASON_TUNING.bandTierRange.normal.max,
+    defaultTier: SEASON_TUNING.defaultTierByBand.normal,
+    tagline: '完整巷口營業節奏，熟客點單有挑戰。',
+    flavorText: '阿宏說這檔最剛好，業績跟獎池都很穩。',
+    lockNotice: '完整開放系統與週末排位活動。',
+  },
+  {
+    id: 'expert',
+    name: '宗門指定',
+    shortName: '高端檔',
+    tierRangeLabel: `難度 ${SEASON_TUNING.bandTierRange.expert.min}–${SEASON_TUNING.bandTierRange.expert.max} 階`,
+    minTier: SEASON_TUNING.bandTierRange.expert.min,
+    maxTier: SEASON_TUNING.bandTierRange.expert.max,
+    defaultTier: SEASON_TUNING.defaultTierByBand.expert,
+    tagline: '高壓 6–8 階目標，拚翻桌跟榜首榮譽。',
+    flavorText: '丹尼笑說敢簽這檔才算高手，別喊手軟。',
+    lockNotice: '直上 6–8 階高壓試煉，爭奪宗門榜首。',
+  },
+];
+
+export const DIFFICULTY_BANDS_BY_ID: Record<DifficultyBand, DifficultyBandConfig> =
+  Object.fromEntries(DIFFICULTY_BANDS.map((b) => [b.id, b])) as Record<
+    DifficultyBand,
+    DifficultyBandConfig
+  >;
+
+export function getDifficultyBandConfig(band: DifficultyBand): DifficultyBandConfig {
+  return DIFFICULTY_BANDS_BY_ID[band] ?? DIFFICULTY_BANDS_BY_ID.normal;
 }
 
 export const DIFFICULTY_TIERS: DifficultyTierConfig[] = [

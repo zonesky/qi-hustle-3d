@@ -13,6 +13,7 @@ import {
   applyThunderStrike,
   consumeSpecialBrewSkill,
   evaluateErrandEvent,
+  featureGate,
   getOverdraftConfig,
   mergeOrSwapCells,
   moveGoblin,
@@ -26,7 +27,13 @@ import {
   triggerMergeGroupCluster,
   type IceSpreadEvent,
 } from '../../engine';
-import type { BoardCell, LicenseId, PrngState, StarterId } from '../../types/board';
+import type {
+  BoardCell,
+  LicenseId,
+  PrngState,
+  StarterId,
+} from '../../types/board';
+import type { DifficultyBand } from '../../types/season';
 import { audioManager, resolveStageBgm } from '../../audio/audioManager';
 import {
   type GameSliceCreator,
@@ -56,7 +63,8 @@ function runStepTickMechanics(
   nextTick: number,
   day: number,
   starterId: StarterId,
-  licenseId: LicenseId | null
+  licenseId: LicenseId | null,
+  band: DifficultyBand | null = 'normal'
 ): StepTickResult {
   let currentBoard = tickBoardTerrainCooldowns(board);
   let currentPrng = prng;
@@ -126,13 +134,19 @@ function runStepTickMechanics(
     }
   }
 
-  const iceTick = tickBoardIceCountdownAndSpread(currentBoard);
-  currentBoard = iceTick.board;
-  if (iceTick.spreadEvents.length > 0) {
-    audioManager.playSfx('sfx_ice_crack');
-    toasts.push('❄️ 冰塊擴散了！相鄰合併可敲裂解凍');
-  } else if (iceTick.hasUrgentOneStepIce) {
-    audioManager.playSfx('sfx_ice_crack', { comboStep: 1 });
+  let iceSpreadEvents: IceSpreadEvent[] = [];
+  let hasUrgentOneStepIce = false;
+  if (featureGate(band, 'iceSpread')) {
+    const iceTick = tickBoardIceCountdownAndSpread(currentBoard);
+    currentBoard = iceTick.board;
+    iceSpreadEvents = iceTick.spreadEvents;
+    hasUrgentOneStepIce = iceTick.hasUrgentOneStepIce;
+    if (iceTick.spreadEvents.length > 0) {
+      audioManager.playSfx('sfx_ice_crack');
+      toasts.push('❄️ 冰塊擴散了！相鄰合併可敲裂解凍');
+    } else if (iceTick.hasUrgentOneStepIce) {
+      audioManager.playSfx('sfx_ice_crack', { comboStep: 1 });
+    }
   }
 
   return {
@@ -141,8 +155,8 @@ function runStepTickMechanics(
     bonusScore,
     discoveredIds,
     toast: toasts[0] ?? null,
-    iceSpreadEvents: iceTick.spreadEvents,
-    hasUrgentOneStepIce: iceTick.hasUrgentOneStepIce,
+    iceSpreadEvents,
+    hasUrgentOneStepIce,
   };
 }
 
@@ -169,7 +183,15 @@ export type BoardSlice = Pick<
 export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
   startDragging: (row, col) => {
     const state = get();
-    if (state.phase !== 'IDLE' || state.showStarterSelect || state.iceSpreadAnim) return;
+    if (
+      state.phase !== 'IDLE' ||
+      state.showSeasonSelect ||
+      state.showSeasonSummary ||
+      state.showStarterSelect ||
+      state.iceSpreadAnim
+    ) {
+      return;
+    }
     set({
       phase: 'DRAGGING',
       draggingFrom: { row, col },
@@ -190,7 +212,15 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
 
   tapCell: (row, col) => {
     const state = get();
-    if (state.phase !== 'IDLE' || state.showStarterSelect || state.iceSpreadAnim) return;
+    if (
+      state.phase !== 'IDLE' ||
+      state.showSeasonSelect ||
+      state.showSeasonSummary ||
+      state.showStarterSelect ||
+      state.iceSpreadAnim
+    ) {
+      return;
+    }
     const cell = state.board[row]?.[col];
     if (!cell || cell.terrain === 'VOID') {
       set({ inspectedTarget: null, selectedOrderId: null });
@@ -270,7 +300,8 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
         nextTick,
         state.day,
         state.starterId,
-        state.licenseId
+        state.licenseId,
+        state.bandAtDayStart
       );
       const comboTapRes =
         isFreeFeverSpawn && !mods.forceBreakComboOnSpawnerTap
@@ -298,6 +329,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
         usedErrandKindsToday: state.usedErrandKindsToday,
         licenseId: state.licenseId,
         licenseModifiers: mods,
+        band: state.bandAtDayStart,
       });
       if (errandRes.completedErrand) {
         audioManager.playSfx('sfx_coin_cascade');
@@ -422,6 +454,8 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
     const state = get();
     if (
       (state.phase !== 'DRAGGING' && state.phase !== 'IDLE') ||
+      state.showSeasonSelect ||
+      state.showSeasonSummary ||
       state.showStarterSelect ||
       state.iceSpreadAnim
     ) {
@@ -518,6 +552,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
         usedErrandKindsToday: errandUsedKinds,
         licenseId: state.licenseId,
         licenseModifiers: mods,
+        band: state.bandAtDayStart,
       });
       errandOrders = skipEval.orders;
       errandBountyRefreshCount = skipEval.bountyRefreshCount;
@@ -542,6 +577,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
         usedErrandKindsToday: errandUsedKinds,
         licenseId: state.licenseId,
         licenseModifiers: mods,
+        band: state.bandAtDayStart,
       });
       errandOrders = obsEval.orders;
       errandBountyRefreshCount = obsEval.bountyRefreshCount;
@@ -655,7 +691,15 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
 
   triggerGroupMerge: (row, col, mode, selectedCoords) => {
     const state = get();
-    if (state.phase !== 'IDLE' || state.showStarterSelect || state.iceSpreadAnim) return;
+    if (
+      state.phase !== 'IDLE' ||
+      state.showSeasonSelect ||
+      state.showSeasonSummary ||
+      state.showStarterSelect ||
+      state.iceSpreadAnim
+    ) {
+      return;
+    }
     const dayFeatures = getUnlockedFeaturesForDay(state.day);
     if (!dayFeatures.includes('group_merge_3_5')) return;
 
@@ -704,6 +748,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
             usedErrandKindsToday: state.usedErrandKindsToday,
             licenseId: state.licenseId,
             licenseModifiers: mods,
+            band: state.bandAtDayStart,
           })
         : null;
     if (gmErrand?.completedErrand) {
@@ -782,7 +827,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
 
   recycleItem: (row, col) => {
     const state = get();
-    if (state.showStarterSelect || state.iceSpreadAnim) return;
+    if (state.showSeasonSelect || state.showSeasonSummary || state.showStarterSelect || state.iceSpreadAnim) return;
     const res = recycleCell(state.board, row, col);
     if (!res.success) {
       set({
@@ -807,6 +852,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       usedErrandKindsToday: state.usedErrandKindsToday,
       licenseId: state.licenseId,
       licenseModifiers: mods,
+      band: state.bandAtDayStart,
     });
     const { maxOverdraftSteps } = getOverdraftConfig(state.jokers);
     const sl = applySoftlockCheck(
@@ -845,7 +891,15 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
 
   drinkSpecialBrew: (row, col) => {
     const state = get();
-    if (state.phase !== 'IDLE' || state.showStarterSelect || state.iceSpreadAnim) return false;
+    if (
+      state.phase !== 'IDLE' ||
+      state.showSeasonSelect ||
+      state.showSeasonSummary ||
+      state.showStarterSelect ||
+      state.iceSpreadAnim
+    ) {
+      return false;
+    }
     if (!getUnlockedFeaturesForDay(state.day).includes('special_brew_skills')) {
       return false;
     }
@@ -884,6 +938,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
             usedErrandKindsToday: state.usedErrandKindsToday,
             licenseId: state.licenseId,
             licenseModifiers: brewMods,
+            band: state.bandAtDayStart,
           })
         : null;
     if (brewErrand?.completedErrand) {
@@ -955,6 +1010,8 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
     const state = get();
     if (
       state.phase !== 'IDLE' ||
+      state.showSeasonSelect ||
+      state.showSeasonSummary ||
       state.showStarterSelect ||
       state.feverCharge < 100 ||
       state.feverRemainingMs > 0

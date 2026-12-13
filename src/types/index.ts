@@ -1,4 +1,5 @@
 export * from './board';
+export * from './season';
 export * from './narrative';
 export * from './cosmetics';
 export * from './audio';

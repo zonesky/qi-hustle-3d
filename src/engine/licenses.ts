@@ -4,6 +4,7 @@ import {
   LICENSES,
   LICENSES_BY_ID,
   LICENSE_TUNING,
+  SEASON_TUNING,
   isLicenseId,
   mapLegacyStarterToLicenseId,
   resolveLicenseModifiers,
@@ -15,8 +16,9 @@ import type {
   PrngState,
 } from '../types/board';
 import { pickOne, shuffleArray } from './prng';
+import { clampTierToBand, currentSeasonId, isDifficultyBand } from './season';
 
-export const CURRENT_RUN_SCHEMA_VERSION = 2;
+export const CURRENT_RUN_SCHEMA_VERSION = 3;
 
 export interface DrawLicenseOffersResult {
   offeredLicenseIds: LicenseId[];
@@ -84,13 +86,18 @@ export function drawLicenseOffers(params: {
 }
 
 /**
- * Migrate v1 snapshots to v2 (adding licenseId & offeredLicenseIds).
- * Returns null if snapshot is invalid or unsupported version.
+ * Migrate v1/v2 snapshots to v3 (adding licenseId, offeredLicenseIds, and
+ * tierAtDayStart / bandAtDayStart / seasonIdAtDayStart).
+ * - Legacy v1/v2 runs receive `bandAtDayStart: null` so the in-progress day finishes
+ *   under legacy rules without mid-day disruption (§3.3).
+ * - Idempotent: migrating the same snapshot twice yields identical output.
  */
-export function migrateRunSnapshot(raw: unknown): ActiveRunSnapshot | null {
+export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRunSnapshot | null {
   if (!raw || typeof raw !== 'object') return null;
   const snap = raw as Partial<ActiveRunSnapshot>;
   if (!Array.isArray(snap.board)) return null;
+
+  const fallbackSeasonId = currentSeasonId(now);
 
   if (snap.schemaVersion === CURRENT_RUN_SCHEMA_VERSION) {
     const licenseId = isLicenseId(snap.licenseId)
@@ -100,11 +107,49 @@ export function migrateRunSnapshot(raw: unknown): ActiveRunSnapshot | null {
       Array.isArray(snap.offeredLicenseIds) && snap.offeredLicenseIds.every(isLicenseId)
         ? snap.offeredLicenseIds
         : [licenseId];
+    const bandAtDayStart = isDifficultyBand(snap.bandAtDayStart) ? snap.bandAtDayStart : null;
+    const rawTier =
+      typeof snap.tierAtDayStart === 'number' && Number.isFinite(snap.tierAtDayStart)
+        ? Math.floor(snap.tierAtDayStart)
+        : SEASON_TUNING.defaultTierByBand.normal;
+    const tierAtDayStart = bandAtDayStart
+      ? clampTierToBand(rawTier, bandAtDayStart)
+      : Math.min(8, Math.max(1, rawTier));
+    const seasonIdAtDayStart =
+      typeof snap.seasonIdAtDayStart === 'string' && /^\d{4}-\d{2}$/.test(snap.seasonIdAtDayStart)
+        ? snap.seasonIdAtDayStart
+        : fallbackSeasonId;
     return {
       ...(snap as ActiveRunSnapshot),
       schemaVersion: CURRENT_RUN_SCHEMA_VERSION,
       licenseId,
       offeredLicenseIds,
+      bandAtDayStart,
+      tierAtDayStart,
+      seasonIdAtDayStart,
+    };
+  }
+
+  if (snap.schemaVersion === 2) {
+    const licenseId = isLicenseId(snap.licenseId)
+      ? snap.licenseId
+      : mapLegacyStarterToLicenseId(snap.starterId);
+    const offeredLicenseIds =
+      Array.isArray(snap.offeredLicenseIds) && snap.offeredLicenseIds.every(isLicenseId)
+        ? snap.offeredLicenseIds
+        : [licenseId];
+    const rawTier =
+      typeof snap.tierAtDayStart === 'number' && Number.isFinite(snap.tierAtDayStart)
+        ? Math.min(8, Math.max(1, Math.floor(snap.tierAtDayStart)))
+        : SEASON_TUNING.defaultTierByBand.normal;
+    return {
+      ...(snap as ActiveRunSnapshot),
+      schemaVersion: CURRENT_RUN_SCHEMA_VERSION,
+      licenseId,
+      offeredLicenseIds,
+      bandAtDayStart: null,
+      tierAtDayStart: rawTier,
+      seasonIdAtDayStart: fallbackSeasonId,
     };
   }
 
@@ -116,6 +161,9 @@ export function migrateRunSnapshot(raw: unknown): ActiveRunSnapshot | null {
       schemaVersion: CURRENT_RUN_SCHEMA_VERSION,
       licenseId: mappedLicenseId,
       offeredLicenseIds: [mappedLicenseId],
+      bandAtDayStart: null,
+      tierAtDayStart: SEASON_TUNING.defaultTierByBand.normal,
+      seasonIdAtDayStart: fallbackSeasonId,
       orderRefreshesLeft: snap.orderRefreshesLeft ?? mods.freeOrderRefreshesPerStage ?? 0,
     };
   }

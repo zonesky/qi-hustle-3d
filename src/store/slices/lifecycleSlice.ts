@@ -14,14 +14,19 @@ import {
 } from '../../data';
 import {
   applyThunderStrike,
+  clampTierToBand,
   cloneBoard,
   createPrng,
   drawLicenseOffers,
+  ensureSeasonCurrent,
   generateOrdersForStage,
   getPlayableCells,
   initializeStageBoard,
+  isTierAllowed,
+  lockSeasonBand,
   migrateRunSnapshot,
   normalizeBoardIceCountdowns,
+  recordSeasonRunStart,
 } from '../../engine';
 import { audioManager } from '../../audio/audioManager';
 import {
@@ -30,9 +35,11 @@ import {
   STORAGE_KEY,
   type GameSliceCreator,
   type GameStoreState,
+  buildMetaRetentionFromState,
   checkImmediateSettlement,
   extractBoardItemIds,
   getEffectiveSpawners,
+  isMidDayInProgress,
   loadMetaRetention,
   loadMetaUnlocked,
   mergeDiscoveredItems,
@@ -62,6 +69,9 @@ export type LifecycleSlice = Pick<
   | 'setActionToast'
   | 'setShowRecipeBook'
   | 'setShowGachaDressing'
+  | 'ensureSeasonRollover'
+  | 'selectSeasonBand'
+  | 'dismissSeasonSummary'
   | 'selectDifficultyTier'
   | 'triggerStreetEventReward'
   | 'dismissDayGuide'
@@ -73,76 +83,110 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
   hydrateFromStorage: () => {
     if (typeof window === 'undefined' || !window.localStorage) return;
     const meta = loadMetaRetention();
+    let hasValidActiveRun = false;
+    let parsedSnap: ReturnType<typeof migrateRunSnapshot> = null;
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        parsedSnap = migrateRunSnapshot(JSON.parse(raw));
+        hasValidActiveRun = Boolean(parsedSnap);
+      }
+    } catch {
+      parsedSnap = null;
+      hasValidActiveRun = false;
+    }
+
+    // Checkpoint 1 (App boot): ensureSeasonCurrent (defer settlement if an active day is in progress)
+    const rollover = ensureSeasonCurrent(meta.season, undefined, {
+      isDayInProgress: hasValidActiveRun,
+    });
+    const activeSeason = rollover.season;
+    const effectiveSelectedTier = activeSeason.band
+      ? clampTierToBand(activeSeason.selectedTier, activeSeason.band)
+      : activeSeason.selectedTier;
+
     set({
       unlockedDifficultyTier: meta.unlockedDifficultyTier,
-      selectedDifficultyTier: meta.selectedDifficultyTier,
+      selectedDifficultyTier: effectiveSelectedTier,
+      highestClearDay: meta.highestClearDay,
+      season: activeSeason,
+      tierAtDayStart: effectiveSelectedTier,
+      bandAtDayStart: activeSeason.band,
+      seasonIdAtDayStart: activeSeason.seasonId,
       gachaTickets: meta.gachaTickets,
       ownedCosmeticIds: meta.ownedCosmeticIds,
       characterLoadouts: meta.characterLoadouts,
       shopRenovations: meta.shopRenovations,
       lastSelectedLicenseId: meta.lastSelectedLicenseId ?? null,
       hasCompletedFirstLicensePick: Boolean(meta.hasCompletedFirstLicensePick),
+      showSeasonSummary: Boolean(rollover.settledSummary),
     });
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (!raw) return;
-      const snap = migrateRunSnapshot(JSON.parse(raw));
-      if (!snap) return;
-      const resolvedLicenseId = snap.licenseId ?? mapLegacyStarterToLicenseId(snap.starterId);
-      const mods = resolveLicenseModifiers(resolvedLicenseId, snap.starterId);
-      set({
-        prngState: snap.prngState,
-        day: snap.day,
-        starterId: snap.starterId,
-        licenseId: resolvedLicenseId,
-        offeredLicenseIds: snap.offeredLicenseIds ?? [resolvedLicenseId],
-        licenseRerollUsed: false,
-        orderRefreshesLeft: snap.orderRefreshesLeft ?? mods.freeOrderRefreshesPerStage ?? 0,
-        board: normalizeBoardIceCountdowns(snap.board),
-        rows: snap.rows,
-        cols: snap.cols,
-        jokers: snap.jokers,
-        stepsLeft: snap.stepsLeft,
-        stageScore: snap.stageScore,
-        targetScore: snap.targetScore,
-        shopGold: snap.shopGold,
-        orders: snap.orders,
-        bountyRefreshCount: snap.bountyRefreshCount ?? 0,
-        usedErrandKindsToday: Array.isArray(snap.usedErrandKindsToday)
-          ? snap.usedErrandKindsToday
-          : [],
-        recipeLevels: snap.recipeLevels,
-        feverCharge: snap.feverCharge,
-        flipTableUsed: snap.flipTableUsed,
-        prdByproductMisses: snap.prdByproductMisses,
-        prdShopRerollMisses: snap.prdShopRerollMisses,
-        unlockedUiFeatures: snap.unlockedUiFeatures,
-        discoveredItemIds: mergeDiscoveredItems(
-          Array.isArray(snap.discoveredItemIds)
-            ? snap.discoveredItemIds
-            : DEFAULT_DISCOVERED_ITEMS,
-          extractBoardItemIds(snap.board)
-        ),
-        seenGuideDays: Array.isArray(snap.seenGuideDays) ? snap.seenGuideDays : [],
-        maxJokerSlots: snap.maxJokerSlots ?? DEFAULT_MAX_JOKER_SLOTS,
-        pendingBoosters: Array.isArray(snap.pendingBoosters)
-          ? snap.pendingBoosters.filter((id) => Boolean(SHOP_BOOSTERS_BY_ID[id]))
-          : [],
-        activeInsuranceSteps: snap.activeInsuranceSteps ?? 0,
-        teaBrickCharges: snap.teaBrickCharges ?? 0,
-        streetEventsTriggeredToday: snap.streetEventsTriggeredToday ?? 0,
-        overdraftStepsUsed: snap.overdraftStepsUsed ?? 0,
-        comboCount: snap.comboCount ?? 0,
-        stepRefundsThisStage: snap.stepRefundsThisStage ?? 0,
-        feverRemainingMs: 0,
-        feverFreeSpawnsLeft: 0,
-        freeMovesLeft: snap.freeMovesLeft ?? 3,
-        lastMergeFx: null,
-        iceSpreadAnim: null,
-      });
-    } catch {
-      // Corrupted save fallback
+
+    if (rollover.changed) {
+      saveMetaRetention(
+        buildMetaRetentionFromState(get(), {
+          season: activeSeason,
+          selectedDifficultyTier: effectiveSelectedTier,
+        })
+      );
     }
+
+    if (!parsedSnap) return;
+    const resolvedLicenseId = parsedSnap.licenseId ?? mapLegacyStarterToLicenseId(parsedSnap.starterId);
+    const mods = resolveLicenseModifiers(resolvedLicenseId, parsedSnap.starterId);
+    set({
+      prngState: parsedSnap.prngState,
+      day: parsedSnap.day,
+      starterId: parsedSnap.starterId,
+      licenseId: resolvedLicenseId,
+      offeredLicenseIds: parsedSnap.offeredLicenseIds ?? [resolvedLicenseId],
+      tierAtDayStart: parsedSnap.tierAtDayStart ?? effectiveSelectedTier,
+      bandAtDayStart: parsedSnap.bandAtDayStart ?? null,
+      seasonIdAtDayStart: parsedSnap.seasonIdAtDayStart ?? activeSeason.seasonId,
+      licenseRerollUsed: false,
+      orderRefreshesLeft: parsedSnap.orderRefreshesLeft ?? mods.freeOrderRefreshesPerStage ?? 0,
+      board: normalizeBoardIceCountdowns(parsedSnap.board),
+      rows: parsedSnap.rows,
+      cols: parsedSnap.cols,
+      jokers: parsedSnap.jokers,
+      stepsLeft: parsedSnap.stepsLeft,
+      stageScore: parsedSnap.stageScore,
+      targetScore: parsedSnap.targetScore,
+      shopGold: parsedSnap.shopGold,
+      orders: parsedSnap.orders,
+      bountyRefreshCount: parsedSnap.bountyRefreshCount ?? 0,
+      usedErrandKindsToday: Array.isArray(parsedSnap.usedErrandKindsToday)
+        ? parsedSnap.usedErrandKindsToday
+        : [],
+      recipeLevels: parsedSnap.recipeLevels,
+      feverCharge: parsedSnap.feverCharge,
+      flipTableUsed: parsedSnap.flipTableUsed,
+      prdByproductMisses: parsedSnap.prdByproductMisses,
+      prdShopRerollMisses: parsedSnap.prdShopRerollMisses,
+      unlockedUiFeatures: parsedSnap.unlockedUiFeatures,
+      discoveredItemIds: mergeDiscoveredItems(
+        Array.isArray(parsedSnap.discoveredItemIds)
+          ? parsedSnap.discoveredItemIds
+          : DEFAULT_DISCOVERED_ITEMS,
+        extractBoardItemIds(parsedSnap.board)
+      ),
+      seenGuideDays: Array.isArray(parsedSnap.seenGuideDays) ? parsedSnap.seenGuideDays : [],
+      maxJokerSlots: parsedSnap.maxJokerSlots ?? DEFAULT_MAX_JOKER_SLOTS,
+      pendingBoosters: Array.isArray(parsedSnap.pendingBoosters)
+        ? parsedSnap.pendingBoosters.filter((id) => Boolean(SHOP_BOOSTERS_BY_ID[id]))
+        : [],
+      activeInsuranceSteps: parsedSnap.activeInsuranceSteps ?? 0,
+      teaBrickCharges: parsedSnap.teaBrickCharges ?? 0,
+      streetEventsTriggeredToday: parsedSnap.streetEventsTriggeredToday ?? 0,
+      overdraftStepsUsed: parsedSnap.overdraftStepsUsed ?? 0,
+      comboCount: parsedSnap.comboCount ?? 0,
+      stepRefundsThisStage: parsedSnap.stepRefundsThisStage ?? 0,
+      feverRemainingMs: 0,
+      feverFreeSpawnsLeft: 0,
+      freeMovesLeft: parsedSnap.freeMovesLeft ?? 3,
+      lastMergeFx: null,
+      iceSpreadAnim: null,
+    });
   },
 
   unlockShutter: () => {
@@ -166,6 +210,8 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       set({
         phase: 'IDLE',
         audioUnlocked: true,
+        showSeasonSelect: false,
+        showSeasonSummary: false,
         showStarterSelect: false,
         activeDayGuideDay: openGuide,
       });
@@ -177,13 +223,42 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       return;
     }
 
-    // No save: draw 3 licenses first before Day 1 dialogue; do NOT write snapshot until picked
-    const isFirstRun = !state.hasCompletedFirstLicensePick;
+    // Checkpoint 2 (Before starting a day): ensureSeasonCurrent
+    const settled = get().ensureSeasonRollover();
+    const latest = get();
+    if (settled || latest.showSeasonSummary) {
+      set({
+        phase: 'IDLE',
+        audioUnlocked: true,
+        showSeasonSummary: true,
+        showSeasonSelect: false,
+        showStarterSelect: false,
+        activeEpisode: null,
+        activeDayGuideDay: null,
+      });
+      return;
+    }
+
+    // No active run & band not locked -> open Season Band Selection first (no snapshot written yet)
+    if (latest.season.band === null) {
+      set({
+        phase: 'IDLE',
+        audioUnlocked: true,
+        showSeasonSelect: true,
+        showStarterSelect: false,
+        activeEpisode: null,
+        activeDayGuideDay: null,
+      });
+      return;
+    }
+
+    // All bands (novice/normal/expert) proceed to License Draft before Day 1 dialogue (§3.3)
+    const isFirstRun = !latest.hasCompletedFirstLicensePick;
     const drawSeedPrng = createPrng(`qi-hustle-license-${Date.now()}`);
     const drawRes = drawLicenseOffers({
       prng: drawSeedPrng,
       isFirstRun,
-      excludeLicenseId: state.lastSelectedLicenseId,
+      excludeLicenseId: latest.lastSelectedLicenseId,
     });
     set({
       phase: 'IDLE',
@@ -192,6 +267,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       offeredLicenseIds: drawRes.offeredLicenseIds,
       licenseRerollUsed: false,
       prngState: drawRes.prng,
+      showSeasonSelect: false,
       showStarterSelect: true,
       activeEpisode: null,
       activeDayGuideDay: null,
@@ -199,6 +275,19 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
   },
 
   startNewRun: (starterId, startDay = 1, licenseId = null) => {
+    // Checkpoint 2 (Before starting a day): ensure season current & band locked (§4.1, §4.2)
+    const rolled = get().ensureSeasonRollover();
+    const curState = get();
+    if (rolled || curState.showSeasonSummary) {
+      set({ showSeasonSummary: true, showSeasonSelect: false, showStarterSelect: false });
+      return;
+    }
+    if (curState.season.band === null) {
+      set({ showSeasonSelect: true, showStarterSelect: false });
+      return;
+    }
+
+    const activeBand = curState.season.band;
     const effectiveLicenseId = licenseId ?? mapLegacyStarterToLicenseId(starterId);
     const licenseDef = LICENSES_BY_ID[effectiveLicenseId];
     const resolvedStarterId = licenseDef?.legacyStarterId ?? starterId;
@@ -222,6 +311,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       prng: built.prng,
       licenseId: effectiveLicenseId,
       licenseModifiers: mods,
+      band: activeBand,
     });
     const metaUnlocked = loadMetaUnlocked();
     const features = metaUnlocked
@@ -229,17 +319,34 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       : getUnlockedFeaturesForDay(startDay);
 
     const introEp = stage.introEpisodeId ? EPISODES_BY_ID[stage.introEpisodeId] : null;
-    const tierCfg = getDifficultyTier(get().selectedDifficultyTier);
+    const clampedTier = clampTierToBand(curState.selectedDifficultyTier, activeBand);
+    const tierCfg = getDifficultyTier(clampedTier);
     const baseSteps = Math.max(1, stage.maxSteps + tierCfg.stepModifier);
     const adjustedSteps = Math.max(1, Math.round(baseSteps * (mods.stageStepsMultiplier ?? 1)));
     const adjustedTarget = Math.round(
       stage.targetScore * tierCfg.targetScoreMult * (mods.stageTargetScoreMultiplier ?? 1)
     );
 
+    const nextSeason = recordSeasonRunStart({
+      ...curState.season,
+      selectedTier: clampedTier,
+    });
+    saveMetaRetention(
+      buildMetaRetentionFromState(curState, {
+        season: nextSeason,
+        selectedDifficultyTier: clampedTier,
+      })
+    );
+
     set({
       day: startDay,
       starterId: resolvedStarterId,
       licenseId: effectiveLicenseId,
+      selectedDifficultyTier: clampedTier,
+      season: nextSeason,
+      tierAtDayStart: clampedTier,
+      bandAtDayStart: activeBand,
+      seasonIdAtDayStart: nextSeason.seasonId,
       orderRefreshesLeft: mods.freeOrderRefreshesPerStage ?? 0,
       prngState: ord.nextPrng,
       board: built.board,
@@ -288,6 +395,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       softlockWarning: false,
       hintPair: null,
       settlement: null,
+      showSeasonSelect: false,
       showStarterSelect: false,
       activeEpisode: introEp ?? null,
       dialogueLineIndex: 0,
@@ -313,16 +421,12 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       lastSelectedLicenseId: licenseId,
       hasCompletedFirstLicensePick: true,
     });
-    saveMetaRetention({
-      unlockedDifficultyTier: state.unlockedDifficultyTier,
-      selectedDifficultyTier: state.selectedDifficultyTier,
-      gachaTickets: state.gachaTickets,
-      ownedCosmeticIds: state.ownedCosmeticIds,
-      characterLoadouts: state.characterLoadouts,
-      shopRenovations: state.shopRenovations,
-      lastSelectedLicenseId: licenseId,
-      hasCompletedFirstLicensePick: true,
-    });
+    saveMetaRetention(
+      buildMetaRetentionFromState(state, {
+        lastSelectedLicenseId: licenseId,
+        hasCompletedFirstLicensePick: true,
+      })
+    );
     get().startNewRun(def.legacyStarterId, 1, licenseId);
   },
 
@@ -408,9 +512,37 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
   },
 
   restartRun: () => {
-    const state = get();
     if (typeof window !== 'undefined' && window.localStorage) {
       window.localStorage.removeItem(STORAGE_KEY);
+    }
+    // Checkpoint 3 (After closing settlement / restarting): check season rollover
+    // NEVER resets season band or seasonStats (§3.3, Test 10)
+    const settled = get().ensureSeasonRollover();
+    const state = get();
+    if (settled || state.showSeasonSummary) {
+      set({
+        phase: 'IDLE',
+        showSeasonSummary: true,
+        showSeasonSelect: false,
+        showStarterSelect: false,
+        licenseId: null,
+        settlement: null,
+        activeEpisode: null,
+        activeDayGuideDay: null,
+      });
+      return;
+    }
+    if (state.season.band === null) {
+      set({
+        phase: 'IDLE',
+        showSeasonSelect: true,
+        showStarterSelect: false,
+        licenseId: null,
+        settlement: null,
+        activeEpisode: null,
+        activeDayGuideDay: null,
+      });
+      return;
     }
     const drawRes = drawLicenseOffers({
       prng: createPrng(`qi-hustle-restart-${Date.now()}`),
@@ -419,6 +551,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
     });
     set({
       phase: 'IDLE',
+      showSeasonSelect: false,
       showStarterSelect: true,
       licenseId: null,
       offeredLicenseIds: drawRes.offeredLicenseIds,
@@ -549,25 +682,112 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
   setSelectedOrderId: (orderId) => set({ selectedOrderId: orderId }),
   setActionToast: (msg) => set({ lastActionToast: msg }),
   setShowRecipeBook: (open) => set({ showRecipeBook: open }),
-  setShowGachaDressing: (open) =>
+  setShowGachaDressing: (open, defaultTab) =>
     set((state) => ({
       showGachaDressing: open,
+      gachaDefaultTab: open && defaultTab ? defaultTab : state.gachaDefaultTab,
       lastGachaPull: open ? state.lastGachaPull : null,
     })),
+
+  ensureSeasonRollover: (now, options) => {
+    const state = get();
+    const res = ensureSeasonCurrent(state.season, now, options);
+    if (!res.changed) return false;
+    const nextSelectedTier = res.season.band
+      ? clampTierToBand(res.season.selectedTier, res.season.band)
+      : res.season.selectedTier;
+    set({
+      season: res.season,
+      selectedDifficultyTier: nextSelectedTier,
+      ...(res.settledSummary ? { showSeasonSummary: true } : {}),
+    });
+    saveMetaRetention(
+      buildMetaRetentionFromState(get(), {
+        season: res.season,
+        selectedDifficultyTier: nextSelectedTier,
+      })
+    );
+    return Boolean(res.settledSummary);
+  },
+
+  selectSeasonBand: (band, now) => {
+    const state = get();
+    const res = lockSeasonBand(state.season, band, now);
+    if (!res.locked) {
+      set({ lastActionToast: '本月只能打這一檔喔，下個月才能換檔！' });
+      return false;
+    }
+    const nextSeason = res.season;
+    const nextUnlocked = Math.max(state.unlockedDifficultyTier, nextSeason.selectedTier);
+    set({
+      season: nextSeason,
+      selectedDifficultyTier: nextSeason.selectedTier,
+      tierAtDayStart: nextSeason.selectedTier,
+      bandAtDayStart: nextSeason.band,
+      seasonIdAtDayStart: nextSeason.seasonId,
+      unlockedDifficultyTier: nextUnlocked,
+      showSeasonSelect: false,
+    });
+    saveMetaRetention(
+      buildMetaRetentionFromState(get(), {
+        season: nextSeason,
+        selectedDifficultyTier: nextSeason.selectedTier,
+        unlockedDifficultyTier: nextUnlocked,
+      })
+    );
+
+    // After band lock, proceed to License Draft (for all bands, §3.3 & Test 14)
+    const isFirstRun = !state.hasCompletedFirstLicensePick;
+    const drawSeedPrng = createPrng(`qi-hustle-license-${Date.now()}`);
+    const drawRes = drawLicenseOffers({
+      prng: drawSeedPrng,
+      isFirstRun,
+      excludeLicenseId: state.lastSelectedLicenseId,
+    });
+    set({
+      phase: 'IDLE',
+      licenseId: null,
+      offeredLicenseIds: drawRes.offeredLicenseIds,
+      licenseRerollUsed: false,
+      prngState: drawRes.prng,
+      showStarterSelect: true,
+      activeEpisode: null,
+      activeDayGuideDay: null,
+    });
+    return true;
+  },
+
+  dismissSeasonSummary: () => {
+    const state = get();
+    set({
+      showSeasonSummary: false,
+      showSeasonSelect: state.season.band === null,
+    });
+  },
+
   selectDifficultyTier: (tier) => {
     const state = get();
-    const clamped = Math.min(state.unlockedDifficultyTier, Math.max(1, Math.floor(tier)));
-    set({ selectedDifficultyTier: clamped });
-    saveMetaRetention({
-      unlockedDifficultyTier: state.unlockedDifficultyTier,
-      selectedDifficultyTier: clamped,
-      gachaTickets: state.gachaTickets,
-      ownedCosmeticIds: state.ownedCosmeticIds,
-      characterLoadouts: state.characterLoadouts,
-      shopRenovations: state.shopRenovations,
-      lastSelectedLicenseId: state.lastSelectedLicenseId,
-      hasCompletedFirstLicensePick: state.hasCompletedFirstLicensePick,
+    const band = state.season.band;
+    if (!band) return false;
+    if (isMidDayInProgress(state)) {
+      set({ lastActionToast: '今日營業中不可切換階級，下一天開局前可調整！' });
+      return false;
+    }
+    const nextTier = isTierAllowed(band, tier) ? tier : clampTierToBand(tier, band);
+    const accepted = isTierAllowed(band, tier);
+    const nextSeason = { ...state.season, selectedTier: nextTier };
+    set({
+      selectedDifficultyTier: nextTier,
+      season: nextSeason,
+      ...(!accepted ? { lastActionToast: `所選階級超出本檔區間，已夾回第 ${nextTier} 階` } : {}),
     });
+    saveMetaRetention(
+      buildMetaRetentionFromState(state, {
+        selectedDifficultyTier: nextTier,
+        season: nextSeason,
+      })
+    );
+    return accepted;
   },
   triggerStreetEventReward: (type) => {
     const state = get();

@@ -21,6 +21,7 @@ import {
 } from '../../data';
 import {
   calculateOrderScore as _unusedCalcOrderScore,
+  clampTierToBand,
   countEmptyPlayableCells,
   detectSoftlock,
   evaluateErrandEvent,
@@ -34,6 +35,7 @@ import {
   getOverdraftConfig,
   initializeStageBoard,
   nextFloat,
+  recordSeasonRunStart,
   reorderJokers as engineReorderJokers,
   rollShopJokers,
 } from '../../engine';
@@ -41,6 +43,7 @@ import { audioManager } from '../../audio/audioManager';
 import {
   type GameSliceCreator,
   type GameStoreState,
+  buildMetaRetentionFromState,
   checkImmediateSettlement,
   clearScoreAnimTimers,
   extractBoardItemIds,
@@ -86,7 +89,14 @@ export type EconomySlice = Pick<
 export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => ({
   submitOrder: (orderId, preferredCell = null) => {
     const state = get();
-    if ((state.phase !== 'IDLE' && state.phase !== 'DRAGGING') || state.showStarterSelect) return;
+    if (
+      (state.phase !== 'IDLE' && state.phase !== 'DRAGGING') ||
+      state.showSeasonSelect ||
+      state.showSeasonSummary ||
+      state.showStarterSelect
+    ) {
+      return;
+    }
 
     const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
     const currentComboMult = getComboMultiplier(state.comboCount, state.jokers);
@@ -110,6 +120,7 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       preferredCell,
       bountyRefreshCount: state.bountyRefreshCount,
       usedErrandKindsToday: state.usedErrandKindsToday,
+      band: state.bandAtDayStart,
       prng: state.prngState,
     });
 
@@ -130,6 +141,7 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       usedErrandKindsToday: res.usedErrandKindsToday,
       licenseId: state.licenseId,
       licenseModifiers: mods,
+      band: state.bandAtDayStart,
     });
     if (errandRes.completedErrand) {
       audioManager.playSfx('sfx_coin_cascade');
@@ -326,7 +338,15 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
 
   refreshOrderSlot: (orderId) => {
     const state = get();
-    if (state.phase !== 'IDLE' || state.showStarterSelect || state.orderRefreshesLeft <= 0) return;
+    if (
+      state.phase !== 'IDLE' ||
+      state.showSeasonSelect ||
+      state.showSeasonSummary ||
+      state.showStarterSelect ||
+      state.orderRefreshesLeft <= 0
+    ) {
+      return;
+    }
     const targetOrder = state.orders.find((o) => o.id === orderId);
     if (!targetOrder) return;
 
@@ -351,6 +371,7 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
         targetOrder.errand?.kind ??
         state.usedErrandKindsToday[state.usedErrandKindsToday.length - 1] ??
         null,
+      band: state.bandAtDayStart,
     });
 
     audioManager.playSfx('sfx_ui_click');
@@ -412,6 +433,8 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
   },
 
   proceedToShop: () => {
+    // Checkpoint 3 (After closing day settlement): check season rollover
+    const settled = get().ensureSeasonRollover();
     const state = get();
     const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
     const rolled = rollShopJokers({
@@ -429,6 +452,7 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       shopRerollCount: 0,
       prdShopRerollMisses: rolled.prdShopRerollMisses,
       prngState: rolled.prng,
+      ...(settled ? { showSeasonSummary: true } : {}),
     });
   },
 
@@ -516,7 +540,19 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
   },
 
   proceedToNextDay: () => {
+    // Checkpoint 2 (Before starting next day): ensure season current & band locked
+    const rolled = get().ensureSeasonRollover();
     const state = get();
+    if (rolled || state.showSeasonSummary) {
+      set({ showSeasonSummary: true, showSeasonSelect: false });
+      return;
+    }
+    if (state.season.band === null) {
+      set({ showSeasonSelect: true });
+      return;
+    }
+
+    const activeBand = state.season.band;
     const nextDay = state.day + 1;
     const stage = getStageForDay(nextDay);
     const layout = LAYOUTS_BY_ID[stage.layoutId];
@@ -542,13 +578,25 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       prng: built.prng,
       licenseId: state.licenseId,
       licenseModifiers: mods,
+      band: activeBand,
     });
     const metaUnlocked = loadMetaUnlocked();
     const features = metaUnlocked
       ? getUnlockedFeaturesForDay(7)
       : getUnlockedFeaturesForDay(nextDay);
     const introEp = stage.introEpisodeId ? EPISODES_BY_ID[stage.introEpisodeId] : null;
-    const tierCfg = getDifficultyTier(state.selectedDifficultyTier);
+    const clampedTier = clampTierToBand(state.selectedDifficultyTier, activeBand);
+    const tierCfg = getDifficultyTier(clampedTier);
+    const nextSeason = recordSeasonRunStart({
+      ...state.season,
+      selectedTier: clampedTier,
+    });
+    saveMetaRetention(
+      buildMetaRetentionFromState(state, {
+        season: nextSeason,
+        selectedDifficultyTier: clampedTier,
+      })
+    );
     const baseSteps = Math.max(1, stage.maxSteps + tierCfg.stepModifier);
     const adjustedSteps = Math.max(1, Math.round(baseSteps * (mods.stageStepsMultiplier ?? 1)));
     const adjustedTarget = Math.round(
@@ -560,6 +608,11 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
 
     set({
       day: nextDay,
+      selectedDifficultyTier: clampedTier,
+      season: nextSeason,
+      tierAtDayStart: clampedTier,
+      bandAtDayStart: activeBand,
+      seasonIdAtDayStart: nextSeason.seasonId,
       prngState: ord.nextPrng,
       board: built.board,
       rows: built.rows,
@@ -640,16 +693,12 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       lastGachaPull: result,
     });
 
-    saveMetaRetention({
-      unlockedDifficultyTier: state.unlockedDifficultyTier,
-      selectedDifficultyTier: state.selectedDifficultyTier,
-      gachaTickets: nextTickets,
-      ownedCosmeticIds: nextOwned,
-      characterLoadouts: state.characterLoadouts,
-      shopRenovations: state.shopRenovations,
-      lastSelectedLicenseId: state.lastSelectedLicenseId,
-      hasCompletedFirstLicensePick: state.hasCompletedFirstLicensePick,
-    });
+    saveMetaRetention(
+      buildMetaRetentionFromState(state, {
+        gachaTickets: nextTickets,
+        ownedCosmeticIds: nextOwned,
+      })
+    );
 
     if (state.phase === 'IDLE') {
       writeAtomicSnapshot(get());
@@ -692,16 +741,11 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
 
     audioManager.playSfx('sfx_ui_click');
     set({ characterLoadouts: nextLoadouts });
-    saveMetaRetention({
-      unlockedDifficultyTier: state.unlockedDifficultyTier,
-      selectedDifficultyTier: state.selectedDifficultyTier,
-      gachaTickets: state.gachaTickets,
-      ownedCosmeticIds: state.ownedCosmeticIds,
-      characterLoadouts: nextLoadouts,
-      shopRenovations: state.shopRenovations,
-      lastSelectedLicenseId: state.lastSelectedLicenseId,
-      hasCompletedFirstLicensePick: state.hasCompletedFirstLicensePick,
-    });
+    saveMetaRetention(
+      buildMetaRetentionFromState(state, {
+        characterLoadouts: nextLoadouts,
+      })
+    );
   },
 
   upgradeRenovation: (id) => {
@@ -726,16 +770,11 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       lastActionToast: `${reno.iconEmoji} ${reno.name} 升至 Lv.${currentLevel + 1}！`,
     });
 
-    saveMetaRetention({
-      unlockedDifficultyTier: state.unlockedDifficultyTier,
-      selectedDifficultyTier: state.selectedDifficultyTier,
-      gachaTickets: state.gachaTickets,
-      ownedCosmeticIds: state.ownedCosmeticIds,
-      characterLoadouts: state.characterLoadouts,
-      shopRenovations: nextRenovations,
-      lastSelectedLicenseId: state.lastSelectedLicenseId,
-      hasCompletedFirstLicensePick: state.hasCompletedFirstLicensePick,
-    });
+    saveMetaRetention(
+      buildMetaRetentionFromState(state, {
+        shopRenovations: nextRenovations,
+      })
+    );
 
     if (state.phase === 'IDLE') {
       writeAtomicSnapshot(get());

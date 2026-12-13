@@ -2,6 +2,8 @@ export type DebugJumpCategory = 'flow' | 'gameplay' | 'feature';
 
 export type DebugJumpTargetId =
   | 'title'
+  | 'season_select'
+  | 'season_summary'
   | 'starter_select'
   | 'stage_settle_win'
   | 'stage_settle_lose'
