@@ -217,6 +217,8 @@ export function triggerAhongFlipTable(board: BoardCell[][]): {
   for (const cell of obstacleCells.slice(0, 2)) {
     nextBoard[cell.row][cell.col].obstacle = 'NONE';
     nextBoard[cell.row][cell.col].isLocked = false;
+    nextBoard[cell.row][cell.col].iceCountdown = undefined;
+    nextBoard[cell.row][cell.col].iceMaxCountdown = undefined;
     shatteredCount++;
   }
 

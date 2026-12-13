@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ICE_TUNING } from '../../data';
 import type { GridCoord } from '../../types/board';
 import type {
   CellVisualState,
@@ -6,6 +7,14 @@ import type {
   DragTargetKind,
   ParticleBurst,
 } from './types';
+
+interface IceSpreadCreepFx {
+  mesh: THREE.Mesh;
+  from: THREE.Vector3;
+  to: THREE.Vector3;
+  age: number;
+  duration: number;
+}
 
 export interface AnimationFrameContext {
   dt: number;
@@ -32,6 +41,7 @@ export class DioramaVfxManager {
   private effectsGroup: THREE.Group;
   private reducedMotion: boolean;
   private particleBursts: ParticleBurst[] = [];
+  private iceSpreadFxList: IceSpreadCreepFx[] = [];
   private shakeIntensity = 0;
   private boboExcitedTimer = 0;
   private recycleLidOpenProgress = 0;
@@ -62,6 +72,54 @@ export class DioramaVfxManager {
     }
     if (!this.reducedMotion) {
       this.shakeIntensity = Math.min(0.08, this.shakeIntensity + 0.035);
+    }
+  }
+
+  public triggerIceSpreadFx(
+    events: ReadonlyArray<{ from: GridCoord; to: GridCoord }>,
+    cellVisuals: Map<string, CellVisualState>,
+    durationSec: number
+  ): void {
+    const safeDuration = Math.max(0.18, durationSec);
+    for (const ev of events) {
+      const fromVis = cellVisuals.get(`${ev.from.row},${ev.from.col}`);
+      const toVis = cellVisuals.get(`${ev.to.row},${ev.to.col}`);
+      if (!fromVis || !toVis) continue;
+
+      if (!this.reducedMotion) {
+        toVis.iceSpreadGrowPhase = 1.0;
+      }
+
+      const fromPos = fromVis.worldPos.clone().add(new THREE.Vector3(0, 0.045, 0));
+      const toPos = toVis.worldPos.clone().add(new THREE.Vector3(0, 0.045, 0));
+      const dist = Math.max(0.1, fromPos.distanceTo(toPos));
+
+      const geo = new THREE.PlaneGeometry(0.28, dist);
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xaee8ff,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      const dx = toPos.x - fromPos.x;
+      const dz = toPos.z - fromPos.z;
+      mesh.rotation.z = -Math.atan2(dx, dz);
+      mesh.position.copy(fromPos);
+      mesh.scale.set(1, 0.05, 1);
+      this.effectsGroup.add(mesh);
+
+      this.iceSpreadFxList.push({
+        mesh,
+        from: fromPos,
+        to: toPos,
+        age: 0,
+        duration: safeDuration,
+      });
+
+      this.spawnBurst(toPos.clone().add(new THREE.Vector3(0, 0.12, 0)), 0xaee8ff, 14);
     }
   }
 
@@ -182,30 +240,90 @@ export class DioramaVfxManager {
       dustPoints.rotation.y = Math.sin(elapsed * 0.08) * 0.06;
     }
 
-    // Cell squash-and-stretch bounce & merge-target preview bob
+    // Cell squash-and-stretch bounce, merge-target preview bob, and ice warning/spread animations
     cellVisuals.forEach((vis, key) => {
-      if (!vis.itemGroup) return;
       const [rStr, cStr] = key.split(',');
-      const isMergeTarget =
-        isDraggingCell &&
-        hoveredCell?.row === Number(rStr) &&
-        hoveredCell?.col === Number(cStr) &&
-        getDragTargetKind(Number(rStr), Number(cStr)) === 'merge';
+      const rowNum = Number(rStr);
+      const colNum = Number(cStr);
 
-      if (vis.bouncePhase > 0) {
-        vis.bouncePhase = Math.max(0, vis.bouncePhase - dt * 3.8);
-        const s = 1 + Math.sin(vis.bouncePhase * Math.PI) * 0.24;
-        vis.itemGroup.scale.set(1 / Math.sqrt(s), s, 1);
-        vis.itemGroup.position.y = 0.025;
-      } else if (isMergeTarget && !this.reducedMotion) {
-        const bob = Math.abs(Math.sin(elapsed * 8.0)) * 0.07;
-        vis.itemGroup.position.y = 0.025 + bob;
-        vis.itemGroup.scale.set(1.06, 1.06, 1);
-      } else {
-        vis.itemGroup.scale.set(1, 1, 1);
-        vis.itemGroup.position.y = 0.025;
+      if (vis.itemGroup) {
+        const isMergeTarget =
+          isDraggingCell &&
+          hoveredCell?.row === rowNum &&
+          hoveredCell?.col === colNum &&
+          getDragTargetKind(rowNum, colNum) === 'merge';
+
+        if (vis.bouncePhase > 0) {
+          vis.bouncePhase = Math.max(0, vis.bouncePhase - dt * 3.8);
+          const s = 1 + Math.sin(vis.bouncePhase * Math.PI) * 0.24;
+          vis.itemGroup.scale.set(1 / Math.sqrt(s), s, 1);
+          vis.itemGroup.position.y = 0.025;
+        } else if (isMergeTarget && !this.reducedMotion) {
+          const bob = Math.abs(Math.sin(elapsed * 8.0)) * 0.07;
+          vis.itemGroup.position.y = 0.025 + bob;
+          vis.itemGroup.scale.set(1.06, 1.06, 1);
+        } else {
+          vis.itemGroup.scale.set(1, 1, 1);
+          vis.itemGroup.position.y = 0.025;
+        }
+      }
+
+      if (vis.obstacleGroup) {
+        if (vis.iceSpreadGrowPhase > 0) {
+          vis.iceSpreadGrowPhase = Math.max(0, vis.iceSpreadGrowPhase - dt / (ICE_TUNING.spreadAnimDurationMs / 1000));
+          const progress = 1 - vis.iceSpreadGrowPhase;
+          const eased = 1 - Math.pow(1 - progress, 3);
+          const scale = 0.15 + 0.85 * eased;
+          vis.obstacleGroup.scale.set(scale, scale, scale);
+        } else {
+          vis.obstacleGroup.scale.set(1, 1, 1);
+        }
+
+        const isIceWarning =
+          vis.iceCountdown !== null && vis.iceCountdown <= ICE_TUNING.iceWarningSteps;
+        if (isIceWarning && !this.reducedMotion) {
+          const jitterPhase = elapsed * 26 + rowNum * 1.9 + colNum * 2.7;
+          const amp = vis.iceCountdown === 1 ? 0.03 : 0.02;
+          vis.obstacleGroup.position.x = Math.sin(jitterPhase) * amp;
+        } else {
+          vis.obstacleGroup.position.x = 0;
+        }
+      }
+
+      if (vis.iceWarningRing) {
+        const ringMat = vis.iceWarningRing.material as THREE.MeshBasicMaterial;
+        if (this.reducedMotion) {
+          ringMat.opacity = 0.72;
+          vis.iceWarningRing.scale.setScalar(1);
+        } else {
+          const pulseFreq = vis.iceCountdown === 1 ? 10.5 : 7.0;
+          const wave = 0.5 + 0.5 * Math.sin(elapsed * pulseFreq);
+          ringMat.opacity = 0.35 + 0.55 * wave;
+          vis.iceWarningRing.scale.setScalar(0.98 + 0.05 * wave);
+        }
       }
     });
+
+    // Creeping frost ribbons during ice spread animation
+    for (let i = this.iceSpreadFxList.length - 1; i >= 0; i--) {
+      const fx = this.iceSpreadFxList[i];
+      fx.age += dt;
+      if (fx.age >= fx.duration) {
+        this.effectsGroup.remove(fx.mesh);
+        fx.mesh.geometry.dispose();
+        (fx.mesh.material as THREE.Material).dispose();
+        this.iceSpreadFxList.splice(i, 1);
+        continue;
+      }
+      const t = Math.min(1, fx.age / fx.duration);
+      const growT = Math.min(1, t / 0.65);
+      const easedGrow = 1 - Math.pow(1 - growT, 2);
+      const mid = fx.from.clone().lerp(fx.to, easedGrow * 0.5);
+      fx.mesh.position.copy(mid);
+      fx.mesh.scale.set(1 + (1 - growT) * 0.2, Math.max(0.05, easedGrow), 1);
+      const fadeOut = t > 0.65 ? Math.max(0, 1 - (t - 0.65) / 0.35) : 1;
+      (fx.mesh.material as THREE.MeshBasicMaterial).opacity = 0.88 * fadeOut;
+    }
 
     // Particle bursts
     for (let i = this.particleBursts.length - 1; i >= 0; i--) {

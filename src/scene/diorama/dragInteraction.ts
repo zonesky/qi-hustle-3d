@@ -39,6 +39,7 @@ export interface DragInteractionHost {
     jokers: string[];
     isPortraitLayout: boolean;
     disposed: boolean;
+    isInputLocked: boolean;
   };
   markAnchorsDirty: () => void;
   triggerOrderDeliveryFx: (orderId: string) => void;
@@ -369,8 +370,8 @@ export class DioramaDragController {
   }
 
   private handlePointerDown = (e: PointerEvent): void => {
-    const { disposed } = this.host.getBoardState();
-    if (disposed || this.activePointerId !== null) return;
+    const { disposed, isInputLocked } = this.host.getBoardState();
+    if (disposed || isInputLocked || this.activePointerId !== null) return;
     this.activePointerId = e.pointerId;
     this.pointerStartX = e.clientX;
     this.pointerStartY = e.clientY;

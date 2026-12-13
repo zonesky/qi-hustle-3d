@@ -230,6 +230,84 @@ async function main() {
         .locator('[data-testid="merge-score-popup"]')
         .isVisible());
 
+      // Ice countdown & <=3 warning visual QA on Desktop (1920x1080)
+      await page.evaluate(() => {
+        const g = (window as unknown as {
+          __qiGame: {
+            jumpDay: (day: number) => void;
+            store: {
+              getState: () => {
+                debugSetObstacle: (r: number, c: number, obs: string, cd?: number) => void;
+              };
+              setState: (patch: Record<string, unknown>) => void;
+            };
+          };
+        }).__qiGame;
+        g.jumpDay(3);
+        g.store.setState({ activeDayGuideDay: null, activeEpisode: null, phase: 'IDLE' });
+        // Day 3 (layout_scorched_rain) has ICE at (2,2) and (2,3); add a third ICE so 8, 3, 1 are all visible
+        g.store.getState().debugSetObstacle(2, 2, 'ICE', 8);
+        g.store.getState().debugSetObstacle(2, 3, 'ICE', 3);
+        g.store.getState().debugSetObstacle(1, 3, 'ICE', 1);
+      });
+      await page.waitForTimeout(450);
+      const desktopIceCheck = await page.evaluate(() => {
+        const tags = Array.from(document.querySelectorAll('[data-testid^="ice-countdown-tag-"]'));
+        const anchors = (window as unknown as {
+          __qiAnchors?: { cells: Record<string, { x: number; y: number; visible: boolean }> };
+        }).__qiAnchors;
+        let minFontPx = 999;
+        let hasPureBlack = false;
+        let noAdjacentCenterOverlap = true;
+        let warningCount = 0;
+        let normalCount = 0;
+        for (const tag of tags) {
+          const id = tag.getAttribute('data-testid') ?? '';
+          const m = id.match(/ice-countdown-tag-(\d+)-(\d+)/);
+          const span = tag.querySelector('span');
+          const cs = span ? getComputedStyle(span) : getComputedStyle(tag);
+          const fs = parseFloat(cs.fontSize || '0');
+          if (fs < minFontPx) minFontPx = fs;
+          if (cs.color === 'rgb(0, 0, 0)' || cs.borderColor === 'rgb(0, 0, 0)') {
+            hasPureBlack = true;
+          }
+          if (tag.getAttribute('data-warning') === 'true') warningCount++;
+          else normalCount++;
+          if (m && anchors?.cells) {
+            const r = Number(m[1]);
+            const c = Number(m[2]);
+            const rect = tag.getBoundingClientRect();
+            const neighbors = [
+              `${r - 1},${c}`,
+              `${r + 1},${c}`,
+              `${r},${c - 1}`,
+              `${r},${c + 1}`,
+            ];
+            for (const nKey of neighbors) {
+              const nPos = anchors.cells[nKey];
+              if (
+                nPos?.visible &&
+                nPos.x >= rect.left &&
+                nPos.x <= rect.right &&
+                nPos.y >= rect.top &&
+                nPos.y <= rect.bottom
+              ) {
+                noAdjacentCenterOverlap = false;
+              }
+            }
+          }
+        }
+        return {
+          tagCount: tags.length,
+          normalCount,
+          warningCount,
+          minFontPx,
+          hasPureBlack,
+          noAdjacentCenterOverlap,
+        };
+      });
+      await page.screenshot({ path: 'qa_output/ice_countdown_desktop.png' });
+
       // Spawn items and capture:
       // (a) MID-DRAG reachable multi-tile path preview -> qa_output/desktop_drag_path.png
       // (b) MID-DRAG blocked target preview -> qa_output/desktop_drag_blocked.png
@@ -465,6 +543,83 @@ async function main() {
       });
 
       await mPage.screenshot({ path: 'qa_output/mobile_gameplay.png' });
+
+      // Ice countdown & <=3 warning visual QA on Mobile (390x844)
+      await mPage.evaluate(() => {
+        const g = (window as unknown as {
+          __qiGame: {
+            jumpDay: (day: number) => void;
+            store: {
+              getState: () => {
+                debugSetObstacle: (r: number, c: number, obs: string, cd?: number) => void;
+              };
+              setState: (patch: Record<string, unknown>) => void;
+            };
+          };
+        }).__qiGame;
+        g.jumpDay(3);
+        g.store.setState({ activeDayGuideDay: null, activeEpisode: null, phase: 'IDLE' });
+        g.store.getState().debugSetObstacle(2, 2, 'ICE', 8);
+        g.store.getState().debugSetObstacle(2, 3, 'ICE', 3);
+        g.store.getState().debugSetObstacle(1, 3, 'ICE', 1);
+      });
+      await mPage.waitForTimeout(450);
+      const mobileIceCheck = await mPage.evaluate(() => {
+        const tags = Array.from(document.querySelectorAll('[data-testid^="ice-countdown-tag-"]'));
+        const anchors = (window as unknown as {
+          __qiAnchors?: { cells: Record<string, { x: number; y: number; visible: boolean }> };
+        }).__qiAnchors;
+        let minFontPx = 999;
+        let hasPureBlack = false;
+        let noAdjacentCenterOverlap = true;
+        let warningCount = 0;
+        let normalCount = 0;
+        for (const tag of tags) {
+          const id = tag.getAttribute('data-testid') ?? '';
+          const m = id.match(/ice-countdown-tag-(\d+)-(\d+)/);
+          const span = tag.querySelector('span');
+          const cs = span ? getComputedStyle(span) : getComputedStyle(tag);
+          const fs = parseFloat(cs.fontSize || '0');
+          if (fs < minFontPx) minFontPx = fs;
+          if (cs.color === 'rgb(0, 0, 0)' || cs.borderColor === 'rgb(0, 0, 0)') {
+            hasPureBlack = true;
+          }
+          if (tag.getAttribute('data-warning') === 'true') warningCount++;
+          else normalCount++;
+          if (m && anchors?.cells) {
+            const r = Number(m[1]);
+            const c = Number(m[2]);
+            const rect = tag.getBoundingClientRect();
+            const neighbors = [
+              `${r - 1},${c}`,
+              `${r + 1},${c}`,
+              `${r},${c - 1}`,
+              `${r},${c + 1}`,
+            ];
+            for (const nKey of neighbors) {
+              const nPos = anchors.cells[nKey];
+              if (
+                nPos?.visible &&
+                nPos.x >= rect.left &&
+                nPos.x <= rect.right &&
+                nPos.y >= rect.top &&
+                nPos.y <= rect.bottom
+              ) {
+                noAdjacentCenterOverlap = false;
+              }
+            }
+          }
+        }
+        return {
+          tagCount: tags.length,
+          normalCount,
+          warningCount,
+          minFontPx,
+          hasPureBlack,
+          noAdjacentCenterOverlap,
+        };
+      });
+      await mPage.screenshot({ path: 'qa_output/ice_countdown_mobile.png' });
       await mobileCtx.close();
 
       // Small Android portrait viewport check (360x800)
@@ -560,6 +715,8 @@ async function main() {
         mergePopupVisibleInitially,
         mergePopupDismissed,
         mergePopupNotResurrected,
+        desktopIceCheck,
+        mobileIceCheck,
       };
       console.log(JSON.stringify(report, null, 2));
 
@@ -596,7 +753,19 @@ async function main() {
         gameplayResult.stageScoreAfterMerge <= 0 ||
         !mergePopupVisibleInitially ||
         !mergePopupDismissed ||
-        !mergePopupNotResurrected
+        !mergePopupNotResurrected ||
+        desktopIceCheck.tagCount < 3 ||
+        desktopIceCheck.normalCount < 1 ||
+        desktopIceCheck.warningCount < 2 ||
+        desktopIceCheck.minFontPx < 12 ||
+        desktopIceCheck.hasPureBlack ||
+        !desktopIceCheck.noAdjacentCenterOverlap ||
+        mobileIceCheck.tagCount < 3 ||
+        mobileIceCheck.normalCount < 1 ||
+        mobileIceCheck.warningCount < 2 ||
+        mobileIceCheck.minFontPx < 12 ||
+        mobileIceCheck.hasPureBlack ||
+        !mobileIceCheck.noAdjacentCenterOverlap
       ) {
         process.exitCode = 1;
       }

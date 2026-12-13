@@ -45,6 +45,7 @@ export function App() {
   const jokers = useGameStore((s) => s.jokers);
   const maxJokerSlots = useGameStore((s) => s.maxJokerSlots);
   const lastMergeFx = useGameStore((s) => s.lastMergeFx);
+  const iceSpreadAnim = useGameStore((s) => s.iceSpreadAnim);
   const inspectedTarget = useGameStore((s) => s.inspectedTarget);
   const hintPair = useGameStore((s) => s.hintPair);
   const showGachaDressing = useGameStore((s) => s.showGachaDressing);
@@ -124,6 +125,8 @@ export function App() {
         ? { row: inspectedTarget.row, col: inspectedTarget.col }
         : null,
       hintPair,
+      iceSpreadAnim,
+      isInputLocked: Boolean(iceSpreadAnim),
     });
   }, [
     board,
@@ -135,6 +138,7 @@ export function App() {
     maxJokerSlots,
     phase,
     lastMergeFx,
+    iceSpreadAnim,
     inspectedTarget,
     hintPair,
   ]);

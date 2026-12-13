@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ITEMS_BY_ID, SPAWNERS_BY_ID } from '../data';
+import { ICE_TUNING, ITEMS_BY_ID, SPAWNERS_BY_ID } from '../data';
 import { canFulfillOrder } from '../engine';
 import type { BoardCell, StarterId } from '../types/board';
 import {
@@ -81,7 +81,9 @@ export class DioramaGameController {
   private currentJokers: string[] = [];
   private maxJokerSlots = 4;
   private isFeverActive = false;
+  private isInputLocked = false;
   private lastMergeFxId = 0;
+  private lastIceSpreadAnimId = 0;
 
   private rafId: number | null = null;
   private clock = new THREE.Clock();
@@ -124,6 +126,7 @@ export class DioramaGameController {
         jokers: this.currentJokers,
         isPortraitLayout: this.isPortraitLayout,
         disposed: this.disposed,
+        isInputLocked: this.isInputLocked,
       }),
       markAnchorsDirty: () => {
         this.anchorsDirty = true;
@@ -230,11 +233,14 @@ export class DioramaGameController {
       lastMergeCoord,
       inspectedCoord,
       hintPair,
+      iceSpreadAnim,
+      isInputLocked,
     } = params;
 
     this.currentBoard = board;
     this.currentJokers = jokers;
     this.isFeverActive = isFeverActive;
+    this.isInputLocked = Boolean(isInputLocked);
 
     // Check if layout structure changed
     const layoutSig =
@@ -369,6 +375,38 @@ export class DioramaGameController {
           }
         }
 
+        // Ice countdown warning ring (<= iceWarningSteps)
+        const iceCd =
+          cell.obstacle === 'ICE'
+            ? (cell.iceCountdown ?? ICE_TUNING.iceSpreadSteps)
+            : null;
+        vis.iceCountdown = iceCd;
+        const shouldWarnIce = iceCd !== null && iceCd <= ICE_TUNING.iceWarningSteps;
+        if (shouldWarnIce && !vis.iceWarningRing) {
+          const ringGeo = new THREE.RingGeometry(CELL_SIZE * 0.42, CELL_SIZE * 0.51, 4);
+          ringGeo.rotateZ(Math.PI / 4);
+          const ringMat = new THREE.MeshBasicMaterial({
+            color: iceCd === 1 ? 0xe85d4a : 0x6ec6f5,
+            transparent: true,
+            opacity: 0.75,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          });
+          const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+          ringMesh.rotation.x = -Math.PI / 2;
+          ringMesh.position.y = 0.032;
+          vis.cellGroup.add(ringMesh);
+          vis.iceWarningRing = ringMesh;
+        } else if (shouldWarnIce && vis.iceWarningRing) {
+          (vis.iceWarningRing.material as THREE.MeshBasicMaterial).color.setHex(
+            iceCd === 1 ? 0xe85d4a : 0x6ec6f5
+          );
+        } else if (!shouldWarnIce && vis.iceWarningRing) {
+          disposeObject3D(vis.iceWarningRing);
+          vis.cellGroup.remove(vis.iceWarningRing);
+          vis.iceWarningRing = null;
+        }
+
         this.dragController.updateCellHighlightVisual(r, c, vis, inspectedCoord, hintPair);
       }
     }
@@ -455,6 +493,16 @@ export class DioramaGameController {
         ? this.cellVisuals.get(`${lastMergeCoord.row},${lastMergeCoord.col}`) ?? null
         : null;
       this.vfxManager.triggerMergeFx(mergeVis);
+    }
+
+    // Trigger creeping frost animation on ice spread
+    if (iceSpreadAnim && iceSpreadAnim.id !== this.lastIceSpreadAnimId) {
+      this.lastIceSpreadAnimId = iceSpreadAnim.id;
+      this.vfxManager.triggerIceSpreadFx(
+        iceSpreadAnim.events,
+        this.cellVisuals,
+        ICE_TUNING.spreadAnimDurationMs / 1000
+      );
     }
   }
 

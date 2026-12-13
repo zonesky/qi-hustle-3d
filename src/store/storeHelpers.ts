@@ -311,6 +311,10 @@ export interface GameStoreState {
     comboMult: number;
     badgeText?: string;
   } | null;
+  iceSpreadAnim: {
+    id: number;
+    events: Array<{ from: GridCoord; to: GridCoord; frozeItemId: string | null }>;
+  } | null;
   audioUnlocked: boolean;
   hapticsEnabled: boolean;
   coachCompletedDays: number[];
@@ -342,6 +346,7 @@ export interface GameStoreState {
   ) => void;
   recycleItem: (row: number, col: number) => void;
   drinkSpecialBrew: (row: number, col: number) => boolean;
+  completeIceSpreadAnim: (animId: number) => void;
 
   // Order & Joker Actions
   submitOrder: (orderId: string, preferredCell?: GridCoord | null) => void;
@@ -391,7 +396,7 @@ export interface GameStoreState {
   debugJumpDay: (day: number) => void;
   debugJumpSection: (targetId: DebugJumpTargetId) => boolean;
   debugSpawnItem: (itemId: string) => void;
-  debugSetObstacle: (row: number, col: number, obstacle: CellObstacle) => void;
+  debugSetObstacle: (row: number, col: number, obstacle: CellObstacle, iceCountdown?: number) => void;
   debugAddJoker: (jokerId: string) => void;
   debugAddResources: (stepsDelta: number, goldDelta: number, feverDelta: number) => void;
   debugTriggerDialogue: (episodeId: string) => void;
@@ -592,6 +597,7 @@ export function buildSettlementPatch(cur: GameStoreState, won: boolean): Partial
     gachaTickets: nextGachaTickets,
     feverRemainingMs: 0,
     feverFreeSpawnsLeft: 0,
+    iceSpreadAnim: null,
     settlement: {
       won,
       day: cur.day,

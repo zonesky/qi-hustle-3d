@@ -1,4 +1,5 @@
 import {
+  ICE_TUNING,
   ITEMS_BY_ID,
   SPAWNERS_BY_ID,
   getStageForDay,
@@ -18,9 +19,11 @@ import {
   resolveSpawnerTapCombo,
   spreadToxicMist,
   tapSpawner,
+  tickBoardIceCountdownAndSpread,
   tickBoardTerrainCooldowns,
   tickOrderRushTimers,
   triggerMergeGroupCluster,
+  type IceSpreadEvent,
 } from '../../engine';
 import type { BoardCell, LicenseId, PrngState, StarterId } from '../../types/board';
 import { audioManager, resolveStageBgm } from '../../audio/audioManager';
@@ -40,6 +43,8 @@ interface StepTickResult {
   bonusScore: number;
   discoveredIds: Array<string | null | undefined>;
   toast: string | null;
+  iceSpreadEvents: IceSpreadEvent[];
+  hasUrgentOneStepIce: boolean;
 }
 
 function runStepTickMechanics(
@@ -118,16 +123,29 @@ function runStepTickMechanics(
     }
   }
 
+  const iceTick = tickBoardIceCountdownAndSpread(currentBoard);
+  currentBoard = iceTick.board;
+  if (iceTick.spreadEvents.length > 0) {
+    audioManager.playSfx('sfx_ice_crack');
+    toasts.push('❄️ 冰塊擴散了！相鄰合併可敲裂解凍');
+  } else if (iceTick.hasUrgentOneStepIce) {
+    audioManager.playSfx('sfx_ice_crack', { comboStep: 1 });
+  }
+
   return {
     board: currentBoard,
     prng: currentPrng,
     bonusScore,
     discoveredIds,
     toast: toasts[0] ?? null,
+    iceSpreadEvents: iceTick.spreadEvents,
+    hasUrgentOneStepIce: iceTick.hasUrgentOneStepIce,
   };
 }
 
 let mergeFxSeq = 1;
+let iceSpreadAnimSeq = 1;
+let iceSpreadUnlockTimer: number | null = null;
 
 export type BoardSlice = Pick<
   GameStoreState,
@@ -139,6 +157,7 @@ export type BoardSlice = Pick<
   | 'triggerGroupMerge'
   | 'recycleItem'
   | 'drinkSpecialBrew'
+  | 'completeIceSpreadAnim'
   | 'activateFever'
   | 'tickFever'
   | 'endFever'
@@ -147,7 +166,7 @@ export type BoardSlice = Pick<
 export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
   startDragging: (row, col) => {
     const state = get();
-    if (state.phase !== 'IDLE' || state.showStarterSelect) return;
+    if (state.phase !== 'IDLE' || state.showStarterSelect || state.iceSpreadAnim) return;
     set({
       phase: 'DRAGGING',
       draggingFrom: { row, col },
@@ -167,7 +186,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
 
   tapCell: (row, col) => {
     const state = get();
-    if (state.phase !== 'IDLE' || state.showStarterSelect) return;
+    if (state.phase !== 'IDLE' || state.showStarterSelect || state.iceSpreadAnim) return;
     const cell = state.board[row]?.[col];
     if (!cell || cell.terrain === 'VOID') {
       set({ inspectedTarget: null });
@@ -288,6 +307,24 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
         maxOverdraftSteps
       );
 
+      let nextIceSpreadAnim: GameStoreState['iceSpreadAnim'] = null;
+      if (tickRes.iceSpreadEvents.length > 0) {
+        const animId = iceSpreadAnimSeq++;
+        nextIceSpreadAnim = {
+          id: animId,
+          events: tickRes.iceSpreadEvents,
+        };
+        if (typeof window !== 'undefined') {
+          if (iceSpreadUnlockTimer !== null) {
+            window.clearTimeout(iceSpreadUnlockTimer);
+          }
+          iceSpreadUnlockTimer = window.setTimeout(() => {
+            iceSpreadUnlockTimer = null;
+            get().completeIceSpreadAnim(animId);
+          }, ICE_TUNING.spreadAnimDurationMs);
+        }
+      }
+
       set({
         board: sl.board,
         orders: nextOrders,
@@ -311,6 +348,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
         ]),
         flipTableUsed: sl.flipTableUsed,
         softlockWarning: sl.softlockWarning,
+        iceSpreadAnim: nextIceSpreadAnim,
         inspectedTarget: null,
         highlightedSpawnerId: null,
         hintPair: null,
@@ -338,7 +376,13 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
 
     audioManager.playSfx('sfx_ui_click');
     set({
-      inspectedTarget: { row, col, itemId: cell.itemId },
+      inspectedTarget: {
+        row,
+        col,
+        itemId: cell.itemId,
+        terrain: cell.terrain,
+        obstacle: cell.obstacle,
+      },
       hintPair: null,
     });
   },
@@ -347,7 +391,13 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
 
   dropItem: (fromRow, fromCol, toRow, toCol) => {
     const state = get();
-    if ((state.phase !== 'DRAGGING' && state.phase !== 'IDLE') || state.showStarterSelect) return;
+    if (
+      (state.phase !== 'DRAGGING' && state.phase !== 'IDLE') ||
+      state.showStarterSelect ||
+      state.iceSpreadAnim
+    ) {
+      return;
+    }
 
     const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
     const { maxOverdraftSteps } = getOverdraftConfig(state.jokers);
@@ -514,7 +564,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
 
   triggerGroupMerge: (row, col, mode, selectedCoords) => {
     const state = get();
-    if (state.phase !== 'IDLE' || state.showStarterSelect) return;
+    if (state.phase !== 'IDLE' || state.showStarterSelect || state.iceSpreadAnim) return;
     const dayFeatures = getUnlockedFeaturesForDay(state.day);
     if (!dayFeatures.includes('group_merge_3_5')) return;
 
@@ -614,7 +664,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
 
   recycleItem: (row, col) => {
     const state = get();
-    if (state.showStarterSelect) return;
+    if (state.showStarterSelect || state.iceSpreadAnim) return;
     const res = recycleCell(state.board, row, col);
     if (!res.success) {
       set({
@@ -663,7 +713,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
 
   drinkSpecialBrew: (row, col) => {
     const state = get();
-    if (state.phase !== 'IDLE' || state.showStarterSelect) return false;
+    if (state.phase !== 'IDLE' || state.showStarterSelect || state.iceSpreadAnim) return false;
     if (!getUnlockedFeaturesForDay(state.day).includes('special_brew_skills')) {
       return false;
     }
@@ -732,6 +782,13 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
     writeAtomicSnapshot(get());
     get().flushPendingQueue();
     return true;
+  },
+
+  completeIceSpreadAnim: (animId) => {
+    const state = get();
+    if (state.iceSpreadAnim?.id === animId) {
+      set({ iceSpreadAnim: null });
+    }
   },
 
   activateFever: () => {

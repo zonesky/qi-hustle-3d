@@ -128,6 +128,7 @@ export const useGameStore = create<GameStoreState>((...args) => ({
   stepTickCount: 0,
   lastActionToast: null,
   lastMergeFx: null,
+  iceSpreadAnim: null,
   audioUnlocked: false,
   hapticsEnabled: audioManager.getSettings().hapticsEnabled,
   coachCompletedDays: loadCoachCompletedDays(),
