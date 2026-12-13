@@ -1,3 +1,9 @@
+import type {
+  BracketFeatureFlags,
+  DifficultyBracketConfig,
+  DifficultyBracketId,
+} from '../types/board';
+
 export interface DifficultyTierConfig {
   tier: number;
   title: string;
@@ -5,6 +11,88 @@ export interface DifficultyTierConfig {
   stepModifier: number;
   ticketReward: number;
   description: string;
+}
+
+export const DEFAULT_LEGACY_BRACKET_ID: DifficultyBracketId = 'normal';
+
+export const DIFFICULTY_BRACKETS: DifficultyBracketConfig[] = [
+  {
+    id: 'novice',
+    name: '凡人試喝檔',
+    shortName: '試喝檔',
+    badgeLabel: '新手入門 · 階級 1–2',
+    minTier: 1,
+    maxTier: 2,
+    defaultTier: 1,
+    description: '只開合併、三槽交單、回收與蜘蛛網；冰不擴散、無急單與小託付。',
+    flavorText: '波波帶你暖手試喝，先把基本功練穩不怕房東催租。',
+    featurePills: ['核心循環', '冰不擴散', '無急單／小託付', '教學執照無代價'],
+    features: {
+      iceSpreadEnabled: false,
+      rushOrdersEnabled: false,
+      bountyErrandsEnabled: false,
+      fixedNoCostTutorialLicense: true,
+      highTierPressure: false,
+    },
+  },
+  {
+    id: 'normal',
+    name: '巷口老主顧檔',
+    shortName: '老主顧檔',
+    badgeLabel: '標準營業 · 階級 3–5',
+    minTier: 3,
+    maxTier: 5,
+    defaultTier: 3,
+    description: '全開現行系統，含執照抽牌、急單、小託付與冰塊擴散。',
+    flavorText: '阿宏說熟客最愛催單加料，這才是正港巷口打工味。',
+    featurePills: ['全開現行系統', '執照抽牌', '急單與小託付', '冰塊倒數擴散'],
+    features: {
+      iceSpreadEnabled: true,
+      rushOrdersEnabled: true,
+      bountyErrandsEnabled: true,
+      fixedNoCostTutorialLicense: false,
+      highTierPressure: false,
+    },
+  },
+  {
+    id: 'elite',
+    name: '飛升大掌櫃檔',
+    shortName: '大掌櫃檔',
+    badgeLabel: '高壓試煉 · 階級 6–8',
+    minTier: 6,
+    maxTier: 8,
+    defaultTier: 6,
+    description: '全開系統並鎖定階級 6–8 高壓目標，拚翻桌與榜首榮譽。',
+    flavorText: '雷劫打烊也要準時出餐，敢簽這檔就別喊手軟。',
+    featurePills: ['全開高壓', '階級 6–8', '高倍率目標', '榜首榮譽'],
+    features: {
+      iceSpreadEnabled: true,
+      rushOrdersEnabled: true,
+      bountyErrandsEnabled: true,
+      fixedNoCostTutorialLicense: false,
+      highTierPressure: true,
+    },
+  },
+];
+
+export const DIFFICULTY_BRACKETS_BY_ID: Record<DifficultyBracketId, DifficultyBracketConfig> =
+  Object.fromEntries(DIFFICULTY_BRACKETS.map((b) => [b.id, b])) as Record<
+    DifficultyBracketId,
+    DifficultyBracketConfig
+  >;
+
+export function getDifficultyBracket(bracketId: DifficultyBracketId): DifficultyBracketConfig {
+  return DIFFICULTY_BRACKETS_BY_ID[bracketId] ?? DIFFICULTY_BRACKETS_BY_ID.normal;
+}
+
+export function getBracketFeatureFlags(bracketId: DifficultyBracketId): BracketFeatureFlags {
+  return getDifficultyBracket(bracketId).features;
+}
+
+export function getBracketForTier(tier: number): DifficultyBracketConfig {
+  const clamped = Math.min(8, Math.max(1, Math.floor(tier)));
+  const found = DIFFICULTY_BRACKETS.find((b) => clamped >= b.minTier && clamped <= b.maxTier);
+  return found ?? DIFFICULTY_BRACKETS_BY_ID.normal;
 }
 
 export const DIFFICULTY_TIERS: DifficultyTierConfig[] = [

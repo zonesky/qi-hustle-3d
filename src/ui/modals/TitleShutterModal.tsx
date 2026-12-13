@@ -1,5 +1,6 @@
 import { audioManager } from '../../audio';
 import { getAssetEntry, shouldRenderRealAsset } from '../../data';
+import { getSeasonWindow, getWeekendStatus } from '../../engine';
 import { useGameStore } from '../../store/useGameStore';
 
 export function TitleShutterModal() {
@@ -9,6 +10,8 @@ export function TitleShutterModal() {
   if (phase !== 'TITLE_LOCKED') return null;
 
   const titleCup = getAssetEntry('diorama_title_cup');
+  const seasonWindow = getSeasonWindow();
+  const weekend = getWeekendStatus();
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#362519]/45 p-4 backdrop-blur-[2px]">
@@ -44,6 +47,18 @@ export function TitleShutterModal() {
         >
           拉起鐵捲門開張
         </button>
+
+        <div
+          data-testid="title-weekend-banner"
+          className={`mt-3 w-full rounded-xl border border-[#4A3525]/35 px-3 py-1.5 text-xs font-bold ${
+            weekend.isWeekend ? 'bg-[#FFF3C4] text-[#4A3525]' : 'bg-[#F5E6D3]/80 text-[#8C5E35]'
+          }`}
+        >
+          <div>
+            {seasonWindow.label} · {weekend.dayLabel}（{weekend.modeLabel}）
+          </div>
+          <div className="mt-0.5 text-xs font-normal text-[#4A3525]/85">{weekend.notice}</div>
+        </div>
       </div>
     </div>
   );

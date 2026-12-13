@@ -15,6 +15,7 @@ declare global {
 
 const JUMP_TARGETS: Array<{ id: DebugJumpTargetId; label: string }> = [
   { id: 'title', label: '標題鐵捲門' },
+  { id: 'season_select', label: '月制賽季選檔' },
   { id: 'starter_select', label: '流派選擇' },
   { id: 'day_1', label: 'Day 1 可玩盤面' },
   { id: 'day_7_boss', label: 'Day 7 雷劫天尊' },

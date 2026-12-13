@@ -6,6 +6,7 @@ import type {
   CellTerrain,
   CoachEventType,
   CustomerOrder,
+  DifficultyBracketId,
   ErrandKind,
   GamePhase,
   GridCoord,
@@ -14,6 +15,7 @@ import type {
   PrngState,
   QueuedEvent,
   ScoreBreakdown,
+  SeasonRecord,
   ShopBoosterId,
   StarterId,
   UiFeatureFlag,
@@ -33,10 +35,13 @@ import {
 import {
   CURRENT_RUN_SCHEMA_VERSION,
   calculateStageSettleGold,
+  clampTierToBracket,
   countEmptyPlayableCells,
   detectSoftlock,
   findValidMerges,
   getOverdraftConfig,
+  getSeasonWindow,
+  migrateLegacySeason,
   triggerAhongFlipTable,
 } from '../engine';
 
@@ -73,6 +78,7 @@ export const MAX_DAILY_STREET_EVENTS = 2;
 export interface MetaRetentionState {
   unlockedDifficultyTier: number;
   selectedDifficultyTier: number;
+  season: SeasonRecord | null;
   gachaTickets: number;
   ownedCosmeticIds: string[];
   characterLoadouts: Record<string, CharacterLoadout>;
@@ -96,6 +102,7 @@ export function getDefaultMetaRetention(): MetaRetentionState {
   return {
     unlockedDifficultyTier: 1,
     selectedDifficultyTier: 1,
+    season: null,
     gachaTickets: 3,
     ownedCosmeticIds: [],
     characterLoadouts: cloneDefaultLoadouts(),
@@ -105,12 +112,28 @@ export function getDefaultMetaRetention(): MetaRetentionState {
   };
 }
 
-export function loadMetaRetention(): MetaRetentionState {
+export function loadMetaRetention(now?: Date | number): MetaRetentionState {
   const fallback = getDefaultMetaRetention();
   if (typeof window === 'undefined' || !window.localStorage) return fallback;
   try {
     const raw = window.localStorage.getItem(META_RETENTION_KEY);
-    if (!raw) return fallback;
+    const hasActiveRunSave = Boolean(window.localStorage.getItem(STORAGE_KEY));
+    if (!raw) {
+      if (hasActiveRunSave) {
+        const migratedSeason = migrateLegacySeason({
+          rawSeason: null,
+          hasLegacyData: true,
+          legacySelectedTier: 3,
+          now,
+        });
+        return {
+          ...fallback,
+          season: migratedSeason,
+          selectedDifficultyTier: migratedSeason?.selectedTier ?? 3,
+        };
+      }
+      return fallback;
+    }
     const parsed = JSON.parse(raw) as Partial<MetaRetentionState>;
     const unlockedDifficultyTier =
       typeof parsed.unlockedDifficultyTier === 'number' && Number.isFinite(parsed.unlockedDifficultyTier)
@@ -120,7 +143,21 @@ export function loadMetaRetention(): MetaRetentionState {
       typeof parsed.selectedDifficultyTier === 'number' && Number.isFinite(parsed.selectedDifficultyTier)
         ? Math.floor(parsed.selectedDifficultyTier)
         : 1;
-    const selectedDifficultyTier = Math.min(unlockedDifficultyTier, Math.max(1, selectedRaw));
+    const season = migrateLegacySeason({
+      rawSeason: parsed.season,
+      hasLegacyData: true,
+      legacySelectedTier: selectedRaw,
+      now,
+    });
+    const selectedDifficultyTier = season
+      ? clampTierToBracket(
+          typeof parsed.selectedDifficultyTier === 'number'
+            ? selectedRaw
+            : season.selectedTier,
+          season.bracketId
+        )
+      : Math.min(unlockedDifficultyTier, Math.max(1, selectedRaw));
+    const normalizedSeason = season ? { ...season, selectedTier: selectedDifficultyTier } : null;
     const gachaTickets =
       typeof parsed.gachaTickets === 'number' && Number.isFinite(parsed.gachaTickets)
         ? Math.max(0, Math.floor(parsed.gachaTickets))
@@ -154,6 +191,7 @@ export function loadMetaRetention(): MetaRetentionState {
     return {
       unlockedDifficultyTier,
       selectedDifficultyTier,
+      season: normalizedSeason,
       gachaTickets,
       ownedCosmeticIds,
       characterLoadouts,
@@ -164,6 +202,24 @@ export function loadMetaRetention(): MetaRetentionState {
   } catch {
     return fallback;
   }
+}
+
+export function buildMetaRetentionFromState(
+  state: GameStoreState,
+  overrides?: Partial<MetaRetentionState>
+): MetaRetentionState {
+  return {
+    unlockedDifficultyTier: state.unlockedDifficultyTier,
+    selectedDifficultyTier: state.selectedDifficultyTier,
+    season: state.season,
+    gachaTickets: state.gachaTickets,
+    ownedCosmeticIds: state.ownedCosmeticIds,
+    characterLoadouts: state.characterLoadouts,
+    shopRenovations: state.shopRenovations,
+    lastSelectedLicenseId: state.lastSelectedLicenseId,
+    hasCompletedFirstLicensePick: state.hasCompletedFirstLicensePick,
+    ...overrides,
+  };
 }
 
 export function saveMetaRetention(meta: MetaRetentionState): void {
@@ -269,6 +325,8 @@ export interface GameStoreState {
   // Phase 2 Long-Term Retention Meta State
   unlockedDifficultyTier: number;
   selectedDifficultyTier: number;
+  season: SeasonRecord | null;
+  difficultyBracket: DifficultyBracketId;
   gachaTickets: number;
   ownedCosmeticIds: string[];
   characterLoadouts: Record<string, CharacterLoadout>;
@@ -298,9 +356,11 @@ export interface GameStoreState {
   shopOfferings: string[];
   shopRerollCount: number;
   settlement: SettlementSummary | null;
+  showSeasonSelect: boolean;
   showStarterSelect: boolean;
   showRecipeBook: boolean;
   showGachaDressing: boolean;
+  gachaDefaultTab: 'gacha' | 'reno' | 'tier';
   lastGachaPull: { item: CosmeticItem; isDuplicate: boolean; refundCoins: number } | null;
   feverRemainingMs: number;
   feverFreeSpawnsLeft: number;
@@ -384,12 +444,14 @@ export interface GameStoreState {
   setSelectedOrderId: (orderId: string | null) => void;
   setActionToast: (msg: string | null) => void;
   setShowRecipeBook: (open: boolean) => void;
-  setShowGachaDressing: (open: boolean) => void;
+  setShowGachaDressing: (open: boolean, defaultTab?: 'gacha' | 'reno' | 'tier') => void;
   dismissDayGuide: () => void;
   advanceCoachEvent: (eventType: CoachEventType) => void;
   dismissCoach: () => void;
 
-  // Phase 2 Retention Actions
+  // Phase 2 Retention & Monthly Season Actions
+  selectSeasonBracket: (bracketId: DifficultyBracketId, now?: Date | number) => boolean;
+  openSeasonSelectIfExpired: (now?: Date | number) => boolean;
   selectDifficultyTier: (tier: number) => void;
   pullGacha: () => void;
   equipCosmetic: (charId: string, slot: CosmeticSlot, cosmeticId: string | null) => void;
@@ -413,7 +475,7 @@ export type GameSliceCreator<T> = StateCreator<GameStoreState, [], [], T>;
 
 export function writeAtomicSnapshot(state: GameStoreState): void {
   if (typeof window === 'undefined' || !window.localStorage) return;
-  if (state.showStarterSelect || !state.licenseId) return;
+  if (state.showSeasonSelect || state.showStarterSelect || !state.licenseId) return;
   try {
     const snapshot: ActiveRunSnapshot = {
       schemaVersion: SCHEMA_VERSION,
@@ -422,6 +484,9 @@ export function writeAtomicSnapshot(state: GameStoreState): void {
       starterId: state.starterId,
       licenseId: state.licenseId,
       offeredLicenseIds: state.offeredLicenseIds,
+      difficultyBracket: state.difficultyBracket,
+      difficultyTier: state.selectedDifficultyTier,
+      seasonId: state.season?.seasonId ?? getSeasonWindow().seasonId,
       orderRefreshesLeft: state.orderRefreshesLeft,
       board: state.board,
       rows: state.rows,
@@ -474,10 +539,11 @@ export function saveMetaUnlocked(): void {
 export function getEffectiveSpawners(
   day: number,
   starterId: StarterId,
-  licenseId?: LicenseId | null
+  licenseId?: LicenseId | null,
+  bracketId?: DifficultyBracketId | null
 ): Array<'spawner_tea' | 'spawner_alchemy'> {
   const stage = getStageForDay(day);
-  const mods = resolveLicenseModifiers(licenseId, starterId);
+  const mods = resolveLicenseModifiers(licenseId, starterId, bracketId);
   const allowed = mods.activeSpawners ?? stage.activeSpawners;
   return stage.activeSpawners.filter((s) => allowed.includes(s));
 }
@@ -546,7 +612,7 @@ export function computeBoardHint(
 
 export function buildSettlementPatch(cur: GameStoreState, won: boolean): Partial<GameStoreState> {
   const overdraftCfg = getOverdraftConfig(cur.jokers);
-  const mods = resolveLicenseModifiers(cur.licenseId, cur.starterId);
+  const mods = resolveLicenseModifiers(cur.licenseId, cur.starterId, cur.difficultyBracket);
   const settle = calculateStageSettleGold({
     currentGold: cur.shopGold,
     stepsLeft: cur.stepsLeft,
@@ -571,16 +637,12 @@ export function buildSettlementPatch(cur: GameStoreState, won: boolean): Partial
     } else {
       nextGachaTickets = cur.gachaTickets + 1;
     }
-    saveMetaRetention({
-      unlockedDifficultyTier: nextUnlockedTier,
-      selectedDifficultyTier: cur.selectedDifficultyTier,
-      gachaTickets: nextGachaTickets,
-      ownedCosmeticIds: cur.ownedCosmeticIds,
-      characterLoadouts: cur.characterLoadouts,
-      shopRenovations: cur.shopRenovations,
-      lastSelectedLicenseId: cur.lastSelectedLicenseId,
-      hasCompletedFirstLicensePick: cur.hasCompletedFirstLicensePick,
-    });
+    saveMetaRetention(
+      buildMetaRetentionFromState(cur, {
+        unlockedDifficultyTier: nextUnlockedTier,
+        gachaTickets: nextGachaTickets,
+      })
+    );
   }
 
   const curStage = getStageForDay(cur.day);

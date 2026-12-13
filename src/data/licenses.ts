@@ -1,4 +1,5 @@
 import type {
+  DifficultyBracketId,
   LicenseAxis,
   LicenseDefinition,
   LicenseId,
@@ -201,14 +202,36 @@ export function mapLegacyStarterToLicenseId(starterId: StarterId | undefined | n
   return 'license_shaker';
 }
 
+export const NOVICE_TUTORIAL_LICENSE_ID: LicenseId = 'license_shaker';
+
+export const NOVICE_TUTORIAL_LICENSE_META = {
+  id: NOVICE_TUTORIAL_LICENSE_ID,
+  name: '凡人試喝教學執照',
+  subtitle: '波波手把手教學卡',
+  description: '茶飲合成 10% 跳階，專心練合併與交單。',
+  costDescription: '無代價（新手試喝檔免除執照限制）',
+} as const;
+
+export const NOVICE_TUTORIAL_LICENSE_MODIFIERS: LicenseModifiers = {
+  activeSpawners: ['spawner_tea', 'spawner_alchemy'],
+  preferredLine: 'tea',
+  teaSkipLevelChance: 0.1,
+};
+
 /**
- * Resolve active modifiers: if a LicenseId is provided, read its modifiers;
- * otherwise fall back to legacy StarterLicense fields for backward compatibility.
+ * Resolve active modifiers:
+ * - In novice bracket, always returns the fixed no-cost tutorial modifiers.
+ * - Otherwise, if a LicenseId is provided, read its modifiers;
+ * - Otherwise fall back to legacy StarterLicense fields for backward compatibility.
  */
 export function resolveLicenseModifiers(
   licenseId?: LicenseId | null,
-  legacyStarterId?: StarterId
+  legacyStarterId?: StarterId,
+  bracketId?: DifficultyBracketId | null
 ): LicenseModifiers {
+  if (bracketId === 'novice') {
+    return NOVICE_TUTORIAL_LICENSE_MODIFIERS;
+  }
   if (licenseId && LICENSES_BY_ID[licenseId]) {
     return LICENSES_BY_ID[licenseId].modifiers;
   }

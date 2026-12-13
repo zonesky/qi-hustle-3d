@@ -12,11 +12,13 @@ import {
   STORAGE_KEY,
   type GameSliceCreator,
   type GameStoreState,
+  buildMetaRetentionFromState,
   saveMetaRetention,
   writeAtomicSnapshot,
 } from '../storeHelpers';
 
 const CLEAR_TRANSIENT_OVERLAYS = {
+  showSeasonSelect: false,
   showStarterSelect: false,
   showRecipeBook: false,
   showGachaDressing: false,
@@ -71,6 +73,16 @@ export const createDebugSlice: GameSliceCreator<DebugSlice> = (set, get) => ({
           ...CLEAR_TRANSIENT_OVERLAYS,
           phase: 'TITLE_LOCKED',
           lastActionToast: 'Debug 跳轉：標題鐵捲門',
+        });
+        return true;
+      }
+
+      case 'season_select': {
+        set({
+          ...CLEAR_TRANSIENT_OVERLAYS,
+          phase: 'IDLE',
+          showSeasonSelect: true,
+          lastActionToast: 'Debug 跳轉：月制賽季選檔',
         });
         return true;
       }
@@ -186,16 +198,7 @@ export const createDebugSlice: GameSliceCreator<DebugSlice> = (set, get) => ({
           unlockedUiFeatures: getUnlockedFeaturesForDay(Math.max(8, s.day)),
         });
         const updated = get();
-        saveMetaRetention({
-          unlockedDifficultyTier: updated.unlockedDifficultyTier,
-          selectedDifficultyTier: updated.selectedDifficultyTier,
-          gachaTickets: updated.gachaTickets,
-          ownedCosmeticIds: updated.ownedCosmeticIds,
-          characterLoadouts: updated.characterLoadouts,
-          shopRenovations: updated.shopRenovations,
-          lastSelectedLicenseId: updated.lastSelectedLicenseId,
-          hasCompletedFirstLicensePick: updated.hasCompletedFirstLicensePick,
-        });
+        saveMetaRetention(buildMetaRetentionFromState(updated));
         get().setShowGachaDressing(true);
         set({ lastActionToast: 'Debug 跳轉：扭蛋衣櫃（已補 10 券）' });
         return true;
@@ -350,6 +353,10 @@ export const createDebugSlice: GameSliceCreator<DebugSlice> = (set, get) => ({
       licenseRerollUsed: false,
       lastSelectedLicenseId: null,
       hasCompletedFirstLicensePick: false,
+      season: null,
+      difficultyBracket: 'normal',
+      selectedDifficultyTier: 3,
+      showSeasonSelect: false,
       showStarterSelect: false,
     });
   },

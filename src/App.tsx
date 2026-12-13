@@ -14,6 +14,7 @@ import { DayGuideModal } from './ui/modals/DayGuideModal';
 import { DialogueModal } from './ui/modals/DialogueModal';
 import { GachaDressingModal } from './ui/modals/GachaDressingModal';
 import { RecipeBookModal } from './ui/modals/RecipeBookModal';
+import { SeasonSelectModal } from './ui/modals/SeasonSelectModal';
 import { ShopModal } from './ui/modals/ShopModal';
 import { StageSettleModal } from './ui/modals/StageSettleModal';
 import { StarterSelectModal } from './ui/modals/StarterSelectModal';
@@ -263,6 +264,7 @@ export function App() {
 
       {/* Handcrafted Papercraft Modals */}
       <TitleShutterModal />
+      <SeasonSelectModal />
       <StarterSelectModal />
       <DialogueModal />
       <StageSettleModal />

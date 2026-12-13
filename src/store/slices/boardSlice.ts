@@ -2,6 +2,7 @@ import {
   ICE_TUNING,
   ITEMS_BY_ID,
   SPAWNERS_BY_ID,
+  getBracketFeatureFlags,
   getStageForDay,
   getTuning,
   getUnlockedFeaturesForDay,
@@ -26,7 +27,13 @@ import {
   triggerMergeGroupCluster,
   type IceSpreadEvent,
 } from '../../engine';
-import type { BoardCell, LicenseId, PrngState, StarterId } from '../../types/board';
+import type {
+  BoardCell,
+  DifficultyBracketId,
+  LicenseId,
+  PrngState,
+  StarterId,
+} from '../../types/board';
 import { audioManager, resolveStageBgm } from '../../audio/audioManager';
 import {
   type GameSliceCreator,
@@ -56,7 +63,8 @@ function runStepTickMechanics(
   nextTick: number,
   day: number,
   starterId: StarterId,
-  licenseId: LicenseId | null
+  licenseId: LicenseId | null,
+  bracketId: DifficultyBracketId = 'normal'
 ): StepTickResult {
   let currentBoard = tickBoardTerrainCooldowns(board);
   let currentPrng = prng;
@@ -64,7 +72,8 @@ function runStepTickMechanics(
   const discoveredIds: Array<string | null | undefined> = [];
   const toasts: string[] = [];
 
-  const mods = resolveLicenseModifiers(licenseId, starterId);
+  const bracketFeatures = getBracketFeatureFlags(bracketId);
+  const mods = resolveLicenseModifiers(licenseId, starterId, bracketId);
   if (mods.autoMergeIntervalSteps && nextTick % mods.autoMergeIntervalSteps === 0) {
     const autoRes = applyAutoMerge(currentBoard, 3);
     if (autoRes.merged) {
@@ -126,13 +135,19 @@ function runStepTickMechanics(
     }
   }
 
-  const iceTick = tickBoardIceCountdownAndSpread(currentBoard);
-  currentBoard = iceTick.board;
-  if (iceTick.spreadEvents.length > 0) {
-    audioManager.playSfx('sfx_ice_crack');
-    toasts.push('❄️ 冰塊擴散了！相鄰合併可敲裂解凍');
-  } else if (iceTick.hasUrgentOneStepIce) {
-    audioManager.playSfx('sfx_ice_crack', { comboStep: 1 });
+  let iceSpreadEvents: IceSpreadEvent[] = [];
+  let hasUrgentOneStepIce = false;
+  if (bracketFeatures.iceSpreadEnabled) {
+    const iceTick = tickBoardIceCountdownAndSpread(currentBoard);
+    currentBoard = iceTick.board;
+    iceSpreadEvents = iceTick.spreadEvents;
+    hasUrgentOneStepIce = iceTick.hasUrgentOneStepIce;
+    if (iceTick.spreadEvents.length > 0) {
+      audioManager.playSfx('sfx_ice_crack');
+      toasts.push('❄️ 冰塊擴散了！相鄰合併可敲裂解凍');
+    } else if (iceTick.hasUrgentOneStepIce) {
+      audioManager.playSfx('sfx_ice_crack', { comboStep: 1 });
+    }
   }
 
   return {
@@ -141,8 +156,8 @@ function runStepTickMechanics(
     bonusScore,
     discoveredIds,
     toast: toasts[0] ?? null,
-    iceSpreadEvents: iceTick.spreadEvents,
-    hasUrgentOneStepIce: iceTick.hasUrgentOneStepIce,
+    iceSpreadEvents,
+    hasUrgentOneStepIce,
   };
 }
 
@@ -169,7 +184,7 @@ export type BoardSlice = Pick<
 export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
   startDragging: (row, col) => {
     const state = get();
-    if (state.phase !== 'IDLE' || state.showStarterSelect || state.iceSpreadAnim) return;
+    if (state.phase !== 'IDLE' || state.showSeasonSelect || state.showStarterSelect || state.iceSpreadAnim) return;
     set({
       phase: 'DRAGGING',
       draggingFrom: { row, col },
@@ -190,7 +205,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
 
   tapCell: (row, col) => {
     const state = get();
-    if (state.phase !== 'IDLE' || state.showStarterSelect || state.iceSpreadAnim) return;
+    if (state.phase !== 'IDLE' || state.showSeasonSelect || state.showStarterSelect || state.iceSpreadAnim) return;
     const cell = state.board[row]?.[col];
     if (!cell || cell.terrain === 'VOID') {
       set({ inspectedTarget: null, selectedOrderId: null });
@@ -224,7 +239,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
 
     const spawner = SPAWNERS_BY_ID[cell.itemId];
     if (spawner) {
-      const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
+      const mods = resolveLicenseModifiers(state.licenseId, state.starterId, state.difficultyBracket);
       const { maxOverdraftSteps } = getOverdraftConfig(state.jokers);
       const isFreeFeverSpawn = state.feverRemainingMs > 0 && state.feverFreeSpawnsLeft > 0;
       const res = tapSpawner({
@@ -270,7 +285,8 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
         nextTick,
         state.day,
         state.starterId,
-        state.licenseId
+        state.licenseId,
+        state.difficultyBracket
       );
       const comboTapRes =
         isFreeFeverSpawn && !mods.forceBreakComboOnSpawnerTap
@@ -292,12 +308,18 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
         orders: rushTickedOrders,
         event: { type: 'no_recycle_tick' },
         day: state.day,
-        activeSpawners: getEffectiveSpawners(state.day, state.starterId, state.licenseId),
+        activeSpawners: getEffectiveSpawners(
+          state.day,
+          state.starterId,
+          state.licenseId,
+          state.difficultyBracket
+        ),
         prng: comboTapRes.prng,
         bountyRefreshCount: state.bountyRefreshCount,
         usedErrandKindsToday: state.usedErrandKindsToday,
         licenseId: state.licenseId,
         licenseModifiers: mods,
+        bracketId: state.difficultyBracket,
       });
       if (errandRes.completedErrand) {
         audioManager.playSfx('sfx_coin_cascade');
@@ -422,13 +444,14 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
     const state = get();
     if (
       (state.phase !== 'DRAGGING' && state.phase !== 'IDLE') ||
+      state.showSeasonSelect ||
       state.showStarterSelect ||
       state.iceSpreadAnim
     ) {
       return;
     }
 
-    const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
+    const mods = resolveLicenseModifiers(state.licenseId, state.starterId, state.difficultyBracket);
     const { maxOverdraftSteps } = getOverdraftConfig(state.jokers);
     const allowToppings = getUnlockedFeaturesForDay(state.day).includes('toppings_system');
     const res = mergeOrSwapCells({
@@ -498,7 +521,12 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
         ? state.overdraftStepsUsed + 1
         : state.overdraftStepsUsed;
 
-    const activeSpawners = getEffectiveSpawners(state.day, state.starterId, state.licenseId);
+    const activeSpawners = getEffectiveSpawners(
+      state.day,
+      state.starterId,
+      state.licenseId,
+      state.difficultyBracket
+    );
     let errandOrders = state.orders;
     let errandBountyRefreshCount = state.bountyRefreshCount;
     let errandUsedKinds = state.usedErrandKindsToday;
@@ -518,6 +546,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
         usedErrandKindsToday: errandUsedKinds,
         licenseId: state.licenseId,
         licenseModifiers: mods,
+        bracketId: state.difficultyBracket,
       });
       errandOrders = skipEval.orders;
       errandBountyRefreshCount = skipEval.bountyRefreshCount;
@@ -542,6 +571,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
         usedErrandKindsToday: errandUsedKinds,
         licenseId: state.licenseId,
         licenseModifiers: mods,
+        bracketId: state.difficultyBracket,
       });
       errandOrders = obsEval.orders;
       errandBountyRefreshCount = obsEval.bountyRefreshCount;
@@ -655,11 +685,11 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
 
   triggerGroupMerge: (row, col, mode, selectedCoords) => {
     const state = get();
-    if (state.phase !== 'IDLE' || state.showStarterSelect || state.iceSpreadAnim) return;
+    if (state.phase !== 'IDLE' || state.showSeasonSelect || state.showStarterSelect || state.iceSpreadAnim) return;
     const dayFeatures = getUnlockedFeaturesForDay(state.day);
     if (!dayFeatures.includes('group_merge_3_5')) return;
 
-    const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
+    const mods = resolveLicenseModifiers(state.licenseId, state.starterId, state.difficultyBracket);
     const effectiveAnchor = selectedCoords?.[0] ?? { row, col };
     const allowToppings = dayFeatures.includes('toppings_system');
     const res = triggerMergeGroupCluster({
@@ -698,12 +728,18 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
             orders: state.orders,
             event: { type: 'clear_obstacle', count: res.clearedObstacles.length },
             day: state.day,
-            activeSpawners: getEffectiveSpawners(state.day, state.starterId, state.licenseId),
+            activeSpawners: getEffectiveSpawners(
+              state.day,
+              state.starterId,
+              state.licenseId,
+              state.difficultyBracket
+            ),
             prng: res.prng,
             bountyRefreshCount: state.bountyRefreshCount,
             usedErrandKindsToday: state.usedErrandKindsToday,
             licenseId: state.licenseId,
             licenseModifiers: mods,
+            bracketId: state.difficultyBracket,
           })
         : null;
     if (gmErrand?.completedErrand) {
@@ -782,7 +818,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
 
   recycleItem: (row, col) => {
     const state = get();
-    if (state.showStarterSelect || state.iceSpreadAnim) return;
+    if (state.showSeasonSelect || state.showStarterSelect || state.iceSpreadAnim) return;
     const res = recycleCell(state.board, row, col);
     if (!res.success) {
       set({
@@ -796,17 +832,23 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
     }
 
     audioManager.playSfx('sfx_coin_cascade');
-    const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
+    const mods = resolveLicenseModifiers(state.licenseId, state.starterId, state.difficultyBracket);
     const recycleErrand = evaluateErrandEvent({
       orders: state.orders,
       event: { type: 'recycle_reset' },
       day: state.day,
-      activeSpawners: getEffectiveSpawners(state.day, state.starterId, state.licenseId),
+      activeSpawners: getEffectiveSpawners(
+        state.day,
+        state.starterId,
+        state.licenseId,
+        state.difficultyBracket
+      ),
       prng: state.prngState,
       bountyRefreshCount: state.bountyRefreshCount,
       usedErrandKindsToday: state.usedErrandKindsToday,
       licenseId: state.licenseId,
       licenseModifiers: mods,
+      bracketId: state.difficultyBracket,
     });
     const { maxOverdraftSteps } = getOverdraftConfig(state.jokers);
     const sl = applySoftlockCheck(
@@ -845,7 +887,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
 
   drinkSpecialBrew: (row, col) => {
     const state = get();
-    if (state.phase !== 'IDLE' || state.showStarterSelect || state.iceSpreadAnim) return false;
+    if (state.phase !== 'IDLE' || state.showSeasonSelect || state.showStarterSelect || state.iceSpreadAnim) return false;
     if (!getUnlockedFeaturesForDay(state.day).includes('special_brew_skills')) {
       return false;
     }
@@ -871,19 +913,25 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
         : Math.min(100, state.feverCharge + res.bonusFever);
 
     const { maxOverdraftSteps } = getOverdraftConfig(state.jokers);
-    const brewMods = resolveLicenseModifiers(state.licenseId, state.starterId);
+    const brewMods = resolveLicenseModifiers(state.licenseId, state.starterId, state.difficultyBracket);
     const brewErrand =
       res.clearedObstacles.length > 0
         ? evaluateErrandEvent({
             orders: state.orders,
             event: { type: 'clear_obstacle', count: res.clearedObstacles.length },
             day: state.day,
-            activeSpawners: getEffectiveSpawners(state.day, state.starterId, state.licenseId),
+            activeSpawners: getEffectiveSpawners(
+              state.day,
+              state.starterId,
+              state.licenseId,
+              state.difficultyBracket
+            ),
             prng: res.prng,
             bountyRefreshCount: state.bountyRefreshCount,
             usedErrandKindsToday: state.usedErrandKindsToday,
             licenseId: state.licenseId,
             licenseModifiers: brewMods,
+            bracketId: state.difficultyBracket,
           })
         : null;
     if (brewErrand?.completedErrand) {
@@ -955,13 +1003,14 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
     const state = get();
     if (
       state.phase !== 'IDLE' ||
+      state.showSeasonSelect ||
       state.showStarterSelect ||
       state.feverCharge < 100 ||
       state.feverRemainingMs > 0
     ) {
       return;
     }
-    const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
+    const mods = resolveLicenseModifiers(state.licenseId, state.starterId, state.difficultyBracket);
     audioManager.playBgm('bgm_fever_shaker', 300);
     set({
       feverCharge: 0,

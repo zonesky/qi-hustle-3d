@@ -433,6 +433,48 @@ export interface EndlessScalingConfig {
   layoutRotationIds: string[];
 }
 
+export type DifficultyBracketId = 'novice' | 'normal' | 'elite';
+
+export interface BracketFeatureFlags {
+  iceSpreadEnabled: boolean;
+  rushOrdersEnabled: boolean;
+  bountyErrandsEnabled: boolean;
+  fixedNoCostTutorialLicense: boolean;
+  highTierPressure: boolean;
+}
+
+export interface DifficultyBracketConfig {
+  id: DifficultyBracketId;
+  name: string;
+  shortName: string;
+  badgeLabel: string;
+  minTier: number;
+  maxTier: number;
+  defaultTier: number;
+  description: string;
+  flavorText: string;
+  featurePills: string[];
+  features: BracketFeatureFlags;
+}
+
+export interface SeasonRecord {
+  seasonId: string; // YYYY-MM (local calendar month)
+  bracketId: DifficultyBracketId;
+  tierRange: [number, number];
+  selectedTier: number;
+  startedAt: number;
+  endsAt: number;
+  lockedAt: number;
+}
+
+export interface WeekendStatus {
+  isWeekend: boolean;
+  dayOfWeek: number;
+  dayLabel: string;
+  modeLabel: string;
+  notice: string;
+}
+
 export interface ActiveRunSnapshot {
   schemaVersion: number;
   prngState: PrngState;
@@ -440,6 +482,9 @@ export interface ActiveRunSnapshot {
   starterId: StarterId;
   licenseId?: LicenseId | null;
   offeredLicenseIds?: LicenseId[];
+  difficultyBracket?: DifficultyBracketId;
+  difficultyTier?: number;
+  seasonId?: string;
   orderRefreshesLeft?: number;
   board: BoardCell[][];
   rows: number;

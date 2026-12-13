@@ -111,3 +111,17 @@ export {
   getEffectiveTerrainCooldown,
   type DrawLicenseOffersResult,
 } from './licenses';
+
+export {
+  getSeasonWindow,
+  clampTierToBracket,
+  getAllowedTiersForBracket,
+  createSeasonRecord,
+  isSeasonActive,
+  canSwitchBracket,
+  normalizeSeasonRecord,
+  migrateLegacySeason,
+  getWeekendStatus,
+  isDifficultyBracketId,
+  type SeasonWindow,
+} from './season';

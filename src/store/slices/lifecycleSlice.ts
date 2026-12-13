@@ -4,7 +4,9 @@ import {
   EPISODES_BY_ID,
   LAYOUTS_BY_ID,
   LICENSES_BY_ID,
+  NOVICE_TUTORIAL_LICENSE_ID,
   SHOP_BOOSTERS_BY_ID,
+  getDifficultyBracket,
   getDifficultyTier,
   getStageForDay,
   getUnlockedFeaturesForDay,
@@ -14,12 +16,16 @@ import {
 } from '../../data';
 import {
   applyThunderStrike,
+  canSwitchBracket,
+  clampTierToBracket,
   cloneBoard,
   createPrng,
+  createSeasonRecord,
   drawLicenseOffers,
   generateOrdersForStage,
   getPlayableCells,
   initializeStageBoard,
+  isSeasonActive,
   migrateRunSnapshot,
   normalizeBoardIceCountdowns,
 } from '../../engine';
@@ -30,6 +36,7 @@ import {
   STORAGE_KEY,
   type GameSliceCreator,
   type GameStoreState,
+  buildMetaRetentionFromState,
   checkImmediateSettlement,
   extractBoardItemIds,
   getEffectiveSpawners,
@@ -62,6 +69,8 @@ export type LifecycleSlice = Pick<
   | 'setActionToast'
   | 'setShowRecipeBook'
   | 'setShowGachaDressing'
+  | 'selectSeasonBracket'
+  | 'openSeasonSelectIfExpired'
   | 'selectDifficultyTier'
   | 'triggerStreetEventReward'
   | 'dismissDayGuide'
@@ -76,6 +85,8 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
     set({
       unlockedDifficultyTier: meta.unlockedDifficultyTier,
       selectedDifficultyTier: meta.selectedDifficultyTier,
+      season: meta.season,
+      difficultyBracket: meta.season?.bracketId ?? 'normal',
       gachaTickets: meta.gachaTickets,
       ownedCosmeticIds: meta.ownedCosmeticIds,
       characterLoadouts: meta.characterLoadouts,
@@ -88,14 +99,21 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       if (!raw) return;
       const snap = migrateRunSnapshot(JSON.parse(raw));
       if (!snap) return;
+      const resolvedBracket = snap.difficultyBracket ?? meta.season?.bracketId ?? 'normal';
+      const resolvedTier = clampTierToBracket(
+        snap.difficultyTier ?? meta.selectedDifficultyTier,
+        resolvedBracket
+      );
       const resolvedLicenseId = snap.licenseId ?? mapLegacyStarterToLicenseId(snap.starterId);
-      const mods = resolveLicenseModifiers(resolvedLicenseId, snap.starterId);
+      const mods = resolveLicenseModifiers(resolvedLicenseId, snap.starterId, resolvedBracket);
       set({
         prngState: snap.prngState,
         day: snap.day,
         starterId: snap.starterId,
         licenseId: resolvedLicenseId,
         offeredLicenseIds: snap.offeredLicenseIds ?? [resolvedLicenseId],
+        difficultyBracket: resolvedBracket,
+        selectedDifficultyTier: resolvedTier,
         licenseRerollUsed: false,
         orderRefreshesLeft: snap.orderRefreshesLeft ?? mods.freeOrderRefreshesPerStage ?? 0,
         board: normalizeBoardIceCountdowns(snap.board),
@@ -166,6 +184,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       set({
         phase: 'IDLE',
         audioUnlocked: true,
+        showSeasonSelect: false,
         showStarterSelect: false,
         activeDayGuideDay: openGuide,
       });
@@ -177,7 +196,27 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       return;
     }
 
-    // No save: draw 3 licenses first before Day 1 dialogue; do NOT write snapshot until picked
+    // No active run: check if monthly season bracket is locked
+    if (!isSeasonActive(state.season)) {
+      set({
+        phase: 'IDLE',
+        audioUnlocked: true,
+        showSeasonSelect: true,
+        showStarterSelect: false,
+        activeEpisode: null,
+        activeDayGuideDay: null,
+      });
+      return;
+    }
+
+    // Novice bracket: fixed no-cost tutorial license, skip 3-card license draw
+    if (state.difficultyBracket === 'novice') {
+      set({ audioUnlocked: true, showSeasonSelect: false, showStarterSelect: false });
+      get().startNewRun('starter_boba_king', 1, NOVICE_TUTORIAL_LICENSE_ID);
+      return;
+    }
+
+    // Normal / Elite: draw 3 licenses first before Day 1 dialogue; do NOT write snapshot until picked
     const isFirstRun = !state.hasCompletedFirstLicensePick;
     const drawSeedPrng = createPrng(`qi-hustle-license-${Date.now()}`);
     const drawRes = drawLicenseOffers({
@@ -192,6 +231,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       offeredLicenseIds: drawRes.offeredLicenseIds,
       licenseRerollUsed: false,
       prngState: drawRes.prng,
+      showSeasonSelect: false,
       showStarterSelect: true,
       activeEpisode: null,
       activeDayGuideDay: null,
@@ -199,15 +239,25 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
   },
 
   startNewRun: (starterId, startDay = 1, licenseId = null) => {
-    const effectiveLicenseId = licenseId ?? mapLegacyStarterToLicenseId(starterId);
+    const curState = get();
+    const bracketId = curState.difficultyBracket;
+    const effectiveLicenseId =
+      bracketId === 'novice'
+        ? NOVICE_TUTORIAL_LICENSE_ID
+        : licenseId ?? mapLegacyStarterToLicenseId(starterId);
     const licenseDef = LICENSES_BY_ID[effectiveLicenseId];
     const resolvedStarterId = licenseDef?.legacyStarterId ?? starterId;
-    const mods = resolveLicenseModifiers(effectiveLicenseId, resolvedStarterId);
+    const mods = resolveLicenseModifiers(effectiveLicenseId, resolvedStarterId, bracketId);
 
     const stage = getStageForDay(startDay);
     const layout = LAYOUTS_BY_ID[stage.layoutId];
     const prng0 = createPrng(`qi-hustle-${Date.now()}`);
-    const effectiveSpawners = getEffectiveSpawners(startDay, resolvedStarterId, effectiveLicenseId);
+    const effectiveSpawners = getEffectiveSpawners(
+      startDay,
+      resolvedStarterId,
+      effectiveLicenseId,
+      bracketId
+    );
     const built = initializeStageBoard({
       layout,
       activeSpawners: stage.activeSpawners,
@@ -222,6 +272,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       prng: built.prng,
       licenseId: effectiveLicenseId,
       licenseModifiers: mods,
+      bracketId,
     });
     const metaUnlocked = loadMetaUnlocked();
     const features = metaUnlocked
@@ -229,7 +280,8 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       : getUnlockedFeaturesForDay(startDay);
 
     const introEp = stage.introEpisodeId ? EPISODES_BY_ID[stage.introEpisodeId] : null;
-    const tierCfg = getDifficultyTier(get().selectedDifficultyTier);
+    const clampedTier = clampTierToBracket(curState.selectedDifficultyTier, bracketId);
+    const tierCfg = getDifficultyTier(clampedTier);
     const baseSteps = Math.max(1, stage.maxSteps + tierCfg.stepModifier);
     const adjustedSteps = Math.max(1, Math.round(baseSteps * (mods.stageStepsMultiplier ?? 1)));
     const adjustedTarget = Math.round(
@@ -240,6 +292,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       day: startDay,
       starterId: resolvedStarterId,
       licenseId: effectiveLicenseId,
+      selectedDifficultyTier: clampedTier,
       orderRefreshesLeft: mods.freeOrderRefreshesPerStage ?? 0,
       prngState: ord.nextPrng,
       board: built.board,
@@ -288,6 +341,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       softlockWarning: false,
       hintPair: null,
       settlement: null,
+      showSeasonSelect: false,
       showStarterSelect: false,
       activeEpisode: introEp ?? null,
       dialogueLineIndex: 0,
@@ -313,16 +367,12 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       lastSelectedLicenseId: licenseId,
       hasCompletedFirstLicensePick: true,
     });
-    saveMetaRetention({
-      unlockedDifficultyTier: state.unlockedDifficultyTier,
-      selectedDifficultyTier: state.selectedDifficultyTier,
-      gachaTickets: state.gachaTickets,
-      ownedCosmeticIds: state.ownedCosmeticIds,
-      characterLoadouts: state.characterLoadouts,
-      shopRenovations: state.shopRenovations,
-      lastSelectedLicenseId: licenseId,
-      hasCompletedFirstLicensePick: true,
-    });
+    saveMetaRetention(
+      buildMetaRetentionFromState(state, {
+        lastSelectedLicenseId: licenseId,
+        hasCompletedFirstLicensePick: true,
+      })
+    );
     get().startNewRun(def.legacyStarterId, 1, licenseId);
   },
 
@@ -412,6 +462,22 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
     if (typeof window !== 'undefined' && window.localStorage) {
       window.localStorage.removeItem(STORAGE_KEY);
     }
+    if (!isSeasonActive(state.season)) {
+      set({
+        phase: 'IDLE',
+        showSeasonSelect: true,
+        showStarterSelect: false,
+        licenseId: null,
+        settlement: null,
+        activeEpisode: null,
+        activeDayGuideDay: null,
+      });
+      return;
+    }
+    if (state.difficultyBracket === 'novice') {
+      get().startNewRun('starter_boba_king', 1, NOVICE_TUTORIAL_LICENSE_ID);
+      return;
+    }
     const drawRes = drawLicenseOffers({
       prng: createPrng(`qi-hustle-restart-${Date.now()}`),
       isFirstRun: false,
@@ -419,6 +485,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
     });
     set({
       phase: 'IDLE',
+      showSeasonSelect: false,
       showStarterSelect: true,
       licenseId: null,
       offeredLicenseIds: drawRes.offeredLicenseIds,
@@ -549,25 +616,90 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
   setSelectedOrderId: (orderId) => set({ selectedOrderId: orderId }),
   setActionToast: (msg) => set({ lastActionToast: msg }),
   setShowRecipeBook: (open) => set({ showRecipeBook: open }),
-  setShowGachaDressing: (open) =>
+  setShowGachaDressing: (open, defaultTab) =>
     set((state) => ({
       showGachaDressing: open,
+      gachaDefaultTab: open && defaultTab ? defaultTab : state.gachaDefaultTab,
       lastGachaPull: open ? state.lastGachaPull : null,
     })),
+
+  selectSeasonBracket: (bracketId, now) => {
+    const state = get();
+    if (!canSwitchBracket(state.season, now)) {
+      set({ lastActionToast: '本季檔位已鎖定，下月結算後才能重選！' });
+      return false;
+    }
+    const nextSeason = createSeasonRecord(bracketId, now);
+    const bracketCfg = getDifficultyBracket(bracketId);
+    const nextUnlocked = Math.max(state.unlockedDifficultyTier, bracketCfg.maxTier);
+    set({
+      season: nextSeason,
+      difficultyBracket: nextSeason.bracketId,
+      selectedDifficultyTier: nextSeason.selectedTier,
+      unlockedDifficultyTier: nextUnlocked,
+      showSeasonSelect: false,
+    });
+    saveMetaRetention(
+      buildMetaRetentionFromState(get(), {
+        season: nextSeason,
+        selectedDifficultyTier: nextSeason.selectedTier,
+        unlockedDifficultyTier: nextUnlocked,
+      })
+    );
+
+    if (bracketId === 'novice') {
+      get().startNewRun('starter_boba_king', 1, NOVICE_TUTORIAL_LICENSE_ID);
+      return true;
+    }
+
+    const isFirstRun = !state.hasCompletedFirstLicensePick;
+    const drawSeedPrng = createPrng(`qi-hustle-license-${Date.now()}`);
+    const drawRes = drawLicenseOffers({
+      prng: drawSeedPrng,
+      isFirstRun,
+      excludeLicenseId: state.lastSelectedLicenseId,
+    });
+    set({
+      phase: 'IDLE',
+      licenseId: null,
+      offeredLicenseIds: drawRes.offeredLicenseIds,
+      licenseRerollUsed: false,
+      prngState: drawRes.prng,
+      showStarterSelect: true,
+      activeEpisode: null,
+      activeDayGuideDay: null,
+    });
+    return true;
+  },
+
+  openSeasonSelectIfExpired: (now) => {
+    const state = get();
+    if (!canSwitchBracket(state.season, now)) {
+      set({ lastActionToast: '本季檔位已鎖定，下月結算後才能重選！' });
+      return false;
+    }
+    set({
+      showSeasonSelect: true,
+      showGachaDressing: false,
+      showStarterSelect: false,
+    });
+    return true;
+  },
+
   selectDifficultyTier: (tier) => {
     const state = get();
-    const clamped = Math.min(state.unlockedDifficultyTier, Math.max(1, Math.floor(tier)));
-    set({ selectedDifficultyTier: clamped });
-    saveMetaRetention({
-      unlockedDifficultyTier: state.unlockedDifficultyTier,
+    const clamped = clampTierToBracket(tier, state.difficultyBracket);
+    const nextSeason = state.season ? { ...state.season, selectedTier: clamped } : null;
+    set({
       selectedDifficultyTier: clamped,
-      gachaTickets: state.gachaTickets,
-      ownedCosmeticIds: state.ownedCosmeticIds,
-      characterLoadouts: state.characterLoadouts,
-      shopRenovations: state.shopRenovations,
-      lastSelectedLicenseId: state.lastSelectedLicenseId,
-      hasCompletedFirstLicensePick: state.hasCompletedFirstLicensePick,
+      season: nextSeason,
     });
+    saveMetaRetention(
+      buildMetaRetentionFromState(state, {
+        selectedDifficultyTier: clamped,
+        season: nextSeason,
+      })
+    );
   },
   triggerStreetEventReward: (type) => {
     const state = get();

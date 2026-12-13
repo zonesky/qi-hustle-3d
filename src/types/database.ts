@@ -1,3 +1,4 @@
+import type { SeasonRecord } from './board';
 import type { CharacterLoadout } from './cosmetics';
 
 export interface PlayerSaveDocument {
@@ -20,6 +21,7 @@ export interface PlayerSaveDocument {
   progression: {
     highestClearDay: number;
     unlockedDifficultyTier: number; // 1 ~ 8
+    season?: SeasonRecord | null;
     shopRenovations: Record<string, number>;
     unlockedClueIds: string[];
     unlockedRecipeIds: string[];

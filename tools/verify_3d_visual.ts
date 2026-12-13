@@ -72,10 +72,54 @@ async function main() {
         pageErrors.push(`[desktop] ${err.message}`);
       });
 
-      // Check Title Shutter -> First-run License Select (3 tutorial cards, no save before pick)
+      // Check Title Shutter -> Season Bracket Select -> Novice Main Screen -> Normal License Select
       await page.goto(`${BASE_URL}/?debug=1`, { waitUntil: 'networkidle' });
       await page.waitForSelector('[data-testid="title-open-btn"]');
       await page.click('[data-testid="title-open-btn"]');
+      await page.waitForSelector('[data-testid="season-select-modal"]');
+      await page.waitForSelector('[data-testid="bracket-card-novice"]');
+      await page.waitForSelector('[data-testid="bracket-card-normal"]');
+      await page.waitForSelector('[data-testid="bracket-card-elite"]');
+      await page.waitForTimeout(350);
+      await page.screenshot({ path: 'qa_output/season_select_desktop.png' });
+
+      // Pick Novice bracket -> starts directly into Novice main board (fixed no-cost tutorial license)
+      await page.click('[data-testid="bracket-card-novice"]');
+      await page.click('[data-testid="season-confirm-btn"]');
+      await page.waitForTimeout(450);
+      // Skip intro dialogue if shown so Novice main board is cleanly visible
+      await page.evaluate(() => {
+        const g = (window as unknown as {
+          __qiGame?: {
+            store: {
+              getState: () => { skipDialogue: () => void };
+              setState: (patch: Record<string, unknown>) => void;
+            };
+          };
+        }).__qiGame;
+        g?.store.getState().skipDialogue();
+        g?.store.setState({ activeDayGuideDay: null });
+      });
+      await page.waitForSelector('[data-testid="hud-bracket-badge"]');
+      const desktopNoviceBracket = await page
+        .locator('[data-testid="hud-bracket-badge"]')
+        .getAttribute('data-bracket');
+      if (desktopNoviceBracket !== 'novice') {
+        throw new Error(`Expected desktop novice bracket badge, got: ${desktopNoviceBracket}`);
+      }
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: 'qa_output/novice_main_desktop.png' });
+
+      // Reset save & pick Normal bracket to verify License Select (3 tutorial cards, no save before pick)
+      await page.evaluate(() => {
+        window.localStorage.clear();
+      });
+      await page.goto(`${BASE_URL}/?debug=1`, { waitUntil: 'networkidle' });
+      await page.waitForSelector('[data-testid="title-open-btn"]');
+      await page.click('[data-testid="title-open-btn"]');
+      await page.waitForSelector('[data-testid="season-select-modal"]');
+      await page.click('[data-testid="bracket-card-normal"]');
+      await page.click('[data-testid="season-confirm-btn"]');
       await page.waitForSelector('[data-testid="license-select-modal"]');
       await page.waitForSelector('[data-testid="license-card-license_shaker"]');
       await page.waitForSelector('[data-testid="license-card-license_blackmarket"]');
@@ -588,10 +632,50 @@ async function main() {
         pageErrors.push(`[mobile] ${err.message}`);
       });
 
-      // Capture Mobile 390x844 License Select modal first (clean first-run context)
+      // Capture Mobile 390x844 Season Select + Novice Main + License Select (clean first-run context)
       await mPage.goto(`${BASE_URL}/?debug=1`, { waitUntil: 'networkidle' });
       await mPage.waitForSelector('[data-testid="title-open-btn"]');
       await mPage.click('[data-testid="title-open-btn"]');
+      await mPage.waitForSelector('[data-testid="season-select-modal"]');
+      await mPage.waitForTimeout(350);
+      await mPage.screenshot({ path: 'qa_output/season_select_mobile.png' });
+
+      // Pick Novice bracket on mobile -> Novice main board screenshot
+      await mPage.click('[data-testid="bracket-card-novice"]');
+      await mPage.click('[data-testid="season-confirm-btn"]');
+      await mPage.waitForTimeout(450);
+      await mPage.evaluate(() => {
+        const g = (window as unknown as {
+          __qiGame?: {
+            store: {
+              getState: () => { skipDialogue: () => void };
+              setState: (patch: Record<string, unknown>) => void;
+            };
+          };
+        }).__qiGame;
+        g?.store.getState().skipDialogue();
+        g?.store.setState({ activeDayGuideDay: null });
+      });
+      await mPage.waitForSelector('[data-testid="hud-bracket-badge"]');
+      const mobileNoviceBracket = await mPage
+        .locator('[data-testid="hud-bracket-badge"]')
+        .getAttribute('data-bracket');
+      if (mobileNoviceBracket !== 'novice') {
+        throw new Error(`Expected mobile novice bracket badge, got: ${mobileNoviceBracket}`);
+      }
+      await mPage.waitForTimeout(400);
+      await mPage.screenshot({ path: 'qa_output/novice_main_mobile.png' });
+
+      // Reset save & pick Normal bracket -> License Select modal check
+      await mPage.evaluate(() => {
+        window.localStorage.clear();
+      });
+      await mPage.goto(`${BASE_URL}/?debug=1`, { waitUntil: 'networkidle' });
+      await mPage.waitForSelector('[data-testid="title-open-btn"]');
+      await mPage.click('[data-testid="title-open-btn"]');
+      await mPage.waitForSelector('[data-testid="season-select-modal"]');
+      await mPage.click('[data-testid="bracket-card-normal"]');
+      await mPage.click('[data-testid="season-confirm-btn"]');
       await mPage.waitForSelector('[data-testid="license-select-modal"]');
       await mPage.waitForTimeout(350);
       const mobileLicenseCheck = await mPage.evaluate(() => {
@@ -847,10 +931,13 @@ async function main() {
       smPage.on('pageerror', (err) => {
         pageErrors.push(`[mobile-360] ${err.message}`);
       });
-      // Check 360x800 license modal fits one screen as well
+      // Check 360x800 season select -> license modal fits one screen as well
       await smPage.goto(`${BASE_URL}/?debug=1`, { waitUntil: 'networkidle' });
       await smPage.waitForSelector('[data-testid="title-open-btn"]');
       await smPage.click('[data-testid="title-open-btn"]');
+      await smPage.waitForSelector('[data-testid="season-select-modal"]');
+      await smPage.click('[data-testid="bracket-card-normal"]');
+      await smPage.click('[data-testid="season-confirm-btn"]');
       await smPage.waitForSelector('[data-testid="license-select-modal"]');
       await smPage.waitForTimeout(300);
       const mobile360LicenseCheck = await smPage.evaluate(() => {

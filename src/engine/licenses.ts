@@ -1,5 +1,6 @@
 import {
   ALL_LICENSE_AXES,
+  DEFAULT_LEGACY_BRACKET_ID,
   FIRST_RUN_TUTORIAL_LICENSE_IDS,
   LICENSES,
   LICENSES_BY_ID,
@@ -15,8 +16,9 @@ import type {
   PrngState,
 } from '../types/board';
 import { pickOne, shuffleArray } from './prng';
+import { clampTierToBracket, getSeasonWindow, isDifficultyBracketId } from './season';
 
-export const CURRENT_RUN_SCHEMA_VERSION = 2;
+export const CURRENT_RUN_SCHEMA_VERSION = 3;
 
 export interface DrawLicenseOffersResult {
   offeredLicenseIds: LicenseId[];
@@ -84,15 +86,18 @@ export function drawLicenseOffers(params: {
 }
 
 /**
- * Migrate v1 snapshots to v2 (adding licenseId & offeredLicenseIds).
+ * Migrate v1/v2 snapshots to v3 (adding licenseId, offeredLicenseIds, and
+ * monthly season difficultyBracket/difficultyTier/seasonId with 'normal' legacy default).
  * Returns null if snapshot is invalid or unsupported version.
  */
-export function migrateRunSnapshot(raw: unknown): ActiveRunSnapshot | null {
+export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRunSnapshot | null {
   if (!raw || typeof raw !== 'object') return null;
   const snap = raw as Partial<ActiveRunSnapshot>;
   if (!Array.isArray(snap.board)) return null;
 
-  if (snap.schemaVersion === CURRENT_RUN_SCHEMA_VERSION) {
+  const fallbackSeasonId = getSeasonWindow(now).seasonId;
+
+  if (snap.schemaVersion === CURRENT_RUN_SCHEMA_VERSION || snap.schemaVersion === 2) {
     const licenseId = isLicenseId(snap.licenseId)
       ? snap.licenseId
       : mapLegacyStarterToLicenseId(snap.starterId);
@@ -100,22 +105,40 @@ export function migrateRunSnapshot(raw: unknown): ActiveRunSnapshot | null {
       Array.isArray(snap.offeredLicenseIds) && snap.offeredLicenseIds.every(isLicenseId)
         ? snap.offeredLicenseIds
         : [licenseId];
+    const difficultyBracket = isDifficultyBracketId(snap.difficultyBracket)
+      ? snap.difficultyBracket
+      : DEFAULT_LEGACY_BRACKET_ID;
+    const difficultyTier = clampTierToBracket(
+      typeof snap.difficultyTier === 'number' ? snap.difficultyTier : 3,
+      difficultyBracket
+    );
+    const seasonId =
+      typeof snap.seasonId === 'string' && /^\d{4}-\d{2}$/.test(snap.seasonId)
+        ? snap.seasonId
+        : fallbackSeasonId;
     return {
       ...(snap as ActiveRunSnapshot),
       schemaVersion: CURRENT_RUN_SCHEMA_VERSION,
       licenseId,
       offeredLicenseIds,
+      difficultyBracket,
+      difficultyTier,
+      seasonId,
     };
   }
 
   if (snap.schemaVersion === 1) {
     const mappedLicenseId = mapLegacyStarterToLicenseId(snap.starterId);
     const mods = resolveLicenseModifiers(mappedLicenseId);
+    const difficultyBracket = DEFAULT_LEGACY_BRACKET_ID;
     return {
       ...(snap as ActiveRunSnapshot),
       schemaVersion: CURRENT_RUN_SCHEMA_VERSION,
       licenseId: mappedLicenseId,
       offeredLicenseIds: [mappedLicenseId],
+      difficultyBracket,
+      difficultyTier: clampTierToBracket(3, difficultyBracket),
+      seasonId: fallbackSeasonId,
       orderRefreshesLeft: snap.orderRefreshesLeft ?? mods.freeOrderRefreshesPerStage ?? 0,
     };
   }
