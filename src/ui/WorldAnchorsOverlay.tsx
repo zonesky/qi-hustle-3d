@@ -179,138 +179,156 @@ export function WorldAnchorsOverlay({
     <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
       {/* 1. Customer Head-Mounted Order Bubbles */}
       {isBoardPlayable &&
-        orders.slice(0, 3).map((order) => {
-          const pos = anchors.orders[order.id];
-          if (!pos || !pos.visible) return null;
-
-          const fulfillCheck = canFulfillOrder(board, order);
-          const ready = fulfillCheck.canFulfill;
-          const isDragHover = dragHoveredOrderId === order.id;
-
-          const est = estimateOrderScore({
-            order,
-            matchedCells: fulfillCheck.matchedCells,
-            board,
-            jokers,
-            recipeLevels,
-            starterId,
-            licenseId,
-            stepsLeft,
-            isFeverActive: phase === 'FEVER_ACTIVE',
-            teaBrickActive: teaBrickCharges > 0,
-            comboMult: getComboMultiplier(comboCount, jokers),
-          });
-
-          const wishTopping = order.preferredTopping ? TOPPINGS_BY_ID[order.preferredTopping] : null;
-
+        (() => {
           const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
-          const clampedX = Math.max(58, Math.min(vw - 58, pos.x));
+          const isMobileViewport = vw < 640;
+          const visibleOrders = orders
+            .slice(0, 3)
+            .map((order) => ({ order, pos: anchors.orders[order.id] }))
+            .filter(
+              (entry): entry is { order: (typeof orders)[number]; pos: { x: number; y: number; visible: boolean } } =>
+                Boolean(entry.pos && entry.pos.visible)
+            );
+          const sortedVisible = isMobileViewport
+            ? [...visibleOrders].sort((a, b) => a.pos.x - b.pos.x)
+            : visibleOrders;
+          const mobileLaneCount = Math.max(1, sortedVisible.length);
+          const mobileLaneWidth = isMobileViewport
+            ? Math.floor((vw - 12) / mobileLaneCount)
+            : 0;
 
-          return (
-            <div
-              key={order.id}
-              style={{
-                left: `${clampedX}px`,
-                top: `${pos.y}px`,
-                transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
-                transformOrigin: 'bottom center',
-              }}
-              className="pointer-events-none absolute w-max"
-            >
-              <button
-                type="button"
-                data-testid={`order-bubble-${order.id}`}
-                onClick={() => {
-                  if (ready) {
-                    submitOrder(order.id);
-                    onOrderDelivered?.(order.id);
-                  }
+          return sortedVisible.map(({ order, pos }, laneIdx) => {
+            const fulfillCheck = canFulfillOrder(board, order);
+            const ready = fulfillCheck.canFulfill;
+            const isDragHover = dragHoveredOrderId === order.id;
+
+            const est = estimateOrderScore({
+              order,
+              matchedCells: fulfillCheck.matchedCells,
+              board,
+              jokers,
+              recipeLevels,
+              starterId,
+              licenseId,
+              stepsLeft,
+              isFeverActive: phase === 'FEVER_ACTIVE',
+              teaBrickActive: teaBrickCharges > 0,
+              comboMult: getComboMultiplier(comboCount, jokers),
+            });
+
+            const wishTopping = order.preferredTopping ? TOPPINGS_BY_ID[order.preferredTopping] : null;
+
+            const clampedX = isMobileViewport
+              ? Math.round(6 + mobileLaneWidth * (laneIdx + 0.5))
+              : Math.max(58, Math.min(vw - 58, pos.x));
+
+            return (
+              <div
+                key={order.id}
+                style={{
+                  left: `${clampedX}px`,
+                  top: `${pos.y}px`,
+                  transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
+                  transformOrigin: 'bottom center',
+                  ...(isMobileViewport ? { maxWidth: `${Math.max(96, mobileLaneWidth - 4)}px` } : {}),
                 }}
-                className={`pointer-events-auto flex flex-col items-center gap-0.5 rounded-2xl border-2 border-[#4A3525] px-1.5 py-1 text-xs text-[#4A3525] transition-transform sm:px-2.5 sm:py-1.5 ${
-                  ready
-                    ? 'animate-bounce cursor-pointer bg-[#FFF3C4] shadow-[0_4px_0_#4A3525] ring-2 ring-[#E85D4A]'
-                    : isDragHover
-                    ? 'scale-105 bg-[#FFF8EE] shadow-[0_4px_0_#4A3525] ring-2 ring-[#F4B942]'
-                    : 'cursor-default bg-[#FFF8EE]/95 shadow-[0_3px_0_#4A3525]'
-                }`}
+                className={`pointer-events-none absolute ${isMobileViewport ? 'w-auto' : 'w-max'}`}
               >
-              <div className="flex flex-wrap items-center justify-center gap-1.5">
-                {order.requirements.map((req, rIdx) => {
-                  const reqItem = ITEMS_BY_ID[req.itemId];
-                  const haveCount = Math.min(req.count, itemCounts.get(req.itemId) ?? 0);
-                  return (
-                    <div key={`${req.itemId}-${rIdx}`} className="flex items-center gap-1">
-                      {reqItem && (
-                        <AssetIcon
-                          assetKey={reqItem.assetKey}
-                          alt={reqItem.name}
-                          className="h-5 w-5 object-contain sm:h-7 sm:w-7"
-                        />
-                      )}
-                      <div className="flex flex-col items-start leading-tight">
-                        <span className="max-w-[56px] truncate text-xs font-black sm:max-w-[78px]">
-                          {reqItem?.shortLabel ?? reqItem?.name ?? '飲品'}
-                        </span>
-                        <span className="flex items-center gap-0.5 whitespace-nowrap text-xs font-bold tabular-nums text-[#4A3525]/85 sm:gap-1">
-                          <span>{haveCount}/{req.count}</span>
-                          {rIdx === 0 && (
-                            <>
-                              <Gem className="h-3 w-3 text-[#4A89B8]" />
-                              <span>{formatCompactNumber(est.minScore)}</span>
-                            </>
+                <button
+                  type="button"
+                  data-testid={`order-bubble-${order.id}`}
+                  onClick={() => {
+                    if (ready) {
+                      submitOrder(order.id);
+                      onOrderDelivered?.(order.id);
+                    }
+                  }}
+                  className={`pointer-events-auto flex max-w-full flex-col items-center gap-0.5 rounded-2xl border-2 border-[#4A3525] px-1.5 py-1 text-xs text-[#4A3525] transition-transform sm:px-2.5 sm:py-1.5 ${
+                    ready
+                      ? 'animate-bounce cursor-pointer bg-[#FFF3C4] shadow-[0_4px_0_#4A3525] ring-2 ring-[#E85D4A]'
+                      : isDragHover
+                      ? 'scale-105 bg-[#FFF8EE] shadow-[0_4px_0_#4A3525] ring-2 ring-[#F4B942]'
+                      : 'cursor-default bg-[#FFF8EE]/95 shadow-[0_3px_0_#4A3525]'
+                  }`}
+                >
+                  <div className="flex flex-col items-start gap-0.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-center sm:gap-1.5">
+                    {order.requirements.map((req, rIdx) => {
+                      const reqItem = ITEMS_BY_ID[req.itemId];
+                      const haveCount = Math.min(req.count, itemCounts.get(req.itemId) ?? 0);
+                      return (
+                        <div key={`${req.itemId}-${rIdx}`} className="flex items-center gap-1">
+                          {reqItem && (
+                            <AssetIcon
+                              assetKey={reqItem.assetKey}
+                              alt={reqItem.name}
+                              className="h-5 w-5 shrink-0 object-contain sm:h-7 sm:w-7"
+                            />
                           )}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                          <div className="flex min-w-0 flex-col items-start leading-tight">
+                            <span className="max-w-[74px] truncate text-xs font-black sm:max-w-[78px]">
+                              {reqItem?.shortLabel ?? reqItem?.name ?? '飲品'}
+                            </span>
+                            <span className="flex items-center gap-0.5 whitespace-nowrap text-xs font-bold tabular-nums text-[#4A3525]/85 sm:gap-1">
+                              <span>{haveCount}/{req.count}</span>
+                              {rIdx === 0 && (
+                                <>
+                                  <Gem className="h-3 w-3 shrink-0 text-[#4A89B8]" />
+                                  <span>{formatCompactNumber(est.minScore)}</span>
+                                </>
+                              )}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
 
-              {(wishTopping || order.rushStepsLeft !== undefined || ready || orderRefreshesLeft > 0) && (
-                <div className="flex items-center gap-1 text-xs font-bold">
-                  {wishTopping && (
-                    <span className="rounded-full bg-[#EFE2CF] px-1.5 py-0.5 text-xs">
-                      {wishTopping.emoji}
-                    </span>
+                  {(wishTopping || order.rushStepsLeft !== undefined || ready || orderRefreshesLeft > 0) && (
+                    <div className="flex flex-wrap items-center justify-center gap-1 text-xs font-bold">
+                      {wishTopping && (
+                        <span className="rounded-full bg-[#EFE2CF] px-1.5 py-0.5 text-xs">
+                          {wishTopping.emoji}
+                        </span>
+                      )}
+                      {order.rushStepsLeft !== undefined && (
+                        <span className="rounded-full bg-[#F7A072] px-1.5 py-0.5 text-xs tabular-nums">
+                          ⚡{order.rushStepsLeft}步
+                        </span>
+                      )}
+                      {ready && (
+                        <span className="rounded-full bg-[#E85D4A] px-2 py-0.5 text-xs font-black text-[#FFF8EE]">
+                          交單
+                        </span>
+                      )}
+                      {orderRefreshesLeft > 0 && phase === 'IDLE' && (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          data-testid={`order-refresh-${order.id}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            refreshOrderSlot(order.id);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              refreshOrderSlot(order.id);
+                            }
+                          }}
+                          className="inline-flex cursor-pointer items-center gap-0.5 rounded-full border border-[#4A3525] bg-[#A8D8EA] px-1.5 py-0.5 text-xs font-black text-[#4A3525]"
+                        >
+                          <RefreshCw className="h-3 w-3 shrink-0" />
+                          <span>{orderRefreshesLeft}</span>
+                        </span>
+                      )}
+                    </div>
                   )}
-                  {order.rushStepsLeft !== undefined && (
-                    <span className="rounded-full bg-[#F7A072] px-1.5 py-0.5 text-xs tabular-nums">
-                      ⚡{order.rushStepsLeft}步
-                    </span>
-                  )}
-                  {ready && (
-                    <span className="rounded-full bg-[#E85D4A] px-2 py-0.5 text-xs font-black text-[#FFF8EE]">
-                      交單
-                    </span>
-                  )}
-                  {orderRefreshesLeft > 0 && phase === 'IDLE' && (
-                    <span
-                      role="button"
-                      tabIndex={0}
-                      data-testid={`order-refresh-${order.id}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        refreshOrderSlot(order.id);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          refreshOrderSlot(order.id);
-                        }
-                      }}
-                      className="inline-flex cursor-pointer items-center gap-0.5 rounded-full border border-[#4A3525] bg-[#A8D8EA] px-1.5 py-0.5 text-xs font-black text-[#4A3525]"
-                    >
-                      <RefreshCw className="h-3 w-3 shrink-0" />
-                      <span>{orderRefreshesLeft}</span>
-                    </span>
-                  )}
-                </div>
-              )}
-              </button>
-            </div>
-          );
-        })}
+                </button>
+              </div>
+            );
+          });
+        })()}
 
       {/* 2. 3D Recycle Bin Floating Tag (cleanly below trash can base, clamped inside viewport) */}
       {isBoardPlayable && anchors.recycleBin.visible && (

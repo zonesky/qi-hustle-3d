@@ -114,8 +114,45 @@ async function runTests() {
     assert.deepEqual(res.offeredLicenseIds, [...FIRST_RUN_TUTORIAL_LICENSE_IDS]);
   });
 
-  // 4. Reroll allowed once & lifts previous-run exclusion
-  test('reroll works only once and updates offeredLicenseIds', () => {
+  // 4. Zero-overlap reroll: empty intersection with previous hand, excludes previous run license, seed-deterministic
+  test('zero-overlap reroll: disjoint from previous offer, excludes previous run license, deterministic by seed', () => {
+    for (const prevRunLicense of LICENSES.map((l) => l.id)) {
+      for (let i = 0; i < 10; i++) {
+        const seed = `reroll-${prevRunLicense}-${i}`;
+        const first = drawLicenseOffers({
+          prng: createPrng(seed),
+          isFirstRun: false,
+          excludeLicenseId: prevRunLicense,
+        });
+        const r1 = drawLicenseOffers({
+          prng: first.prng,
+          isFirstRun: false,
+          excludeLicenseId: prevRunLicense,
+          isReroll: true,
+          previousOfferIds: first.offeredLicenseIds,
+        });
+        const r2 = drawLicenseOffers({
+          prng: first.prng,
+          isFirstRun: false,
+          excludeLicenseId: prevRunLicense,
+          isReroll: true,
+          previousOfferIds: first.offeredLicenseIds,
+        });
+        assert.deepEqual(r1.offeredLicenseIds, r2.offeredLicenseIds);
+        assert.equal(r1.offeredLicenseIds.length, 3);
+        const axes = new Set(r1.offeredLicenseIds.map((id) => LICENSES_BY_ID[id].axis));
+        assert.equal(axes.size, 3);
+        const intersection = r1.offeredLicenseIds.filter((id) =>
+          first.offeredLicenseIds.includes(id)
+        );
+        assert.deepEqual(intersection, []);
+        assert.ok(!r1.offeredLicenseIds.includes(prevRunLicense));
+      }
+    }
+  });
+
+  // 5. Reroll allowed once & non-interactive board while open
+  test('reroll works only once, has zero overlap in store, and blocks board interaction', () => {
     fakeWindow.localStorage.clear();
     useGameStore.getState().debugClearSave();
     useGameStore.getState().unlockShutter();
@@ -139,6 +176,10 @@ async function runTests() {
     assert.equal(s1.licenseRerollUsed, true);
     const offerAfterFirstReroll = [...s1.offeredLicenseIds];
     assert.equal(new Set(offerAfterFirstReroll.map((id) => LICENSES_BY_ID[id].axis)).size, 3);
+    assert.deepEqual(
+      offerAfterFirstReroll.filter((id) => FIRST_RUN_TUTORIAL_LICENSE_IDS.includes(id)),
+      []
+    );
     assert.equal(fakeWindow.localStorage.getItem(STORAGE_KEY), null);
 
     // Second reroll is a no-op

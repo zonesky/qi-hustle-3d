@@ -408,11 +408,25 @@ async function main() {
       await mPage.click('[data-testid="title-open-btn"]');
       await mPage.waitForSelector('[data-testid="license-select-modal"]');
       await mPage.waitForTimeout(350);
-      const mobileLicenseCheck = await mPage.evaluate(() => ({
-        cardCount: document.querySelectorAll('[data-testid^="license-card-"]').length,
-        scrollWidth: document.documentElement.scrollWidth,
-        clientWidth: document.documentElement.clientWidth,
-      }));
+      const mobileLicenseCheck = await mPage.evaluate(() => {
+        const cards = Array.from(document.querySelectorAll('[data-testid^="license-card-"]'));
+        const rerollBtn = document.querySelector('[data-testid="license-reroll-btn"]');
+        const vh = window.innerHeight;
+        const allCardsInView =
+          cards.length === 3 &&
+          cards.every((el) => {
+            const r = el.getBoundingClientRect();
+            return r.top >= 0 && r.bottom <= vh;
+          });
+        const rerollRect = rerollBtn?.getBoundingClientRect();
+        const rerollInView = Boolean(rerollRect && rerollRect.top >= 0 && rerollRect.bottom <= vh);
+        return {
+          cardCount: cards.length,
+          allCardsAndRerollInViewport: allCardsInView && rerollInView,
+          scrollWidth: document.documentElement.scrollWidth,
+          clientWidth: document.documentElement.clientWidth,
+        };
+      });
       await mPage.screenshot({ path: 'qa_output/license_select_mobile.png' });
 
       await mPage.goto(`${BASE_URL}/?debug=1&jump=day_1`, { waitUntil: 'networkidle' });
@@ -425,7 +439,17 @@ async function main() {
         const hudBar = document.querySelector('[data-testid="top-hud-bar"]');
         const hudRect = hudBar?.getBoundingClientRect();
         const rightBtnCount = document.querySelectorAll('[data-testid="hud-right-buttons"] > button').length;
-        const orderBubbles = document.querySelectorAll('[data-testid^="order-bubble-"]').length;
+        const bubbleEls = Array.from(document.querySelectorAll('[data-testid^="order-bubble-"]'));
+        const bubbleRects = bubbleEls.map((el) => el.getBoundingClientRect());
+        let orderBubblesNoOverlap = true;
+        for (let i = 0; i < bubbleRects.length; i++) {
+          for (let j = i + 1; j < bubbleRects.length; j++) {
+            const a = bubbleRects[i];
+            const b = bubbleRects[j];
+            const overlaps = !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
+            if (overlaps) orderBubblesNoOverlap = false;
+          }
+        }
         return {
           canvasWidth: rect?.width ?? 0,
           canvasHeight: rect?.height ?? 0,
@@ -433,7 +457,8 @@ async function main() {
           innerHeight: window.innerHeight,
           scrollWidth: document.documentElement.scrollWidth,
           clientWidth: document.documentElement.clientWidth,
-          orderBubbles,
+          orderBubbles: bubbleEls.length,
+          orderBubblesNoOverlap,
           hudHeightPx: hudRect ? Math.round(hudRect.bottom) : 0,
           rightBtnCount,
         };
@@ -458,6 +483,32 @@ async function main() {
       smPage.on('pageerror', (err) => {
         pageErrors.push(`[mobile-360] ${err.message}`);
       });
+      // Check 360x800 license modal fits one screen as well
+      await smPage.goto(`${BASE_URL}/?debug=1`, { waitUntil: 'networkidle' });
+      await smPage.waitForSelector('[data-testid="title-open-btn"]');
+      await smPage.click('[data-testid="title-open-btn"]');
+      await smPage.waitForSelector('[data-testid="license-select-modal"]');
+      await smPage.waitForTimeout(300);
+      const mobile360LicenseCheck = await smPage.evaluate(() => {
+        const cards = Array.from(document.querySelectorAll('[data-testid^="license-card-"]'));
+        const rerollBtn = document.querySelector('[data-testid="license-reroll-btn"]');
+        const vh = window.innerHeight;
+        const allCardsInView =
+          cards.length === 3 &&
+          cards.every((el) => {
+            const r = el.getBoundingClientRect();
+            return r.top >= 0 && r.bottom <= vh;
+          });
+        const rerollRect = rerollBtn?.getBoundingClientRect();
+        const rerollInView = Boolean(rerollRect && rerollRect.top >= 0 && rerollRect.bottom <= vh);
+        return {
+          cardCount: cards.length,
+          allCardsAndRerollInViewport: allCardsInView && rerollInView,
+          scrollWidth: document.documentElement.scrollWidth,
+          clientWidth: document.documentElement.clientWidth,
+        };
+      });
+
       await smPage.goto(`${BASE_URL}/?debug=1&jump=day_1`, { waitUntil: 'networkidle' });
       await smPage.waitForSelector('canvas');
       await smPage.waitForTimeout(900);
@@ -468,13 +519,24 @@ async function main() {
         const hudBar = document.querySelector('[data-testid="top-hud-bar"]');
         const hudRect = hudBar?.getBoundingClientRect();
         const rightBtnCount = document.querySelectorAll('[data-testid="hud-right-buttons"] > button').length;
-        const orderBubbles = document.querySelectorAll('[data-testid^="order-bubble-"]').length;
+        const bubbleEls = Array.from(document.querySelectorAll('[data-testid^="order-bubble-"]'));
+        const bubbleRects = bubbleEls.map((el) => el.getBoundingClientRect());
+        let orderBubblesNoOverlap = true;
+        for (let i = 0; i < bubbleRects.length; i++) {
+          for (let j = i + 1; j < bubbleRects.length; j++) {
+            const a = bubbleRects[i];
+            const b = bubbleRects[j];
+            const overlaps = !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
+            if (overlaps) orderBubblesNoOverlap = false;
+          }
+        }
         return {
           canvasWidth: rect?.width ?? 0,
           canvasHeight: rect?.height ?? 0,
           scrollWidth: document.documentElement.scrollWidth,
           clientWidth: document.documentElement.clientWidth,
-          orderBubbles,
+          orderBubbles: bubbleEls.length,
+          orderBubblesNoOverlap,
           hudHeightPx: hudRect ? Math.round(hudRect.bottom) : 0,
           rightBtnCount,
         };
@@ -489,6 +551,7 @@ async function main() {
         desktopLicenseCheck,
         rerollDisabledAfterOnce,
         mobileLicenseCheck,
+        mobile360LicenseCheck,
         desktopLayout,
         mobileLayout,
         mobile360Layout,
@@ -509,17 +572,23 @@ async function main() {
         desktopLicenseCheck.scrollWidth > desktopLicenseCheck.clientWidth ||
         !rerollDisabledAfterOnce ||
         mobileLicenseCheck.cardCount !== 3 ||
+        !mobileLicenseCheck.allCardsAndRerollInViewport ||
         mobileLicenseCheck.scrollWidth > mobileLicenseCheck.clientWidth ||
+        mobile360LicenseCheck.cardCount !== 3 ||
+        !mobile360LicenseCheck.allCardsAndRerollInViewport ||
+        mobile360LicenseCheck.scrollWidth > mobile360LicenseCheck.clientWidth ||
         desktopLayout.canvasWidth !== 1920 ||
         desktopLayout.canvasHeight !== 1080 ||
         mobileLayout.canvasWidth !== 390 ||
         mobileLayout.canvasHeight !== 844 ||
         mobileLayout.scrollWidth > mobileLayout.clientWidth ||
+        !mobileLayout.orderBubblesNoOverlap ||
         mobileLayout.hudHeightPx > 56 ||
         mobileLayout.rightBtnCount !== 3 ||
         mobile360Layout.canvasWidth !== 360 ||
         mobile360Layout.canvasHeight !== 800 ||
         mobile360Layout.scrollWidth > mobile360Layout.clientWidth ||
+        !mobile360Layout.orderBubblesNoOverlap ||
         mobile360Layout.hudHeightPx > 56 ||
         mobile360Layout.rightBtnCount !== 3 ||
         desktopLayout.orderBubbles < 1 ||

@@ -27,7 +27,7 @@ export interface DrawLicenseOffersResult {
  * Stratified PRNG draw of 3 licenses from 3 distinct axes.
  * - First run (non-reroll): fixed tutorial trio (雪克／黑市／空桌), deterministic, no PRNG draw.
  * - Normal run: excludes `excludeLicenseId` (previous run's picked license).
- * - Reroll: lifts previous-run exclusion and tries to avoid repeating the exact same offer set.
+ * - Reroll: guarantees zero overlap with `previousOfferIds` AND still excludes `excludeLicenseId`.
  */
 export function drawLicenseOffers(params: {
   prng: PrngState;
@@ -51,44 +51,36 @@ export function drawLicenseOffers(params: {
     };
   }
 
-  let currentPrng = prng;
-  const effectiveExclude = isReroll ? null : excludeLicenseId;
-
-  const drawOnce = (p: PrngState): DrawLicenseOffersResult => {
-    const shuffledAxes = shuffleArray(p, ALL_LICENSE_AXES);
-    let nextP = shuffledAxes.nextPrng;
-    const chosenAxes = shuffledAxes.items.slice(0, 3);
-    const picked: LicenseId[] = [];
-
-    for (const axis of chosenAxes) {
-      const axisPool = LICENSES.filter((l) => l.axis === axis);
-      const filtered = effectiveExclude
-        ? axisPool.filter((l) => l.id !== effectiveExclude)
-        : axisPool;
-      const pool = filtered.length > 0 ? filtered : axisPool;
-      const res = pickOne(nextP, pool);
-      nextP = res.nextPrng;
-      picked.push(res.item.id);
-    }
-
-    return { offeredLicenseIds: picked, prng: nextP };
-  };
-
-  let result = drawOnce(currentPrng);
-  currentPrng = result.prng;
-
-  // On reroll, attempt up to 3 extra draws if the exact same unordered set was rolled
-  if (isReroll && previousOfferIds.length > 0) {
-    const prevKey = [...previousOfferIds].sort().join(',');
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const curKey = [...result.offeredLicenseIds].sort().join(',');
-      if (curKey !== prevKey) break;
-      result = drawOnce(currentPrng);
-      currentPrng = result.prng;
+  const excludedSet = new Set<LicenseId>();
+  if (excludeLicenseId) {
+    excludedSet.add(excludeLicenseId);
+  }
+  if (isReroll) {
+    for (const id of previousOfferIds) {
+      excludedSet.add(id);
     }
   }
 
-  return result;
+  const eligibleAxes = ALL_LICENSE_AXES.filter((axis) =>
+    LICENSES.some((l) => l.axis === axis && !excludedSet.has(l.id))
+  );
+  const axisCandidates = eligibleAxes.length >= 3 ? eligibleAxes : ALL_LICENSE_AXES;
+
+  const shuffledAxes = shuffleArray(prng, axisCandidates);
+  let currentPrng = shuffledAxes.nextPrng;
+  const chosenAxes = shuffledAxes.items.slice(0, 3);
+  const picked: LicenseId[] = [];
+
+  for (const axis of chosenAxes) {
+    const axisPool = LICENSES.filter((l) => l.axis === axis);
+    const filtered = axisPool.filter((l) => !excludedSet.has(l.id));
+    const pool = filtered.length > 0 ? filtered : axisPool;
+    const res = pickOne(currentPrng, pool);
+    currentPrng = res.nextPrng;
+    picked.push(res.item.id);
+  }
+
+  return { offeredLicenseIds: picked, prng: currentPrng };
 }
 
 /**

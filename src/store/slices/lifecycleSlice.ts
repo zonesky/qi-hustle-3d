@@ -323,6 +323,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
     const drawRes = drawLicenseOffers({
       prng: state.prngState,
       isFirstRun: false,
+      excludeLicenseId: state.lastSelectedLicenseId,
       isReroll: true,
       previousOfferIds: state.offeredLicenseIds,
     });
