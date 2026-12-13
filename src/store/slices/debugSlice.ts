@@ -1,6 +1,7 @@
 import {
   EPISODES_BY_ID,
   FIRST_RUN_TUTORIAL_LICENSE_IDS,
+  ICE_TUNING,
   getUnlockedFeaturesForDay,
   hasGuidesForDay,
 } from '../../data';
@@ -24,6 +25,7 @@ const CLEAR_TRANSIENT_OVERLAYS = {
   settlement: null,
   inspectedTarget: null,
   softlockWarning: false,
+  iceSpreadAnim: null,
 } as const;
 
 export type DebugSlice = Pick<
@@ -272,13 +274,24 @@ export const createDebugSlice: GameSliceCreator<DebugSlice> = (set, get) => ({
     writeAtomicSnapshot(get());
   },
 
-  debugSetObstacle: (row, col, obstacle) => {
+  debugSetObstacle: (row, col, obstacle, iceCountdown) => {
     const state = get();
     const cell = state.board[row]?.[col];
     if (!cell || cell.terrain === 'VOID') return;
     const nextBoard = cloneBoard(state.board);
     nextBoard[row][col].obstacle = obstacle;
     nextBoard[row][col].isLocked = obstacle !== 'NONE';
+    if (obstacle === 'ICE') {
+      const cd =
+        typeof iceCountdown === 'number' && Number.isFinite(iceCountdown) && iceCountdown > 0
+          ? Math.floor(iceCountdown)
+          : ICE_TUNING.iceSpreadSteps;
+      nextBoard[row][col].iceCountdown = cd;
+      nextBoard[row][col].iceMaxCountdown = cd;
+    } else {
+      nextBoard[row][col].iceCountdown = undefined;
+      nextBoard[row][col].iceMaxCountdown = undefined;
+    }
     set({ board: nextBoard });
     writeAtomicSnapshot(get());
   },

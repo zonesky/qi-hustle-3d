@@ -32,6 +32,8 @@ export {
   applyThunderStrike,
   applyAutoMerge,
   spreadToxicMist,
+  normalizeBoardIceCountdowns,
+  tickBoardIceCountdownAndSpread,
   moveGoblin,
   generateEndlessStage,
   getStageConfigForDay,
@@ -44,6 +46,8 @@ export {
   type ThunderStrikeResult,
   type AutoMergeResult,
   type ToxicMistSpreadResult,
+  type IceSpreadEvent,
+  type IceTickResult,
   type GoblinMoveResult,
 } from './board';
 

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Coins, Gem, RefreshCw } from 'lucide-react';
 import {
   DARK_RECIPES_BY_RESULT_ID,
+  ICE_TUNING,
   ITEMS_BY_ID,
   JOKERS_BY_ID,
   OBSTACLE_GUIDE_BY_ID,
@@ -58,6 +59,7 @@ export function WorldAnchorsOverlay({
   const unlockedUiFeatures = useGameStore((s) => s.unlockedUiFeatures);
   const inspectedTarget = useGameStore((s) => s.inspectedTarget);
   const lastMergeFx = useGameStore((s) => s.lastMergeFx);
+  const iceSpreadAnim = useGameStore((s) => s.iceSpreadAnim);
   const lastActionToast = useGameStore((s) => s.lastActionToast);
   const softlockWarning = useGameStore((s) => s.softlockWarning);
   const dragHoveredOrderId = useGameStore((s) => s.dragHoveredOrderId);
@@ -238,7 +240,7 @@ export function WorldAnchorsOverlay({
                   type="button"
                   data-testid={`order-bubble-${order.id}`}
                   onClick={() => {
-                    if (ready) {
+                    if (ready && !iceSpreadAnim) {
                       submitOrder(order.id);
                       onOrderDelivered?.(order.id);
                     }
@@ -549,6 +551,47 @@ export function WorldAnchorsOverlay({
       )}
 
       {/* 5. Inspected Item / Obstacle Compact Floating Chip */}
+      {/* 4b. 3D-Anchored Ice Countdown Paper Tags (strictly inside own cell, >= 12px, #4A3525 outline) */}
+      {isBoardPlayable &&
+        board.map((rowCells, r) =>
+          rowCells.map((cell, c) => {
+            if (cell.terrain === 'VOID' || cell.obstacle !== 'ICE') return null;
+            const pos = anchors.cells[`${r},${c}`];
+            if (!pos || !pos.visible) return null;
+            const countdown = cell.iceCountdown ?? ICE_TUNING.iceSpreadSteps;
+            const isWarning = countdown <= ICE_TUNING.iceWarningSteps;
+            const isUrgent = countdown <= 1;
+            return (
+              <div
+                key={`ice-tag-${r}-${c}`}
+                data-testid={`ice-countdown-tag-${r}-${c}`}
+                data-countdown={countdown}
+                data-warning={isWarning ? 'true' : 'false'}
+                style={{
+                  left: `${pos.x}px`,
+                  top: `${pos.y}px`,
+                  transform: 'translate(-50%, -50%) scale(var(--ui-scale))',
+                  transformOrigin: 'center center',
+                  fontFamily: "'Noto Sans TC', sans-serif",
+                }}
+                className="pointer-events-none absolute z-15"
+              >
+                <span
+                  className={`inline-flex min-w-[26px] items-center justify-center rounded-lg border-2 px-1.5 py-0.5 text-xs font-black leading-none tabular-nums shadow-[0_2px_0_#4A3525] ${
+                    isUrgent
+                      ? 'animate-pulse border-[#C84B31] bg-[#FFD6CC] text-[#4A3525] ring-2 ring-[#E85D4A]'
+                      : isWarning
+                        ? 'animate-pulse border-[#4A3525] bg-[#FFE8D6] text-[#4A3525] ring-2 ring-[#E85D4A]/80'
+                        : 'border-[#4A3525] bg-[#EAF6FF]/95 text-[#4A3525]'
+                  }`}
+                >
+                  {countdown}
+                </span>
+              </div>
+            );
+          })
+        )}
+
       {inspectedTarget &&
         anchors.cells[`${inspectedTarget.row},${inspectedTarget.col}`]?.visible && (() => {
           const pos = anchors.cells[`${inspectedTarget.row},${inspectedTarget.col}`];
@@ -599,12 +642,16 @@ export function WorldAnchorsOverlay({
                 <p className="text-xs leading-snug text-[#4A3525]/85">{itemDef.description}</p>
               )}
               {obsGuide && (
-                <p className="text-xs leading-snug text-[#4A3525]/85">{obsGuide.description}</p>
+                <p className="text-xs leading-snug text-[#4A3525]/85">
+                  {inspectedTarget.obstacle === 'ICE'
+                    ? `${obsGuide.description}（剩餘 ${board[inspectedTarget.row]?.[inspectedTarget.col]?.iceCountdown ?? ICE_TUNING.iceSpreadSteps} 步擴散）`
+                    : obsGuide.description}
+                </p>
               )}
               {terrainGuide && !obsGuide && (
                 <p className="text-xs leading-snug text-[#4A3525]/85">{terrainGuide.description}</p>
               )}
-              {darkRecipe && (
+              {darkRecipe && inspectedTarget.obstacle !== 'ICE' && (
                 <button
                   type="button"
                   onClick={() => drinkSpecialBrew(inspectedTarget.row, inspectedTarget.col)}

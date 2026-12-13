@@ -148,3 +148,12 @@ export const LICENSE_TUNING = {
     stageTargetScoreMultiplier: 1.1,
   },
 } as const;
+
+export const ICE_TUNING = {
+  iceSpreadSteps: 10,
+  iceMaxRatio: 0.25,
+  iceWarningSteps: 3,
+  iceAdjacentMergeBonusSteps: 2,
+  initialCountdownCycle: [8, 10, 12] as const,
+  spreadAnimDurationMs: 420,
+} as const;

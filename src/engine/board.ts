@@ -1,6 +1,7 @@
 import {
   ALL_TOPPING_IDS,
   DARK_RECIPES_BY_RESULT_ID,
+  ICE_TUNING,
   ITEMS_BY_ID,
   JOKERS_BY_ID,
   LAYOUTS,
@@ -95,6 +96,18 @@ export interface GoblinMoveResult {
   prng: PrngState;
 }
 
+export interface IceSpreadEvent {
+  from: GridCoord;
+  to: GridCoord;
+  frozeItemId: string | null;
+}
+
+export interface IceTickResult {
+  board: BoardCell[][];
+  spreadEvents: IceSpreadEvent[];
+  hasUrgentOneStepIce: boolean;
+}
+
 function charToCellSpec(ch: string): {
   terrain: CellTerrain;
   obstacle: CellObstacle;
@@ -145,20 +158,29 @@ export function createBoardFromLayout(layout: BoardLayoutConfig): {
   );
 
   const board: BoardCell[][] = [];
+  let iceIndex = 0;
   for (let r = 0; r < rows; r++) {
     const line = layout.asciiMap[r] ?? '';
     const rowCells: BoardCell[] = [];
     for (let c = 0; c < cols; c++) {
       const ch = c < line.length ? line[c] : '_';
       const spec = charToCellSpec(ch);
-      rowCells.push({
+      const cell: BoardCell = {
         row: r,
         col: c,
         terrain: spec.terrain,
         obstacle: spec.obstacle,
         itemId: null,
         isLocked: spec.isLocked,
-      });
+      };
+      if (spec.obstacle === 'ICE') {
+        const initCd =
+          ICE_TUNING.initialCountdownCycle[iceIndex % ICE_TUNING.initialCountdownCycle.length];
+        iceIndex++;
+        cell.iceCountdown = initCd;
+        cell.iceMaxCountdown = initCd;
+      }
+      rowCells.push(cell);
     }
     board.push(rowCells);
   }
@@ -840,6 +862,8 @@ export function consumeSpecialBrewSkill(params: {
           clearedObstacles.push({ row: nr, col: nc, obstacle: target.obstacle });
           target.obstacle = 'NONE';
           target.isLocked = false;
+          target.iceCountdown = undefined;
+          target.iceMaxCountdown = undefined;
         }
         if ((target.terrainCooldown ?? 0) > 0) {
           target.terrainCooldown = 0;
@@ -939,7 +963,8 @@ function purifyToxicMistAlongPath(board: BoardCell[][], path: readonly GridCoord
 
 function clearObstaclesAroundOrigins(
   board: BoardCell[][],
-  origins: readonly GridCoord[]
+  origins: readonly GridCoord[],
+  allMergeCoords?: readonly GridCoord[]
 ): Array<{ row: number; col: number; obstacle: CellObstacle }> {
   const clearedObstacles: Array<{ row: number; col: number; obstacle: CellObstacle }> = [];
   const clearedCoordKeys = new Set<string>();
@@ -955,9 +980,31 @@ function clearObstaclesAroundOrigins(
         });
         board[neighbor.row][neighbor.col].obstacle = 'NONE';
         board[neighbor.row][neighbor.col].isLocked = false;
+        board[neighbor.row][neighbor.col].iceCountdown = undefined;
+        board[neighbor.row][neighbor.col].iceMaxCountdown = undefined;
       }
     }
   }
+
+  // Uncleared ICE cells adjacent to other participating merge cells gain +iceAdjacentMergeBonusSteps (capped at initial max)
+  if (allMergeCoords && allMergeCoords.length > 0) {
+    const boostedCoordKeys = new Set<string>();
+    for (const coord of allMergeCoords) {
+      for (const neighbor of getNeighbors(board, coord.row, coord.col)) {
+        const nKey = `${neighbor.row},${neighbor.col}`;
+        if (clearedCoordKeys.has(nKey) || boostedCoordKeys.has(nKey)) continue;
+        const target = board[neighbor.row][neighbor.col];
+        if (target.obstacle === 'ICE') {
+          boostedCoordKeys.add(nKey);
+          const current = target.iceCountdown ?? ICE_TUNING.iceSpreadSteps;
+          const cap = target.iceMaxCountdown ?? Math.max(current, ICE_TUNING.iceSpreadSteps);
+          target.iceMaxCountdown = cap;
+          target.iceCountdown = Math.min(cap, current + ICE_TUNING.iceAdjacentMergeBonusSteps);
+        }
+      }
+    }
+  }
+
   return clearedObstacles;
 }
 
@@ -1114,7 +1161,7 @@ export function triggerMergeGroupCluster(params: {
   }
 
   const obstacleOrigins: GridCoord[] = extraResultCoord ? [anchor, extraResultCoord] : [anchor];
-  const clearedObstacles = clearObstaclesAroundOrigins(nextBoard, obstacleOrigins);
+  const clearedObstacles = clearObstaclesAroundOrigins(nextBoard, obstacleOrigins, consumedCoords);
   const meltedIce = clearedObstacles.some((o) => o.obstacle === 'ICE');
   const grantedToppings: ItemTopping[] = [];
 
@@ -1550,8 +1597,12 @@ export function mergeOrSwapCells(params: {
       nextBoard[coord.row][coord.col].toppings = undefined;
     }
 
-    // Clear orthogonal obstacles around merge target
-    const clearedObstacles = clearObstaclesAroundOrigins(nextBoard, [{ row: toRow, col: toCol }]);
+    // Clear orthogonal obstacles around merge target (and boost uncleared ice adjacent to merge source)
+    const clearedObstacles = clearObstaclesAroundOrigins(
+      nextBoard,
+      [{ row: toRow, col: toCol }],
+      consumedCoords
+    );
 
     const meltedIce = clearedObstacles.some((o) => o.obstacle === 'ICE');
     const grantedToppings: ItemTopping[] = [];
@@ -2098,6 +2149,171 @@ export function spreadToxicMist(board: BoardCell[][], prng: PrngState): ToxicMis
     target: { row: target.row, col: target.col },
     board: nextBoard,
     prng: nextPrng,
+  };
+}
+
+/**
+ * Fixed clockwise direction order (Up, Right, Down, Left) for deterministic ice spread targeting.
+ */
+const ICE_SPREAD_DIRS: ReadonlyArray<readonly [number, number]> = [
+  [-1, 0], // 上
+  [0, 1],  // 右
+  [1, 0],  // 下
+  [0, -1], // 左
+];
+
+/**
+ * Normalize legacy ICE cells that lack iceCountdown / iceMaxCountdown fields.
+ */
+export function normalizeBoardIceCountdowns(board: BoardCell[][]): BoardCell[][] {
+  let needsUpdate = false;
+  for (const row of board) {
+    for (const cell of row) {
+      if (
+        cell.obstacle === 'ICE' &&
+        (typeof cell.iceCountdown !== 'number' || typeof cell.iceMaxCountdown !== 'number')
+      ) {
+        needsUpdate = true;
+        break;
+      }
+    }
+    if (needsUpdate) break;
+  }
+  if (!needsUpdate) return board;
+
+  const nextBoard = cloneBoard(board);
+  let iceIndex = 0;
+  for (let r = 0; r < nextBoard.length; r++) {
+    for (let c = 0; c < nextBoard[r].length; c++) {
+      const cell = nextBoard[r][c];
+      if (cell.obstacle === 'ICE') {
+        const defaultCd =
+          ICE_TUNING.initialCountdownCycle[iceIndex % ICE_TUNING.initialCountdownCycle.length];
+        iceIndex++;
+        if (typeof cell.iceCountdown !== 'number') {
+          cell.iceCountdown = defaultCd;
+        }
+        if (typeof cell.iceMaxCountdown !== 'number') {
+          cell.iceMaxCountdown = Math.max(cell.iceCountdown, defaultCd);
+        }
+      }
+    }
+  }
+  return nextBoard;
+}
+
+/**
+ * Tick all existing ICE cells by -1 step (called only on successful spawner tap).
+ * When an ICE cell reaches 0, it spreads to 1 adjacent NORMAL cell (empty first, then lowest-level
+ * non-spawner item, tie-broken Up -> Right -> Down -> Left), respecting the 25% playable-cell cap.
+ * Newly spread ice starts at iceSpreadSteps and does not tick or chain-spread on the same step.
+ */
+export function tickBoardIceCountdownAndSpread(board: BoardCell[][]): IceTickResult {
+  const existingIceCoords: GridCoord[] = [];
+  let totalPlayable = 0;
+  for (let r = 0; r < board.length; r++) {
+    for (let c = 0; c < board[r].length; c++) {
+      const cell = board[r][c];
+      if (cell.terrain !== 'VOID') {
+        totalPlayable++;
+        if (cell.obstacle === 'ICE') {
+          existingIceCoords.push({ row: r, col: c });
+        }
+      }
+    }
+  }
+
+  if (existingIceCoords.length === 0) {
+    return { board, spreadEvents: [], hasUrgentOneStepIce: false };
+  }
+
+  const nextBoard = cloneBoard(board);
+  const readyToSpread: GridCoord[] = [];
+  let hasUrgentOneStepIce = false;
+
+  // Phase 1: Decrement only pre-existing ice cells
+  for (const coord of existingIceCoords) {
+    const cell = nextBoard[coord.row][coord.col];
+    const current = cell.iceCountdown ?? ICE_TUNING.iceSpreadSteps;
+    if (cell.iceMaxCountdown === undefined) {
+      cell.iceMaxCountdown = Math.max(current, ICE_TUNING.iceSpreadSteps);
+    }
+    const nextCd = current - 1;
+    cell.iceCountdown = nextCd;
+    if (nextCd === 1) {
+      hasUrgentOneStepIce = true;
+    } else if (nextCd <= 0) {
+      readyToSpread.push(coord);
+    }
+  }
+
+  // Phase 2: Resolve spreads for ice cells that reached <= 0
+  let currentIceCount = existingIceCoords.length;
+  const spreadEvents: IceSpreadEvent[] = [];
+
+  for (const src of readyToSpread) {
+    const srcCell = nextBoard[src.row][src.col];
+    // Reset countdown to iceSpreadSteps regardless of whether spread succeeds
+    srcCell.iceCountdown = ICE_TUNING.iceSpreadSteps;
+    srcCell.iceMaxCountdown = Math.max(
+      srcCell.iceMaxCountdown ?? ICE_TUNING.iceSpreadSteps,
+      ICE_TUNING.iceSpreadSteps
+    );
+
+    // Check 25% playable-cell cap
+    if (totalPlayable === 0 || currentIceCount / totalPlayable >= ICE_TUNING.iceMaxRatio) {
+      continue;
+    }
+
+    // Find best eligible adjacent cell: empty first, then lowest-level non-spawner item; tie-break Up, Right, Down, Left
+    let bestTarget: BoardCell | null = null;
+    let bestIsEmpty = false;
+    let bestLevel = Infinity;
+
+    for (const [dr, dc] of ICE_SPREAD_DIRS) {
+      const nr = src.row + dr;
+      const nc = src.col + dc;
+      if (!isValidCoord(nextBoard, nr, nc)) continue;
+      const candidate = nextBoard[nr][nc];
+      if (candidate.terrain !== 'NORMAL') continue;
+      if (candidate.obstacle !== 'NONE' || candidate.isLocked) continue;
+      if (candidate.itemId && SPAWNERS_BY_ID[candidate.itemId]) continue;
+
+      if (candidate.itemId === null) {
+        // First empty cell in Up -> Right -> Down -> Left order wins immediately
+        bestTarget = candidate;
+        bestIsEmpty = true;
+        break;
+      } else if (!bestIsEmpty) {
+        const level = ITEMS_BY_ID[candidate.itemId]?.level ?? 99;
+        if (level < bestLevel) {
+          bestLevel = level;
+          bestTarget = candidate;
+        }
+      }
+    }
+
+    if (!bestTarget) {
+      continue;
+    }
+
+    bestTarget.obstacle = 'ICE';
+    bestTarget.isLocked = true;
+    bestTarget.iceCountdown = ICE_TUNING.iceSpreadSteps;
+    bestTarget.iceMaxCountdown = ICE_TUNING.iceSpreadSteps;
+    currentIceCount++;
+
+    spreadEvents.push({
+      from: { row: src.row, col: src.col },
+      to: { row: bestTarget.row, col: bestTarget.col },
+      frozeItemId: bestTarget.itemId,
+    });
+  }
+
+  return {
+    board: nextBoard,
+    spreadEvents,
+    hasUrgentOneStepIce,
   };
 }
 

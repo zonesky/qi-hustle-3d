@@ -21,6 +21,7 @@ import {
   getPlayableCells,
   initializeStageBoard,
   migrateRunSnapshot,
+  normalizeBoardIceCountdowns,
 } from '../../engine';
 import { audioManager } from '../../audio/audioManager';
 import {
@@ -97,7 +98,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
         offeredLicenseIds: snap.offeredLicenseIds ?? [resolvedLicenseId],
         licenseRerollUsed: false,
         orderRefreshesLeft: snap.orderRefreshesLeft ?? mods.freeOrderRefreshesPerStage ?? 0,
-        board: snap.board,
+        board: normalizeBoardIceCountdowns(snap.board),
         rows: snap.rows,
         cols: snap.cols,
         jokers: snap.jokers,
@@ -133,6 +134,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
         feverFreeSpawnsLeft: 0,
         freeMovesLeft: snap.freeMovesLeft ?? 3,
         lastMergeFx: null,
+        iceSpreadAnim: null,
       });
     } catch {
       // Corrupted save fallback

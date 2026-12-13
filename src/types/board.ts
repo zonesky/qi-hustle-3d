@@ -35,6 +35,8 @@ export interface BoardCell {
   spiritInfused?: boolean;
   toppings?: ItemTopping[];
   terrainCooldown?: number;
+  iceCountdown?: number;
+  iceMaxCountdown?: number;
 }
 
 export interface VoidDecoration {

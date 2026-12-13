@@ -45,6 +45,11 @@ export interface DioramaSyncParams {
   lastMergeCoord?: GridCoord | null;
   inspectedCoord?: GridCoord | null;
   hintPair?: GridCoord[] | null;
+  iceSpreadAnim?: {
+    id: number;
+    events: Array<{ from: GridCoord; to: GridCoord }>;
+  } | null;
+  isInputLocked?: boolean;
 }
 
 export interface CellVisualState {
@@ -53,9 +58,12 @@ export interface CellVisualState {
   terrainOverlay: THREE.Mesh | null;
   itemGroup: THREE.Group | null;
   obstacleGroup: THREE.Group | null;
+  iceWarningRing: THREE.Mesh | null;
   highlightPad: THREE.Mesh;
   highlightRing: THREE.Mesh;
   bouncePhase: number;
+  iceCountdown: number | null;
+  iceSpreadGrowPhase: number;
   itemSignature: string;
   obstacleSignature: string;
   terrainSignature: string;
