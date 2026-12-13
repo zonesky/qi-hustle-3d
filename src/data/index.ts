@@ -5,6 +5,7 @@ export * from './items';
 export * from './toppings';
 export * from './recipes';
 export * from './starters';
+export * from './licenses';
 export * from './jokers';
 export * from './stages';
 export * from './gacha';

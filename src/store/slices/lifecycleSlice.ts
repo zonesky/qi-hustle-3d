@@ -1,28 +1,31 @@
-import type { ActiveRunSnapshot } from '../../types/board';
 import {
   DAY_COACH_MISSIONS,
   DEFAULT_MAX_JOKER_SLOTS,
   EPISODES_BY_ID,
   LAYOUTS_BY_ID,
+  LICENSES_BY_ID,
   SHOP_BOOSTERS_BY_ID,
   getDifficultyTier,
   getStageForDay,
   getUnlockedFeaturesForDay,
   hasGuidesForDay,
+  mapLegacyStarterToLicenseId,
+  resolveLicenseModifiers,
 } from '../../data';
 import {
   applyThunderStrike,
   cloneBoard,
   createPrng,
+  drawLicenseOffers,
   generateOrdersForStage,
   getPlayableCells,
   initializeStageBoard,
+  migrateRunSnapshot,
 } from '../../engine';
 import { audioManager } from '../../audio/audioManager';
 import {
   DEFAULT_DISCOVERED_ITEMS,
   MAX_DAILY_STREET_EVENTS,
-  SCHEMA_VERSION,
   STORAGE_KEY,
   type GameSliceCreator,
   type GameStoreState,
@@ -43,6 +46,8 @@ export type LifecycleSlice = Pick<
   | 'unlockShutter'
   | 'startNewRun'
   | 'selectStarterAndStart'
+  | 'selectLicenseAndStart'
+  | 'rerollOfferedLicenses'
   | 'advanceDialogue'
   | 'skipDialogue'
   | 'restartRun'
@@ -74,16 +79,24 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       ownedCosmeticIds: meta.ownedCosmeticIds,
       characterLoadouts: meta.characterLoadouts,
       shopRenovations: meta.shopRenovations,
+      lastSelectedLicenseId: meta.lastSelectedLicenseId ?? null,
+      hasCompletedFirstLicensePick: Boolean(meta.hasCompletedFirstLicensePick),
     });
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (!raw) return;
-      const snap = JSON.parse(raw) as ActiveRunSnapshot;
-      if (snap.schemaVersion !== SCHEMA_VERSION || !Array.isArray(snap.board)) return;
+      const snap = migrateRunSnapshot(JSON.parse(raw));
+      if (!snap) return;
+      const resolvedLicenseId = snap.licenseId ?? mapLegacyStarterToLicenseId(snap.starterId);
+      const mods = resolveLicenseModifiers(resolvedLicenseId, snap.starterId);
       set({
         prngState: snap.prngState,
         day: snap.day,
         starterId: snap.starterId,
+        licenseId: resolvedLicenseId,
+        offeredLicenseIds: snap.offeredLicenseIds ?? [resolvedLicenseId],
+        licenseRerollUsed: false,
+        orderRefreshesLeft: snap.orderRefreshesLeft ?? mods.freeOrderRefreshesPerStage ?? 0,
         board: snap.board,
         rows: snap.rows,
         cols: snap.cols,
@@ -128,14 +141,28 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
 
   unlockShutter: () => {
     const state = get();
-    const hasSavedRun =
-      typeof window !== 'undefined' && Boolean(window.localStorage.getItem(STORAGE_KEY));
-    if (hasSavedRun) {
+    let hasValidSavedRun = false;
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        try {
+          hasValidSavedRun = Boolean(migrateRunSnapshot(JSON.parse(raw)));
+        } catch {
+          hasValidSavedRun = false;
+        }
+      }
+    }
+    if (hasValidSavedRun) {
       const openGuide =
         hasGuidesForDay(state.day) && !state.seenGuideDays.includes(state.day)
           ? state.day
           : null;
-      set({ phase: 'IDLE', audioUnlocked: true, activeDayGuideDay: openGuide });
+      set({
+        phase: 'IDLE',
+        audioUnlocked: true,
+        showStarterSelect: false,
+        activeDayGuideDay: openGuide,
+      });
       const settlePatch = checkImmediateSettlement(get());
       if (settlePatch) {
         set(settlePatch);
@@ -143,40 +170,52 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       }
       return;
     }
-    const stage = getStageForDay(state.day);
-    const introEp = stage.introEpisodeId ? EPISODES_BY_ID[stage.introEpisodeId] : null;
-    if (introEp) {
-      set({
-        phase: 'DIALOGUE_LOCK',
-        activeEpisode: introEp,
-        dialogueLineIndex: 0,
-        activeDayGuideDay: null,
-        audioUnlocked: true,
-      });
-    } else {
-      const openGuide =
-        hasGuidesForDay(state.day) && !state.seenGuideDays.includes(state.day)
-          ? state.day
-          : null;
-      set({ phase: 'IDLE', audioUnlocked: true, activeDayGuideDay: openGuide });
-      writeAtomicSnapshot(get());
-    }
+
+    // No save: draw 3 licenses first before Day 1 dialogue; do NOT write snapshot until picked
+    const isFirstRun = !state.hasCompletedFirstLicensePick;
+    const drawSeedPrng = createPrng(`qi-hustle-license-${Date.now()}`);
+    const drawRes = drawLicenseOffers({
+      prng: drawSeedPrng,
+      isFirstRun,
+      excludeLicenseId: state.lastSelectedLicenseId,
+    });
+    set({
+      phase: 'IDLE',
+      audioUnlocked: true,
+      licenseId: null,
+      offeredLicenseIds: drawRes.offeredLicenseIds,
+      licenseRerollUsed: false,
+      prngState: drawRes.prng,
+      showStarterSelect: true,
+      activeEpisode: null,
+      activeDayGuideDay: null,
+    });
   },
 
-  startNewRun: (starterId, startDay = 1) => {
+  startNewRun: (starterId, startDay = 1, licenseId = null) => {
+    const effectiveLicenseId = licenseId ?? mapLegacyStarterToLicenseId(starterId);
+    const licenseDef = LICENSES_BY_ID[effectiveLicenseId];
+    const resolvedStarterId = licenseDef?.legacyStarterId ?? starterId;
+    const mods = resolveLicenseModifiers(effectiveLicenseId, resolvedStarterId);
+
     const stage = getStageForDay(startDay);
     const layout = LAYOUTS_BY_ID[stage.layoutId];
     const prng0 = createPrng(`qi-hustle-${Date.now()}`);
+    const effectiveSpawners = getEffectiveSpawners(startDay, resolvedStarterId, effectiveLicenseId);
     const built = initializeStageBoard({
       layout,
       activeSpawners: stage.activeSpawners,
-      starterId,
+      starterId: resolvedStarterId,
+      licenseId: effectiveLicenseId,
+      licenseModifiers: mods,
       prng: prng0,
     });
     const ord = generateOrdersForStage({
       day: startDay,
-      activeSpawners: getEffectiveSpawners(startDay, starterId),
+      activeSpawners: effectiveSpawners,
       prng: built.prng,
+      licenseId: effectiveLicenseId,
+      licenseModifiers: mods,
     });
     const metaUnlocked = loadMetaUnlocked();
     const features = metaUnlocked
@@ -185,18 +224,25 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
 
     const introEp = stage.introEpisodeId ? EPISODES_BY_ID[stage.introEpisodeId] : null;
     const tierCfg = getDifficultyTier(get().selectedDifficultyTier);
+    const baseSteps = Math.max(1, stage.maxSteps + tierCfg.stepModifier);
+    const adjustedSteps = Math.max(1, Math.round(baseSteps * (mods.stageStepsMultiplier ?? 1)));
+    const adjustedTarget = Math.round(
+      stage.targetScore * tierCfg.targetScoreMult * (mods.stageTargetScoreMultiplier ?? 1)
+    );
 
     set({
       day: startDay,
-      starterId,
+      starterId: resolvedStarterId,
+      licenseId: effectiveLicenseId,
+      orderRefreshesLeft: mods.freeOrderRefreshesPerStage ?? 0,
       prngState: ord.nextPrng,
       board: built.board,
       rows: built.rows,
       cols: built.cols,
       jokers: [],
-      stepsLeft: Math.max(1, stage.maxSteps + tierCfg.stepModifier),
+      stepsLeft: adjustedSteps,
       stageScore: 0,
-      targetScore: Math.round(stage.targetScore * tierCfg.targetScoreMult),
+      targetScore: adjustedTarget,
       shopGold: 0,
       orders: ord.orders,
       recipeLevels: { tea: 1, alchemy: 1 },
@@ -246,7 +292,46 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
   },
 
   selectStarterAndStart: (starterId) => {
-    get().startNewRun(starterId, 1);
+    const mapped = mapLegacyStarterToLicenseId(starterId);
+    get().selectLicenseAndStart(mapped);
+  },
+
+  selectLicenseAndStart: (licenseId) => {
+    const state = get();
+    const def = LICENSES_BY_ID[licenseId];
+    if (!def) return;
+    set({
+      lastSelectedLicenseId: licenseId,
+      hasCompletedFirstLicensePick: true,
+    });
+    saveMetaRetention({
+      unlockedDifficultyTier: state.unlockedDifficultyTier,
+      selectedDifficultyTier: state.selectedDifficultyTier,
+      gachaTickets: state.gachaTickets,
+      ownedCosmeticIds: state.ownedCosmeticIds,
+      characterLoadouts: state.characterLoadouts,
+      shopRenovations: state.shopRenovations,
+      lastSelectedLicenseId: licenseId,
+      hasCompletedFirstLicensePick: true,
+    });
+    get().startNewRun(def.legacyStarterId, 1, licenseId);
+  },
+
+  rerollOfferedLicenses: () => {
+    const state = get();
+    if (!state.showStarterSelect || state.licenseRerollUsed) return;
+    const drawRes = drawLicenseOffers({
+      prng: state.prngState,
+      isFirstRun: false,
+      excludeLicenseId: state.lastSelectedLicenseId,
+      isReroll: true,
+      previousOfferIds: state.offeredLicenseIds,
+    });
+    set({
+      offeredLicenseIds: drawRes.offeredLicenseIds,
+      licenseRerollUsed: true,
+      prngState: drawRes.prng,
+    });
   },
 
   advanceDialogue: () => {
@@ -314,7 +399,26 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
   },
 
   restartRun: () => {
-    set({ showStarterSelect: true, settlement: null });
+    const state = get();
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(STORAGE_KEY);
+    }
+    const drawRes = drawLicenseOffers({
+      prng: createPrng(`qi-hustle-restart-${Date.now()}`),
+      isFirstRun: false,
+      excludeLicenseId: state.lastSelectedLicenseId,
+    });
+    set({
+      phase: 'IDLE',
+      showStarterSelect: true,
+      licenseId: null,
+      offeredLicenseIds: drawRes.offeredLicenseIds,
+      licenseRerollUsed: false,
+      prngState: drawRes.prng,
+      settlement: null,
+      activeEpisode: null,
+      activeDayGuideDay: null,
+    });
   },
 
   enqueueEvent: (event) => {
@@ -452,6 +556,8 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       ownedCosmeticIds: state.ownedCosmeticIds,
       characterLoadouts: state.characterLoadouts,
       shopRenovations: state.shopRenovations,
+      lastSelectedLicenseId: state.lastSelectedLicenseId,
+      hasCompletedFirstLicensePick: state.hasCompletedFirstLicensePick,
     });
   },
   triggerStreetEventReward: (type) => {

@@ -1,4 +1,9 @@
-import { ITEMS_BY_ID, JOKERS_BY_ID, RECIPE_CURVES, STARTERS_BY_ID } from '../data';
+import {
+  ITEMS_BY_ID,
+  JOKERS_BY_ID,
+  RECIPE_CURVES,
+  resolveLicenseModifiers,
+} from '../data';
 import type {
   BoardCell,
   CustomerOrder,
@@ -6,6 +11,8 @@ import type {
   ItemTopping,
   JokerCondition,
   JokerTriggerStep,
+  LicenseId,
+  LicenseModifiers,
   PrngState,
   ScoreBreakdown,
   StarterId,
@@ -84,6 +91,8 @@ export function calculateMergeComboScore(params: {
   jokers?: readonly string[];
   toppings?: readonly ItemTopping[];
   groupMergeMult?: number;
+  licenseId?: LicenseId | null;
+  licenseModifiers?: LicenseModifiers;
 }): { score: number; comboMult: number } {
   const {
     resultItemId,
@@ -93,7 +102,10 @@ export function calculateMergeComboScore(params: {
     jokers = [],
     toppings = [],
     groupMergeMult = 1.0,
+    licenseId,
+    licenseModifiers,
   } = params;
+  const mods = licenseModifiers ?? (licenseId ? resolveLicenseModifiers(licenseId) : {});
   const comboMult = getComboMultiplier(comboCount, jokers);
   const item = ITEMS_BY_ID[resultItemId];
   if (!item) return { score: 0, comboMult };
@@ -107,8 +119,11 @@ export function calculateMergeComboScore(params: {
   }
 
   const infusedMult = spiritInfused ? COMBO_SCORING_CONFIG.spiritInfusedMult : 1.0;
-  const feverMult = feverActive ? COMBO_SCORING_CONFIG.feverMergeMult : 1.0;
+  const feverMult = feverActive
+    ? (mods.feverScoreMult ?? COMBO_SCORING_CONFIG.feverMergeMult)
+    : 1.0;
   const bobaMult = toppings.includes('boba') ? 1.35 : 1.0;
+  const licenseMergeMult = mods.mergeScoreMultiplier ?? 1.0;
   const raw =
     item.baseScore *
     COMBO_SCORING_CONFIG.mergeBaseScoreFactor *
@@ -117,7 +132,8 @@ export function calculateMergeComboScore(params: {
     feverMult *
     boostFactor *
     bobaMult *
-    groupMergeMult;
+    groupMergeMult *
+    licenseMergeMult;
   const score = Number.isFinite(raw) ? Math.max(1, Math.round(raw)) : 0;
   return { score, comboMult };
 }
@@ -126,9 +142,16 @@ export function resolveSpawnerTapCombo(params: {
   currentCombo: number;
   jokers: readonly string[];
   prng: PrngState;
+  licenseId?: LicenseId | null;
+  licenseModifiers?: LicenseModifiers;
 }): { nextComboCount: number; preserved: boolean; prng: PrngState } {
-  const { currentCombo, jokers, prng } = params;
+  const { currentCombo, jokers, prng, licenseId, licenseModifiers } = params;
   if (currentCombo <= 0) {
+    return { nextComboCount: 0, preserved: false, prng };
+  }
+
+  const mods = licenseModifiers ?? (licenseId ? resolveLicenseModifiers(licenseId) : {});
+  if (mods.forceBreakComboOnSpawnerTap) {
     return { nextComboCount: 0, preserved: false, prng };
   }
 
@@ -172,6 +195,8 @@ export interface CalculateScoreParams {
   jokers: string[];
   recipeLevels: Record<string, number>;
   starterId: StarterId;
+  licenseId?: LicenseId | null;
+  licenseModifiers?: LicenseModifiers;
   stepsLeft: number;
   isFeverActive: boolean;
   teaBrickActive?: boolean;
@@ -274,6 +299,8 @@ export function calculateOrderScore(params: CalculateScoreParams): CalculateScor
     jokers,
     recipeLevels,
     starterId,
+    licenseId,
+    licenseModifiers,
     stepsLeft,
     isFeverActive,
     teaBrickActive = false,
@@ -281,6 +308,8 @@ export function calculateOrderScore(params: CalculateScoreParams): CalculateScor
     comboMult = 1.0,
     prng,
   } = params;
+
+  const mods = licenseModifiers ?? resolveLicenseModifiers(licenseId, starterId);
 
   const orderItems: ItemDefinition[] = [];
   let itemsBaseChips = 0;
@@ -312,10 +341,12 @@ export function calculateOrderScore(params: CalculateScoreParams): CalculateScor
     if (cell.spiritInfused && terrainReady) {
       terrainMult *= 1.5;
     }
-    if (terrainReady && cell.terrain === 'TOXIC_MIST' && cell.itemId) {
+    if (cell.terrain === 'TOXIC_MIST' && cell.itemId) {
       const def = ITEMS_BY_ID[cell.itemId];
-      if (def?.line === 'dark_cuisine') {
+      if (terrainReady && def?.line === 'dark_cuisine') {
         terrainMult *= 3.0;
+      } else if (def && def.line !== 'dark_cuisine' && mods.toxicMistNormalItemDeliverMult) {
+        terrainMult *= mods.toxicMistNormalItemDeliverMult;
       }
     }
     const cellToppings = cell.toppings ?? [];
@@ -342,10 +373,10 @@ export function calculateOrderScore(params: CalculateScoreParams): CalculateScor
     toppingBonusGold += 1;
   }
 
-  const starter = STARTERS_BY_ID[starterId];
   const hasDarkCuisine = orderItems.some((it) => it.line === 'dark_cuisine');
-  if (hasDarkCuisine && starter.darkCuisineMult > 1) {
-    terrainMult *= starter.darkCuisineMult;
+  const darkOrderMult = mods.darkCuisineOrderMult ?? 1.0;
+  if (hasDarkCuisine && darkOrderMult > 1) {
+    terrainMult *= darkOrderMult;
   }
 
   // Left-to-right Joker pipeline (Slot 0 -> 4)
@@ -354,6 +385,17 @@ export function calculateOrderScore(params: CalculateScoreParams): CalculateScor
   let addedMult = 0;
   let jokerMulMult = 1.0;
   let currentMult = baseMult;
+
+  if (mods.emptyCellMultPerStep && mods.emptyCellGroupSize) {
+    const emptyBonus = Math.min(
+      mods.emptyCellMultCap ?? 1.0,
+      Math.floor(emptyCells / mods.emptyCellGroupSize) * mods.emptyCellMultPerStep
+    );
+    if (emptyBonus > 0) {
+      addedMult += emptyBonus;
+      currentMult += emptyBonus;
+    }
+  }
   let currentPrng = prng;
   const jokerSteps: JokerTriggerStep[] = [];
 
@@ -400,14 +442,15 @@ export function calculateOrderScore(params: CalculateScoreParams): CalculateScor
     });
   }
 
-  const feverMult = isFeverActive ? FEVER_CONFIG.scoreMult : 1.0;
+  const feverMult = isFeverActive ? (mods.feverScoreMult ?? FEVER_CONFIG.scoreMult) : 1.0;
   const rushMult =
     order.rushMult && order.rushMult > 1 && (order.rushStepsLeft ?? 0) > 0
-      ? order.rushMult
+      ? (mods.rushOrderMultOverride ?? order.rushMult)
       : 1.0;
+  const orderComboScale = mods.orderComboScale ?? COMBO_SCORING_CONFIG.orderComboScale;
   const effectiveComboMult = Math.max(
     1,
-    1 + Math.max(0, comboMult - 1) * COMBO_SCORING_CONFIG.orderComboScale
+    1 + Math.max(0, comboMult - 1) * orderComboScale
   );
   const postMult =
     terrainMult *
@@ -495,12 +538,16 @@ export function estimateOrderScore(
     jokers,
     recipeLevels,
     starterId,
+    licenseId,
+    licenseModifiers,
     stepsLeft,
     isFeverActive,
     teaBrickActive = false,
     coopResonanceMult = 1.0,
     comboMult = 1.0,
   } = params;
+
+  const mods = licenseModifiers ?? resolveLicenseModifiers(licenseId, starterId);
 
   const orderItems: ItemDefinition[] = [];
   let itemsBaseChips = 0;
@@ -531,10 +578,12 @@ export function estimateOrderScore(
     if (cell.spiritInfused && terrainReady) {
       cellTerrainMult *= 1.5;
     }
-    if (terrainReady && cell.terrain === 'TOXIC_MIST' && cell.itemId) {
+    if (cell.terrain === 'TOXIC_MIST' && cell.itemId) {
       const def = ITEMS_BY_ID[cell.itemId];
-      if (def?.line === 'dark_cuisine') {
+      if (terrainReady && def?.line === 'dark_cuisine') {
         cellTerrainMult *= 3.0;
+      } else if (def && def.line !== 'dark_cuisine' && mods.toxicMistNormalItemDeliverMult) {
+        cellTerrainMult *= mods.toxicMistNormalItemDeliverMult;
       }
     }
     const cellToppings = cell.toppings ?? [];
@@ -561,9 +610,9 @@ export function estimateOrderScore(
     toppingBonusGold += 1;
   }
 
-  const starter = STARTERS_BY_ID[starterId];
   const hasDarkCuisine = orderItems.some((it) => it.line === 'dark_cuisine');
-  const starterMult = hasDarkCuisine && starter.darkCuisineMult > 1 ? starter.darkCuisineMult : 1.0;
+  const darkOrderMult = mods.darkCuisineOrderMult ?? 1.0;
+  const starterMult = hasDarkCuisine && darkOrderMult > 1 ? darkOrderMult : 1.0;
   const terrainMult = cellTerrainMult * starterMult;
 
   const emptyCells = countEmptyPlayableCells(board);
@@ -580,6 +629,19 @@ export function estimateOrderScore(
   let maxCurrentMult = baseMult;
 
   const multSteps: EstimateMultStep[] = [];
+  if (mods.emptyCellMultPerStep && mods.emptyCellGroupSize) {
+    const emptyBonus = Math.min(
+      mods.emptyCellMultCap ?? 1.0,
+      Math.floor(emptyCells / mods.emptyCellGroupSize) * mods.emptyCellMultPerStep
+    );
+    if (emptyBonus > 0) {
+      minAddedMult += emptyBonus;
+      maxAddedMult += emptyBonus;
+      minCurrentMult += emptyBonus;
+      maxCurrentMult += emptyBonus;
+      multSteps.push({ kind: 'add', minVal: emptyBonus, maxVal: emptyBonus });
+    }
+  }
   let hasRandomness = false;
   const dummyPrng: PrngState = { seed: 'estimate', state: 0, calls: 0 };
 
@@ -636,15 +698,16 @@ export function estimateOrderScore(
     }
   }
 
-  const feverMult = isFeverActive ? FEVER_CONFIG.scoreMult : 1.0;
+  const feverMult = isFeverActive ? (mods.feverScoreMult ?? FEVER_CONFIG.scoreMult) : 1.0;
   const rushMult =
     order.rushMult && order.rushMult > 1 && (order.rushStepsLeft ?? 0) > 0
-      ? order.rushMult
+      ? (mods.rushOrderMultOverride ?? order.rushMult)
       : 1.0;
 
+  const orderComboScale = mods.orderComboScale ?? COMBO_SCORING_CONFIG.orderComboScale;
   const effectiveComboMult = Math.max(
     1,
-    1 + Math.max(0, comboMult - 1) * COMBO_SCORING_CONFIG.orderComboScale
+    1 + Math.max(0, comboMult - 1) * orderComboScale
   );
   const postMult =
     terrainMult *
@@ -753,6 +816,7 @@ export function calculateStageSettleGold(params: {
   overdraftInterestFlat?: number;
   stageScore?: number;
   targetScore?: number;
+  interestRateBonus?: number;
 }): {
   basePay: number;
   stepsBonus: number;
@@ -765,7 +829,12 @@ export function calculateStageSettleGold(params: {
 } {
   const basePay = params.basePay ?? 5;
   const stepsBonus = Math.max(0, Math.floor(params.stepsLeft / 3));
-  const interest = Math.min(5, Math.max(0, Math.floor(params.currentGold / 5)));
+  const baseInterest = Math.min(5, Math.max(0, Math.floor(params.currentGold / 5)));
+  const bonusInterest =
+    params.interestRateBonus && params.interestRateBonus > 0
+      ? Math.max(0, Math.floor(params.currentGold * params.interestRateBonus))
+      : 0;
+  const interest = baseInterest + bonusInterest;
   const stageScore = params.stageScore ?? 0;
   const targetScore = params.targetScore ?? 0;
   const overTargetBonus =

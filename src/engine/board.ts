@@ -4,13 +4,14 @@ import {
   ITEMS_BY_ID,
   JOKERS_BY_ID,
   LAYOUTS,
+  LICENSE_TUNING,
   MAX_ITEM_TOPPINGS,
   SPAWNERS_BY_ID,
   STAGES_BY_DAY,
-  STARTERS_BY_ID,
   findDarkRecipe,
   getNextMergeItemId,
   getUnlockedFeaturesForDay,
+  resolveLicenseModifiers,
 } from '../data';
 import type {
   BoardCell,
@@ -20,6 +21,8 @@ import type {
   DarkRecipeDefinition,
   GridCoord,
   ItemTopping,
+  LicenseId,
+  LicenseModifiers,
   MergeOrSwapResult,
   PrngState,
   ShopBoosterId,
@@ -27,6 +30,7 @@ import type {
   StageConfig,
   StarterId,
 } from '../types/board';
+import { getEffectiveTerrainCooldown } from './licenses';
 import { nextFloat, pickOne, shuffleArray } from './prng';
 import {
   calculateMergeComboScore,
@@ -333,6 +337,8 @@ export function initializeStageBoard(params: {
   layout: BoardLayoutConfig;
   activeSpawners: Array<'spawner_tea' | 'spawner_alchemy'>;
   starterId: StarterId;
+  licenseId?: LicenseId | null;
+  licenseModifiers?: LicenseModifiers;
   prng: PrngState;
   pendingBoosters?: ShopBoosterId[];
 }): {
@@ -343,11 +349,13 @@ export function initializeStageBoard(params: {
 } {
   const { board, rows, cols } = createBoardFromLayout(params.layout);
   let currentPrng = params.prng;
-  const starter = STARTERS_BY_ID[params.starterId];
+  const mods =
+    params.licenseModifiers ?? resolveLicenseModifiers(params.licenseId, params.starterId);
+  const allowedSpawners = mods.activeSpawners ?? params.activeSpawners;
 
-  // Effective spawners respect both stage config and starter whitelist (e.g. boba king disables alchemy)
+  // Effective spawners respect both stage config and active license/starter whitelist
   const effectiveSpawners = params.activeSpawners.filter((s) =>
-    starter.activeSpawners.includes(s)
+    allowedSpawners.includes(s)
   );
 
   // Place spawners on clean NORMAL/SPIRIT_VEIN cells, preferring top/center playable slots
@@ -363,12 +371,13 @@ export function initializeStageBoard(params: {
     board[chosen.row][chosen.col].itemId = spawnerId;
   }
 
-  // Starter: dark alchemy spawns initial TOXIC_MIST cells
-  if (starter.initialToxicMistCells > 0) {
+  // License / Starter: initial TOXIC_MIST cells (e.g. Toxic license: 2 per stage)
+  const initialMistCells = mods.initialToxicMistCells ?? 0;
+  if (initialMistCells > 0) {
     const candidates = getEmptyPlayableCells(board).filter((c) => c.terrain === 'NORMAL');
     let placed = 0;
     let pool = [...candidates];
-    while (placed < starter.initialToxicMistCells && pool.length > 0) {
+    while (placed < initialMistCells && pool.length > 0) {
       const { item: picked, nextPrng } = pickOne(currentPrng, pool);
       currentPrng = nextPrng;
       board[picked.row][picked.col].terrain = 'TOXIC_MIST';
@@ -392,6 +401,8 @@ export function tapSpawner(params: {
   prng: PrngState;
   prdByproductMisses: number;
   starterId: StarterId;
+  licenseId?: LicenseId | null;
+  licenseModifiers?: LicenseModifiers;
   maxOverdraftSteps?: number;
   freeSpawn?: boolean;
 }): TapSpawnerResult {
@@ -403,9 +414,12 @@ export function tapSpawner(params: {
     prng,
     prdByproductMisses,
     starterId,
+    licenseId,
+    licenseModifiers,
     maxOverdraftSteps = 0,
     freeSpawn = false,
   } = params;
+  const mods = licenseModifiers ?? resolveLicenseModifiers(licenseId, starterId);
 
   if (!isValidCoord(board, row, col)) {
     return {
@@ -438,8 +452,8 @@ export function tapSpawner(params: {
     };
   }
 
-  const starter = STARTERS_BY_ID[starterId];
-  if (!starter.activeSpawners.includes(spawner.id as 'spawner_tea' | 'spawner_alchemy')) {
+  const allowedSpawners = mods.activeSpawners ?? ['spawner_tea', 'spawner_alchemy'];
+  if (!allowedSpawners.includes(spawner.id as 'spawner_tea' | 'spawner_alchemy')) {
     return {
       success: false,
       reason: 'SPAWNER_DISABLED',
@@ -490,9 +504,16 @@ export function tapSpawner(params: {
 
   const { item: targetCell, nextPrng: prngAfterPick } = pickOne(prng, candidatePool);
 
-  // PRD byproduct roll: base 0.15 + 0.15 * misses (6th attempt -> 0.15 + 0.75 = 0.90, 7th >= 1.0;
-  // spec says "第 6 次必出" => at misses >= 5, force guaranteed!)
-  const chance = prdByproductMisses >= 5 ? 1.0 : spawner.byproductBaseChance + prdByproductMisses * 0.15;
+  // PRD byproduct roll: base 0.15 + 0.15 * misses (guaranteed on 6th by default, scaled by license)
+  const byproductMult = mods.byproductChanceMultiplier ?? 1.0;
+  const pityThreshold =
+    byproductMult < 1
+      ? Math.ceil(LICENSE_TUNING.defaultByproductPityMisses / Math.max(0.05, byproductMult))
+      : LICENSE_TUNING.defaultByproductPityMisses;
+  const chance =
+    prdByproductMisses >= pityThreshold
+      ? 1.0
+      : (spawner.byproductBaseChance + prdByproductMisses * 0.15) * byproductMult;
   const { value: roll, nextPrng: prngAfterRoll } = nextFloat(prngAfterPick);
   const isByproduct = roll < chance;
   const spawnedItemId = isByproduct ? spawner.byproductItemId : spawner.primaryItemId;
@@ -895,6 +916,27 @@ function getTerrainTopping(terrain: CellTerrain): ItemTopping | null {
   }
 }
 
+function ensureGuaranteedTopping(base: readonly ItemTopping[], required: ItemTopping): ItemTopping[] {
+  if (base.includes(required)) return [...base];
+  if (base.length < MAX_ITEM_TOPPINGS) return [...base, required];
+  return [...base.slice(0, MAX_ITEM_TOPPINGS - 1), required];
+}
+
+function purifyToxicMistAlongPath(board: BoardCell[][], path: readonly GridCoord[]): number {
+  if (path.length <= 2) return 0;
+  let purified = 0;
+  for (let i = 1; i < path.length - 1; i++) {
+    const coord = path[i];
+    const cell = board[coord.row]?.[coord.col];
+    if (cell && cell.terrain === 'TOXIC_MIST') {
+      cell.terrain = 'NORMAL';
+      cell.terrainCooldown = 0;
+      purified += 1;
+    }
+  }
+  return purified;
+}
+
 function clearObstaclesAroundOrigins(
   board: BoardCell[][],
   origins: readonly GridCoord[]
@@ -954,6 +996,8 @@ export function triggerMergeGroupCluster(params: {
   stepRefundsThisStage?: number;
   requestedMode?: '3_TO_1' | '5_TO_2';
   selectedCoords?: readonly GridCoord[];
+  licenseId?: LicenseId | null;
+  licenseModifiers?: LicenseModifiers;
 }): TriggerMergeGroupResult {
   const {
     board,
@@ -967,7 +1011,10 @@ export function triggerMergeGroupCluster(params: {
     stepRefundsThisStage = 0,
     requestedMode,
     selectedCoords,
+    licenseId,
+    licenseModifiers,
   } = params;
+  const mods = licenseModifiers ?? (licenseId ? resolveLicenseModifiers(licenseId) : {});
   const anchor: GridCoord = { row: anchorRow, col: anchorCol };
   const currentComboMult = getComboMultiplier(comboCount, jokers);
   const noopBase: TriggerMergeGroupResult = {
@@ -1072,6 +1119,8 @@ export function triggerMergeGroupCluster(params: {
   const grantedToppings: ItemTopping[] = [];
 
   let primaryToppings = [...inheritedToppings];
+  const terrainCooldownVal = getEffectiveTerrainCooldown(mods);
+  const terrainTopping = anchorTerrainReady ? getTerrainTopping(anchorCell.terrain) : null;
   if (allowToppings) {
     const available = ALL_TOPPING_IDS.filter((t) => !primaryToppings.includes(t));
     if (available.length > 0) {
@@ -1082,14 +1131,18 @@ export function triggerMergeGroupCluster(params: {
         grantedToppings.push(picked.item);
       }
     }
-    const terrainTopping = anchorTerrainReady ? getTerrainTopping(anchorCell.terrain) : null;
     if (terrainTopping) {
-      primaryToppings = appendUniqueToppings(primaryToppings, [terrainTopping]);
-      nextBoard[anchorRow][anchorCol].terrainCooldown = 3;
+      primaryToppings = mods.guaranteeTerrainTopping
+        ? ensureGuaranteedTopping(primaryToppings, terrainTopping)
+        : appendUniqueToppings(primaryToppings, [terrainTopping]);
+      nextBoard[anchorRow][anchorCol].terrainCooldown = terrainCooldownVal;
     }
     if (meltedIce) {
       primaryToppings = appendUniqueToppings(primaryToppings, ['iced']);
     }
+  } else if (mods.guaranteeTerrainTopping && terrainTopping) {
+    primaryToppings = ensureGuaranteedTopping(primaryToppings, terrainTopping);
+    nextBoard[anchorRow][anchorCol].terrainCooldown = terrainCooldownVal;
   }
 
   nextBoard[anchorRow][anchorCol].itemId = nextItemId;
@@ -1123,19 +1176,27 @@ export function triggerMergeGroupCluster(params: {
   }
 
   let quenchedScorched = false;
-  let feverDelta = feverActive ? 0 : 10;
+  let feverDelta = feverActive
+    ? 0
+    : mods.feverOnlyFromComboMilestone
+      ? nextComboCount > 0 &&
+        nextComboCount % LICENSE_TUNING.frenzy.comboMilestoneInterval === 0
+        ? LICENSE_TUNING.frenzy.comboMilestoneFeverCharge
+        : 0
+      : 10;
   const finalItem = ITEMS_BY_ID[nextItemId];
   if (nextBoard[anchorRow][anchorCol].terrain === 'SCORCHED' && finalItem?.line === 'tea') {
     nextBoard[anchorRow][anchorCol].terrain = 'NORMAL';
     nextBoard[anchorRow][anchorCol].terrainCooldown = 0;
     quenchedScorched = true;
-    if (!feverActive) {
+    if (!feverActive && !mods.feverOnlyFromComboMilestone) {
       feverDelta += 15;
     }
   }
 
   if (
     !feverActive &&
+    !mods.feverOnlyFromComboMilestone &&
     (primaryToppings.includes('thunder') || secondaryToppings.includes('thunder'))
   ) {
     feverDelta += 15;
@@ -1150,6 +1211,8 @@ export function triggerMergeGroupCluster(params: {
     jokers,
     toppings: primaryToppings,
     groupMergeMult,
+    licenseId,
+    licenseModifiers: mods,
   });
 
   let stepRefunded = 0;
@@ -1200,6 +1263,8 @@ export function mergeOrSwapCells(params: {
   toCol: number;
   prng: PrngState;
   starterId: StarterId;
+  licenseId?: LicenseId | null;
+  licenseModifiers?: LicenseModifiers;
   comboCount?: number;
   jokers?: readonly string[];
   stepRefundsThisStage?: number;
@@ -1217,6 +1282,8 @@ export function mergeOrSwapCells(params: {
     toCol,
     prng,
     starterId,
+    licenseId,
+    licenseModifiers,
     comboCount = 0,
     jokers = [],
     stepRefundsThisStage = 0,
@@ -1226,6 +1293,7 @@ export function mergeOrSwapCells(params: {
     maxOverdraftSteps = 0,
     allowToppings = true,
   } = params;
+  const mods = licenseModifiers ?? resolveLicenseModifiers(licenseId, starterId);
   const currentComboMult = getComboMultiplier(comboCount, jokers);
   const comboNoopFields = {
     nextComboCount: comboCount,
@@ -1380,6 +1448,11 @@ export function mergeOrSwapCells(params: {
     nextBoard[fromRow][fromCol].itemId = null;
     nextBoard[fromRow][fromCol].spiritInfused = false;
     nextBoard[fromRow][fromCol].toppings = undefined;
+    const purifiedMistCount = purifyToxicMistAlongPath(nextBoard, path);
+    const moveFeverDelta =
+      !feverActive && purifiedMistCount > 0 && mods.toxicMistPurifyFeverBonus
+        ? purifiedMistCount * mods.toxicMistPurifyFeverBonus
+        : 0;
     return {
       success: true,
       action: 'MOVE',
@@ -1387,7 +1460,7 @@ export function mergeOrSwapCells(params: {
       resultItemId: fromCell.itemId,
       clearedObstacles: [],
       quenchedScorched: false,
-      feverDelta: 0,
+      feverDelta: moveFeverDelta,
       skippedLevel: false,
       darkRecipe: null,
       path,
@@ -1407,18 +1480,18 @@ export function mergeOrSwapCells(params: {
     let skippedLevel = false;
     const nextComboCount = getNextComboCount(comboCount, jokers);
 
-    // Starter: Boba King has teaSkipLevelChance to jump +1 extra level on tea merge
+    // Legacy Starter compatibility: teaSkipLevelChance
     if (!mergeCheck.isDarkCuisine) {
-      const starter = STARTERS_BY_ID[starterId];
       const resultItem = ITEMS_BY_ID[finalResultId];
+      const teaSkipChance = mods.teaSkipLevelChance ?? 0;
       if (
-        starter.teaSkipLevelChance > 0 &&
+        teaSkipChance > 0 &&
         resultItem?.line === 'tea' &&
         resultItem.nextLevelId
       ) {
         const { value: roll, nextPrng } = nextFloat(currentPrng);
         currentPrng = nextPrng;
-        if (roll < starter.teaSkipLevelChance) {
+        if (roll < teaSkipChance) {
           finalResultId = resultItem.nextLevelId;
           skippedLevel = true;
         }
@@ -1485,36 +1558,57 @@ export function mergeOrSwapCells(params: {
 
     // Primary output toppings
     let primaryToppings = [...inheritedToppings];
+    const terrainCooldownVal = getEffectiveTerrainCooldown(mods);
+    const terrainTopping = toTerrainReady ? getTerrainTopping(toCell.terrain) : null;
     if (allowToppings) {
-      const terrainTopping = toTerrainReady ? getTerrainTopping(toCell.terrain) : null;
       if (terrainTopping) {
-        primaryToppings = appendUniqueToppings(primaryToppings, [terrainTopping]);
-        nextBoard[toRow][toCol].terrainCooldown = 3;
+        primaryToppings = mods.guaranteeTerrainTopping
+          ? ensureGuaranteedTopping(primaryToppings, terrainTopping)
+          : appendUniqueToppings(primaryToppings, [terrainTopping]);
+        nextBoard[toRow][toCol].terrainCooldown = terrainCooldownVal;
       }
       if (meltedIce) {
         primaryToppings = appendUniqueToppings(primaryToppings, ['iced']);
       }
+    } else if (mods.guaranteeTerrainTopping && terrainTopping) {
+      primaryToppings = ensureGuaranteedTopping(primaryToppings, terrainTopping);
+      nextBoard[toRow][toCol].terrainCooldown = terrainCooldownVal;
     }
 
     nextBoard[toRow][toCol].itemId = finalResultId;
     nextBoard[toRow][toCol].spiritInfused = infused;
     nextBoard[toRow][toCol].toppings = primaryToppings.length > 0 ? primaryToppings : undefined;
 
+    // Purify intermediate TOXIC_MIST cells traversed during drag
+    const purifiedMistCount = purifyToxicMistAlongPath(nextBoard, path);
+
     // Quench SCORCHED terrain if tea item is merged onto it
     let quenchedScorched = false;
-    let feverDelta = feverActive ? 0 : mergeCheck.isDarkCuisine ? 15 : 10;
+    let feverDelta = feverActive
+      ? 0
+      : mods.feverOnlyFromComboMilestone
+        ? nextComboCount > 0 &&
+          nextComboCount % LICENSE_TUNING.frenzy.comboMilestoneInterval === 0
+          ? LICENSE_TUNING.frenzy.comboMilestoneFeverCharge
+          : 0
+        : mergeCheck.isDarkCuisine
+          ? 15
+          : 10;
+    if (!feverActive && purifiedMistCount > 0 && mods.toxicMistPurifyFeverBonus) {
+      feverDelta += purifiedMistCount * mods.toxicMistPurifyFeverBonus;
+    }
     const finalItem = ITEMS_BY_ID[finalResultId];
     if (nextBoard[toRow][toCol].terrain === 'SCORCHED' && finalItem?.line === 'tea') {
       nextBoard[toRow][toCol].terrain = 'NORMAL';
       nextBoard[toRow][toCol].terrainCooldown = 0;
       quenchedScorched = true;
-      if (!feverActive) {
+      if (!feverActive && !mods.feverOnlyFromComboMilestone) {
         feverDelta += 15;
       }
     }
 
     // Thunder topping grants +15% fever charge on merge (outside Fever)
-    if (!feverActive && primaryToppings.includes('thunder')) {
+    if (!feverActive && !mods.feverOnlyFromComboMilestone && primaryToppings.includes('thunder')) {
       feverDelta += 15;
     }
 
@@ -1529,6 +1623,8 @@ export function mergeOrSwapCells(params: {
       jokers,
       toppings: primaryToppings,
       groupMergeMult,
+      licenseId,
+      licenseModifiers: mods,
     });
 
     // Combo Joker: combo_spawn_item into adjacent empty playable cell
@@ -1652,6 +1748,12 @@ export function mergeOrSwapCells(params: {
   nextBoard[fromRow][fromCol].spiritInfused = Boolean(toCell.spiritInfused);
   nextBoard[fromRow][fromCol].toppings = toToppings?.length ? [...toToppings] : undefined;
 
+  const purifiedMistCount = purifyToxicMistAlongPath(nextBoard, path);
+  const swapFeverDelta =
+    !feverActive && purifiedMistCount > 0 && mods.toxicMistPurifyFeverBonus
+      ? purifiedMistCount * mods.toxicMistPurifyFeverBonus
+      : 0;
+
   return {
     success: true,
     action: 'SWAP',
@@ -1659,7 +1761,7 @@ export function mergeOrSwapCells(params: {
     resultItemId: toCell.itemId,
     clearedObstacles: [],
     quenchedScorched: false,
-    feverDelta: 0,
+    feverDelta: swapFeverDelta,
     skippedLevel: false,
     darkRecipe: null,
     path,

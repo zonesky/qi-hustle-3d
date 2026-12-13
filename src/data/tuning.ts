@@ -99,3 +99,52 @@ export function subscribeTuning(listener: (config: TuningConfig) => void): () =>
     listeners.delete(listener);
   };
 }
+
+export const LICENSE_TUNING = {
+  defaultTerrainCooldown: 3,
+  defaultByproductPityMisses: 5,
+  defaultOrderComboScale: 0.25,
+  defaultRushMult: 1.5,
+  defaultShopRerollBaseCost: 2,
+  defaultShopRerollStepCost: 1,
+  maxOrderItemLevel: 6,
+  shaker: {
+    orderComboScale: 0.5,
+  },
+  frenzy: {
+    feverDurationMs: 12000,
+    feverScoreMult: 1.8,
+    comboMilestoneInterval: 3,
+    comboMilestoneFeverCharge: 25,
+  },
+  blackmarket: {
+    darkCuisineOrderMult: 2.0,
+    mainOrderLevelBonus: 1,
+  },
+  toxic: {
+    initialToxicMistCells: 2,
+    spreadIntervalTicks: 5,
+    purifyFeverBonus: 10,
+    normalItemDeliverMult: 0.8,
+  },
+  emptytable: {
+    emptyCellGroupSize: 4,
+    emptyCellMultPerStep: 0.2,
+    emptyCellMultCap: 1.0,
+    stageStepsMultiplier: 0.8,
+  },
+  terrain: {
+    terrainCooldownDelta: -1,
+    byproductChanceMultiplier: 0.5,
+  },
+  operator: {
+    freeOrderRefreshesPerStage: 2,
+    rushOrderMultOverride: 2.0,
+    mergeScoreMultiplier: 0.7,
+  },
+  capital: {
+    shopJokerPriceMultiplier: 0.8,
+    settleGoldInterestRateBonus: 0.1,
+    stageTargetScoreMultiplier: 1.1,
+  },
+} as const;

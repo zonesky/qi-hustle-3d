@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import {
   DEFAULT_MAX_JOKER_SLOTS,
+  FIRST_RUN_TUTORIAL_LICENSE_IDS,
   LAYOUTS_BY_ID,
   STAGES_BY_DAY,
   getDifficultyTier,
@@ -54,6 +55,10 @@ export const useGameStore = create<GameStoreState>((...args) => ({
   prngState: initOrdersRes.nextPrng,
   day: 1,
   starterId: 'starter_boba_king',
+  licenseId: null,
+  offeredLicenseIds: [...FIRST_RUN_TUTORIAL_LICENSE_IDS],
+  licenseRerollUsed: false,
+  orderRefreshesLeft: 0,
   board: initBoardRes.board,
   rows: initBoardRes.rows,
   cols: initBoardRes.cols,
@@ -90,6 +95,8 @@ export const useGameStore = create<GameStoreState>((...args) => ({
   ownedCosmeticIds: initMeta.ownedCosmeticIds,
   characterLoadouts: initMeta.characterLoadouts,
   shopRenovations: initMeta.shopRenovations,
+  lastSelectedLicenseId: initMeta.lastSelectedLicenseId ?? null,
+  hasCompletedFirstLicensePick: Boolean(initMeta.hasCompletedFirstLicensePick),
 
   pendingQueue: [],
   pendingStreetRewards: [],

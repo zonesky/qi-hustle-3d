@@ -1,6 +1,12 @@
-import { EPISODES_BY_ID, getUnlockedFeaturesForDay, hasGuidesForDay } from '../../data';
+import {
+  EPISODES_BY_ID,
+  FIRST_RUN_TUTORIAL_LICENSE_IDS,
+  getUnlockedFeaturesForDay,
+  hasGuidesForDay,
+} from '../../data';
 import { cloneBoard, getPlayableCells } from '../../engine';
 import {
+  META_RETENTION_KEY,
   META_UNLOCKED_KEY,
   STORAGE_KEY,
   type GameSliceCreator,
@@ -67,11 +73,18 @@ export const createDebugSlice: GameSliceCreator<DebugSlice> = (set, get) => ({
       }
 
       case 'starter_select': {
+        const cur = get();
+        const offers =
+          cur.offeredLicenseIds.length === 3
+            ? cur.offeredLicenseIds
+            : [...FIRST_RUN_TUTORIAL_LICENSE_IDS];
         set({
           ...CLEAR_TRANSIENT_OVERLAYS,
           phase: 'IDLE',
+          offeredLicenseIds: offers,
+          licenseRerollUsed: false,
           showStarterSelect: true,
-          lastActionToast: 'Debug 跳轉：開局選流派',
+          lastActionToast: 'Debug 跳轉：營業執照抽牌',
         });
         return true;
       }
@@ -130,7 +143,7 @@ export const createDebugSlice: GameSliceCreator<DebugSlice> = (set, get) => ({
       case 'day_7_boss':
       case 'endless': {
         const targetDay = targetId === 'day_1' ? 1 : targetId === 'day_7_boss' ? 7 : 8;
-        get().startNewRun(get().starterId, targetDay);
+        get().startNewRun(get().starterId, targetDay, get().licenseId);
         const next = get();
         set({
           ...CLEAR_TRANSIENT_OVERLAYS,
@@ -177,6 +190,8 @@ export const createDebugSlice: GameSliceCreator<DebugSlice> = (set, get) => ({
           ownedCosmeticIds: updated.ownedCosmeticIds,
           characterLoadouts: updated.characterLoadouts,
           shopRenovations: updated.shopRenovations,
+          lastSelectedLicenseId: updated.lastSelectedLicenseId,
+          hasCompletedFirstLicensePick: updated.hasCompletedFirstLicensePick,
         });
         get().setShowGachaDressing(true);
         set({ lastActionToast: 'Debug 跳轉：扭蛋衣櫃（已補 10 券）' });
@@ -312,9 +327,17 @@ export const createDebugSlice: GameSliceCreator<DebugSlice> = (set, get) => ({
     if (typeof window !== 'undefined' && window.localStorage) {
       window.localStorage.removeItem(STORAGE_KEY);
       window.localStorage.removeItem(META_UNLOCKED_KEY);
+      window.localStorage.removeItem(META_RETENTION_KEY);
     }
-    get().startNewRun('starter_boba_king', 1);
-    set({ phase: 'TITLE_LOCKED' });
+    set({
+      phase: 'TITLE_LOCKED',
+      licenseId: null,
+      offeredLicenseIds: [...FIRST_RUN_TUTORIAL_LICENSE_IDS],
+      licenseRerollUsed: false,
+      lastSelectedLicenseId: null,
+      hasCompletedFirstLicensePick: false,
+      showStarterSelect: false,
+    });
   },
 
   setIs3dMode: (enabled) => {
