@@ -4,6 +4,7 @@ import {
   createAwningStripeTexture,
   createDieCutPapercraftMesh,
   createPapercraftCashRegister,
+  createPapercraftGachaMachine,
   createPapercraftTrashCan,
   createShopSignTexture,
   createSkyGradientTexture,
@@ -46,6 +47,8 @@ export function setupDioramaLighting(scene: THREE.Scene): {
 export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
   boboGroup: THREE.Group;
   boboWorldPos: THREE.Vector3;
+  gachaMachineGroup: THREE.Group;
+  gachaMachineWorldPos: THREE.Vector3;
   lanternGroups: THREE.Group[];
   dustPoints: THREE.Points;
 } {
@@ -333,6 +336,13 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
   cashRegister.rotation.y = -0.18;
   shopStageGroup.add(cashRegister);
 
+  // 7c. 3D Physical Papercraft Gacha Machine ("機緣販賣機") beside the tea shop counter (§7.1, §9-1)
+  const gachaMachineGroup = createPapercraftGachaMachine();
+  gachaMachineGroup.position.set(2.96, 0.0, -3.52);
+  gachaMachineGroup.rotation.y = -0.24;
+  shopStageGroup.add(gachaMachineGroup);
+  const gachaMachineWorldPos = new THREE.Vector3(2.96, 2.25, -3.52);
+
   // Warm floating bokeh dust motes
   const dustCount = 48;
   const dustPositions = new Float32Array(dustCount * 3);
@@ -354,7 +364,14 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
   const dustPoints = new THREE.Points(dustGeo, dustMat);
   shopStageGroup.add(dustPoints);
 
-  return { boboGroup, boboWorldPos, lanternGroups, dustPoints };
+  return {
+    boboGroup,
+    boboWorldPos,
+    gachaMachineGroup,
+    gachaMachineWorldPos,
+    lanternGroups,
+    dustPoints,
+  };
 }
 
 export function buildRecycleBin(recycleBinGroup: THREE.Group): {

@@ -1,7 +1,7 @@
 import {
-  COSMETIC_ITEMS,
-  DEFAULT_LOADOUTS,
+  COSMETIC_ITEMS_BY_ID,
   EPISODES_BY_ID,
+  GACHA_POOLS,
   ITEMS_BY_ID,
   JOKERS_BY_ID,
   LAYOUTS_BY_ID,
@@ -12,13 +12,13 @@ import {
   SHOP_RENOVATIONS,
   SLOT_UNLOCK_COST,
   getDifficultyTier,
+  getGachaPoolById,
   getRecipeUpgradeCost,
   getRenovationCost,
   getStageForDay,
   getTuning,
   getUnlockedFeaturesForDay,
   hasGuidesForDay,
-  pickGachaCosmetic,
   resolveLicenseModifiers,
 } from '../../data';
 import {
@@ -27,6 +27,8 @@ import {
   countEmptyPlayableCells,
   detectSoftlock,
   evaluateErrandEvent,
+  exchangeCosmeticWithShards as engineExchangeCosmeticWithShards,
+  executeGachaPull,
   fulfillOrder,
   generateOrderForSlot,
   generateOrdersForStage,
@@ -35,12 +37,13 @@ import {
   getEffectiveShopRerollCost,
   getOrderComboIncrement,
   getOverdraftConfig,
+  grantGachaTokens,
   initializeStageBoard,
-  nextFloat,
   recordLicenseMilestone,
   recordSeasonRunStart,
   reorderJokers as engineReorderJokers,
   rollShopJokers,
+  validateEquipCosmetic,
 } from '../../engine';
 import { audioManager } from '../../audio/audioManager';
 import {
@@ -85,6 +88,8 @@ export type EconomySlice = Pick<
   | 'rerollShop'
   | 'proceedToNextDay'
   | 'pullGacha'
+  | 'grantTokens'
+  | 'exchangeCosmeticWithShards'
   | 'equipCosmetic'
   | 'upgradeRenovation'
 >;
@@ -749,65 +754,141 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
     }
   },
 
-  pullGacha: () => {
+  pullGacha: (options) => {
     const state = get();
-    if (state.gachaTickets < 1) return;
+    const band = state.season.band;
+    const pool = getGachaPoolById(options?.poolId ?? 'standard');
+    const count: 1 | 10 = options?.count === 10 ? 10 : 1;
+    const pullId =
+      options?.pullId ??
+      `pull:${state.season.seasonId}:${band ?? 'none'}:${pool.id}:${state.gacha.pullCounter}:${count}`;
 
-    const { value: roll, nextPrng } = nextFloat(state.prngState);
-    const result = pickGachaCosmetic(roll, state.ownedCosmeticIds);
-    const nextOwned = result.isDuplicate
-      ? state.ownedCosmeticIds
-      : [...state.ownedCosmeticIds, result.item.id];
-    const nextGold = state.shopGold + result.refundCoins;
-    const nextTickets = state.gachaTickets - 1;
+    const res = executeGachaPull({
+      pullId,
+      count,
+      seasonId: state.season.seasonId,
+      band,
+      pool,
+      saveState: state.gacha,
+      itemsById: COSMETIC_ITEMS_BY_ID,
+    });
 
-    audioManager.duckBgm(true);
-    audioManager.playSfx('sfx_gacha_crank');
-    if (result.item.rarity === 'SSR') {
-      window.setTimeout(() => {
-        audioManager.playSfx('sfx_gacha_ssr');
-      }, 250);
+    if (!res.ok) {
+      if (res.reason === 'INSUFFICIENT_TOKENS') {
+        set({ lastActionToast: '本檔機緣券不足！通關每日營業可領取本檔機緣券。' });
+      } else if (res.reason === 'POOL_CLOSED') {
+        set({ lastActionToast: '此機台目前公休中，請於開放日再來！' });
+      } else if (res.reason === 'BAND_NOT_SELECTED') {
+        set({ lastActionToast: '請先登記本季營業檔位再抽機緣！' });
+      }
+      return res;
     }
-    window.setTimeout(() => {
-      audioManager.duckBgm(false);
-    }, 1200);
+
+    if (!res.idempotentReplay) {
+      audioManager.duckBgm(true);
+      audioManager.playSfx('sfx_gacha_crank');
+      const hasSsr = res.results.some((r) => r.rarity === 'SSR');
+      if (hasSsr) {
+        window.setTimeout(() => {
+          audioManager.playSfx('sfx_gacha_ssr');
+        }, 250);
+      }
+      window.setTimeout(() => {
+        audioManager.duckBgm(false);
+      }, 1200);
+    }
+
+    const nextGacha = res.nextSaveState;
+    const nextTokens = band ? nextGacha.tokensByBand[band] ?? 0 : 0;
 
     set({
-      prngState: nextPrng,
-      gachaTickets: nextTickets,
-      ownedCosmeticIds: nextOwned,
-      shopGold: nextGold,
-      lastGachaPull: result,
+      gacha: nextGacha,
+      gachaTickets: nextTokens,
+      ownedCosmeticIds: nextGacha.ownedCosmeticIds,
+      characterLoadouts: nextGacha.loadouts,
+      lastGachaPullBatch: res.results,
     });
 
     saveMetaRetention(
-      buildMetaRetentionFromState(state, {
-        gachaTickets: nextTickets,
-        ownedCosmeticIds: nextOwned,
+      buildMetaRetentionFromState(get(), {
+        gacha: nextGacha,
+        gachaTickets: nextTokens,
+        ownedCosmeticIds: nextGacha.ownedCosmeticIds,
+        characterLoadouts: nextGacha.loadouts,
       })
     );
 
-    if (state.phase === 'IDLE') {
-      writeAtomicSnapshot(get());
+    return res;
+  },
+
+  grantTokens: (band, amount, source) => {
+    const state = get();
+    const res = grantGachaTokens(state.gacha, {
+      activeBand: state.season.band,
+      targetBand: band,
+      amount,
+      source,
+    });
+    if (!res.ok) return false;
+    const nextGacha = res.nextSaveState;
+    const nextTokens = state.season.band ? nextGacha.tokensByBand[state.season.band] ?? 0 : 0;
+    set({
+      gacha: nextGacha,
+      gachaTickets: nextTokens,
+    });
+    saveMetaRetention(
+      buildMetaRetentionFromState(get(), {
+        gacha: nextGacha,
+        gachaTickets: nextTokens,
+      })
+    );
+    return true;
+  },
+
+  exchangeCosmeticWithShards: (itemId) => {
+    const state = get();
+    const res = engineExchangeCosmeticWithShards(state.gacha, {
+      band: state.season.band,
+      itemId,
+      pools: GACHA_POOLS,
+      seasonId: state.season.seasonId,
+      itemsById: COSMETIC_ITEMS_BY_ID,
+    });
+    if (!res.ok) {
+      if (res.reason === 'INSUFFICIENT_SHARDS') {
+        set({ lastActionToast: '本檔造型碎片不足，重複抽到造型可折算碎片！' });
+      }
+      return false;
     }
+    const nextGacha = res.nextSaveState;
+    const itemName = COSMETIC_ITEMS_BY_ID[itemId]?.name ?? itemId;
+    audioManager.playSfx('sfx_coin_cascade');
+    set({
+      gacha: nextGacha,
+      ownedCosmeticIds: nextGacha.ownedCosmeticIds,
+      lastActionToast: `✨ 已用 ${res.cost} 碎片兌換「${itemName}」！`,
+    });
+    saveMetaRetention(
+      buildMetaRetentionFromState(get(), {
+        gacha: nextGacha,
+        ownedCosmeticIds: nextGacha.ownedCosmeticIds,
+      })
+    );
+    return true;
   },
 
   equipCosmetic: (charId, slot, cosmeticId) => {
     const state = get();
-    if (cosmeticId !== null) {
-      const def = COSMETIC_ITEMS.find((c) => c.id === cosmeticId);
-      if (!def || def.slot !== slot) return;
-      const isDefault = DEFAULT_LOADOUTS[charId]?.equipped[slot] === cosmeticId;
-      if (!state.ownedCosmeticIds.includes(cosmeticId) && !isDefault) return;
-      if (
-        def.compatibility !== 'universal' &&
-        !def.compatibility.exclusiveCharacterIds.includes(charId)
-      ) {
-        return;
-      }
-    }
+    const check = validateEquipCosmetic({
+      charId,
+      slot,
+      cosmeticId,
+      ownedCosmeticIds: state.gacha.ownedCosmeticIds,
+      itemsById: COSMETIC_ITEMS_BY_ID,
+    });
+    if (!check.ok) return false;
 
-    const prevLoadout = state.characterLoadouts[charId] ?? {
+    const prevLoadout = state.gacha.loadouts[charId] ?? {
       characterId: charId,
       equipped: {},
     };
@@ -819,20 +900,29 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
     }
 
     const nextLoadouts = {
-      ...state.characterLoadouts,
+      ...state.gacha.loadouts,
       [charId]: {
         characterId: charId,
         equipped: nextEquipped,
       },
     };
+    const nextGacha = {
+      ...state.gacha,
+      loadouts: nextLoadouts,
+    };
 
     audioManager.playSfx('sfx_ui_click');
-    set({ characterLoadouts: nextLoadouts });
+    set({
+      gacha: nextGacha,
+      characterLoadouts: nextLoadouts,
+    });
     saveMetaRetention(
-      buildMetaRetentionFromState(state, {
+      buildMetaRetentionFromState(get(), {
+        gacha: nextGacha,
         characterLoadouts: nextLoadouts,
       })
     );
+    return true;
   },
 
   upgradeRenovation: (id) => {

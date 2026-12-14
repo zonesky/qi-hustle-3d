@@ -53,6 +53,7 @@ export function App() {
   const hintPair = useGameStore((s) => s.hintPair);
   const selectedOrderId = useGameStore((s) => s.selectedOrderId);
   const showGachaDressing = useGameStore((s) => s.showGachaDressing);
+  const characterLoadouts = useGameStore((s) => s.characterLoadouts);
 
   const previewCells = useMemo(() => {
     if (!selectedOrderId) return null;
@@ -130,6 +131,7 @@ export function App() {
       onReorderJokers: (fromIdx, toIdx) =>
         useGameStore.getState().reorderJokers(fromIdx, toIdx),
       onHoverJoker: (idx) => setHoveredJokerIndex(idx),
+      onOpenGacha: () => useGameStore.getState().setShowGachaDressing(true, 'gacha'),
       onAnchorsUpdate: handleAnchorsUpdate,
       onWebGLFailed: () => setWebglFailed(true),
     });
@@ -161,6 +163,7 @@ export function App() {
       hintPair,
       previewCells,
       iceSpreadAnim,
+      characterLoadouts,
       isInputLocked: Boolean(iceSpreadAnim),
     });
   }, [
@@ -177,6 +180,7 @@ export function App() {
     inspectedTarget,
     hintPair,
     previewCells,
+    characterLoadouts,
   ]);
 
   // Fever timer loop

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { BoardCell, CustomerOrder, GridCoord, StarterId } from '../../types/board';
+import type { CharacterLoadout } from '../../types/cosmetics';
 
 export interface ScreenAnchor {
   x: number;
@@ -13,6 +14,7 @@ export interface SceneAnchorsSnapshot {
   jokers: Record<number, ScreenAnchor>;
   recycleBin: ScreenAnchor;
   bobo: ScreenAnchor;
+  gachaMachine: ScreenAnchor;
   isPortrait: boolean;
   blockedHint: ScreenAnchor | null;
 }
@@ -28,6 +30,7 @@ export interface DioramaCallbacks {
   onHoverOrder: (orderId: string | null) => void;
   onReorderJokers: (fromIndex: number, toIndex: number) => void;
   onHoverJoker: (index: number | null) => void;
+  onOpenGacha: () => void;
   onAnchorsUpdate: (anchors: SceneAnchorsSnapshot) => void;
   onWebGLFailed: () => void;
 }
@@ -50,6 +53,7 @@ export interface DioramaSyncParams {
     id: number;
     events: Array<{ from: GridCoord; to: GridCoord }>;
   } | null;
+  characterLoadouts?: Record<string, CharacterLoadout>;
   isInputLocked?: boolean;
 }
 
@@ -97,6 +101,19 @@ export type DragTargetKind = 'none' | 'merge' | 'move' | 'blocked';
 export const CELL_STEP = 0.94;
 export const CELL_SIZE = 0.85;
 export const BOARD_Z_OFFSET = 1.10;
+
+export function mapCustomerToCharacterId(customerId: string): string | null {
+  switch (customerId) {
+    case 'cust_dandan':
+      return 'dandan';
+    case 'cust_mimi':
+      return 'mimi';
+    case 'cust_danny':
+      return 'danny';
+    default:
+      return null;
+  }
+}
 
 export function mapCustomerToStandeeKey(customerId: string): string {
   switch (customerId) {

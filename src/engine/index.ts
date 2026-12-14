@@ -148,3 +148,27 @@ export {
   migrateLegacySeason,
   type EnsureSeasonResult,
 } from './season';
+
+export {
+  createEmptyPityState,
+  createZeroBandNumbers,
+  createEmptyPityByBand,
+  cloneLoadoutsMap,
+  createDefaultGachaSaveState,
+  migrateGachaSaveState,
+  validateGachaRates,
+  computeEffectiveRates,
+  getDisclosureTable,
+  isPoolOpen,
+  getNextWeekendDateLabel,
+  executeGachaPull,
+  grantGachaTokens,
+  getExchangeableCosmeticIds,
+  exchangeCosmeticWithShards,
+  validateEquipCosmetic,
+  type EffectiveRatesResult,
+  type GachaDisclosureBandRow,
+  type GachaDisclosureTable,
+  type ExecuteGachaPullParams,
+  type ExecuteGachaPullResult,
+} from './gacha';

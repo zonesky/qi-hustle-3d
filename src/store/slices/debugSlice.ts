@@ -244,17 +244,32 @@ export const createDebugSlice: GameSliceCreator<DebugSlice> = (set, get) => ({
 
       case 'gacha': {
         const s = get();
-        const nextTickets = Math.max(s.gachaTickets, 10);
+        const activeBand = s.season.band ?? 'normal';
+        const nextSeason =
+          s.season.band === null
+            ? { ...s.season, band: activeBand, bandLockedAt: new Date().toISOString() }
+            : s.season;
+        const nextTokensForBand = Math.max(s.gacha.tokensByBand[activeBand] ?? 0, 12);
+        const nextGacha = {
+          ...s.gacha,
+          tokensByBand: {
+            ...s.gacha.tokensByBand,
+            [activeBand]: nextTokensForBand,
+          },
+        };
         set({
           ...CLEAR_TRANSIENT_OVERLAYS,
           phase: s.phase === 'TITLE_LOCKED' ? 'IDLE' : s.phase,
-          gachaTickets: nextTickets,
+          season: nextSeason,
+          bandAtDayStart: nextSeason.band,
+          gacha: nextGacha,
+          gachaTickets: nextTokensForBand,
           unlockedUiFeatures: getUnlockedFeaturesForDay(Math.max(8, s.day)),
         });
         const updated = get();
         saveMetaRetention(buildMetaRetentionFromState(updated));
-        get().setShowGachaDressing(true);
-        set({ lastActionToast: 'Debug 跳轉：扭蛋衣櫃（已補 10 券）' });
+        get().setShowGachaDressing(true, 'gacha');
+        set({ lastActionToast: 'Debug 跳轉：機緣販賣機（已補本檔 12 券）' });
         return true;
       }
 

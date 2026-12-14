@@ -1,7 +1,10 @@
+import type { DifficultyBand } from './season';
+
 export type CosmeticSlot =
   | 'mount'
   | 'aura_back'
   | 'outfit'
+  | 'expression'
   | 'face_acc'
   | 'headgear'
   | 'held_prop'
@@ -20,7 +23,14 @@ export interface CharacterRigConfig {
   characterId: string;
   baseBodyAsset: string;
   pivot: { x: number; y: number }; // 預設 { x: 128, y: 224 }
-  anchors: Record<CosmeticSlot | 'expression', AnchorTransform>;
+  anchors: Record<CosmeticSlot, AnchorTransform>;
+}
+
+export interface CosmeticLoreEntry {
+  painPoint: string;
+  xianxiaTwist: string;
+  facepalm: string;
+  warmEnding: string;
 }
 
 export interface CosmeticItem {
@@ -34,9 +44,81 @@ export interface CosmeticItem {
   assetPath: string;
   setId?: string;
   flavorText: string;
+  loreClueId?: string;
+  storyCharacterId?: string;
+  firstSeasonId?: string;
+  poolTags: string[];
+  loreEntry?: CosmeticLoreEntry;
+  ssrQuote?: string;
+}
+
+export interface CosmeticSetConfig {
+  id: string;
+  name: string;
+  titleReward: string; // 純展示稱號，零戰力加成
+  description: string;
+  itemIds: string[];
 }
 
 export interface CharacterLoadout {
   characterId: string;
   equipped: Partial<Record<CosmeticSlot, string>>;
+}
+
+export interface SeasonPoolSchedule {
+  /** First premiere season in YYYY-MM format (e.g. '2026-12'). */
+  premiereSeasonId: string;
+  /** Number of consecutive initial launch months (default 1). */
+  premiereMonths?: number;
+  /** Rerun cycle length in months (e.g. 3 => open 1 month, rest at most 2 seasons; Spec §4.6). */
+  rerunCycleMonths: number;
+  /** Slot index within rerunCycleMonths (0 .. rerunCycleMonths - 1). */
+  rerunSlot?: number;
+  /** When true and no newer season pool supersedes it, stays open in rerun mode after premiere. */
+  keepOpenWhenSoleSeasonPool?: boolean;
+}
+
+export interface GachaPool {
+  id: string;
+  name: string;
+  subtitle: string;
+  kind: 'standard' | 'season' | 'weekend';
+  featuredItemIds: string[];
+  itemIds: string[];
+  openSeasonIds?: string[];
+  seasonSchedule?: SeasonPoolSchedule;
+  weekendOnly?: boolean;
+}
+
+export interface GachaPityState {
+  sinceSrPlus: number;
+  sinceSsr: number;
+  featuredGuaranteed: boolean;
+}
+
+export type GachaPityTrigger = 'none' | 'sr' | 'ssr' | 'featured';
+
+export interface GachaPullRecord {
+  pullId: string;
+  batchPullId?: string;
+  seasonId: string;
+  band: DifficultyBand;
+  poolId: string;
+  itemId: string;
+  rarity: Rarity;
+  isDuplicate: boolean;
+  shardsGained: number;
+  pityTriggered: GachaPityTrigger;
+  at: string;
+}
+
+export interface GachaSaveState {
+  ownedCosmeticIds: string[];
+  loadouts: Record<string, CharacterLoadout>;
+  tokensByBand: Record<DifficultyBand, number>;
+  shardsByBand: Record<DifficultyBand, number>;
+  pityByBand: Record<DifficultyBand, GachaPityState>;
+  pullHistory: GachaPullRecord[];
+  firstObtainedSeason: Record<string, string>;
+  pullCounter: number;
 }

@@ -21,13 +21,18 @@ import type {
 } from '../types/board';
 import type { DifficultyBand, SeasonState } from '../types/season';
 import type { StoryEpisode } from '../types/narrative';
-import type { CharacterLoadout, CosmeticItem, CosmeticSlot } from '../types/cosmetics';
+import type {
+  CharacterLoadout,
+  CosmeticSlot,
+  GachaPullRecord,
+  GachaSaveState,
+} from '../types/cosmetics';
 import type { DebugJumpTargetId } from '../types/debug';
 import {
   DEFAULT_LOADOUTS,
   EPISODES_BY_ID,
+  GACHA_TUNING,
   SPAWNERS_BY_ID,
-  getDifficultyTier,
   getStageForDay,
   isLicenseId,
   resolveLicenseModifiers,
@@ -38,17 +43,21 @@ import {
   clampTierToBand,
   consumePendingUnlockNotices,
   countEmptyPlayableCells,
+  createDefaultGachaSaveState,
   createDefaultLicenseMeta,
   createInitialSeasonState,
   currentSeasonId,
   detectSoftlock,
   findValidMerges,
   getOverdraftConfig,
+  grantGachaTokens,
+  migrateGachaSaveState,
   migrateLegacySeason,
   migrateLicenseMeta,
   recordLicenseMilestone,
   recordSeasonDaySettle,
   triggerAhongFlipTable,
+  type ExecuteGachaPullResult,
 } from '../engine';
 
 export const STORAGE_KEY = 'qi_hustle_active_run_v1';
@@ -81,11 +90,15 @@ export function saveCoachCompletedDays(days: number[]): void {
 export const DEFAULT_DISCOVERED_ITEMS: string[] = ['tea_1', 'alchemy_1'];
 export const MAX_DAILY_STREET_EVENTS = 2;
 
+export const META_SCHEMA_VERSION = 2;
+
 export interface MetaRetentionState {
+  metaSchemaVersion?: number;
   unlockedDifficultyTier: number;
   selectedDifficultyTier: number;
   highestClearDay: number;
   season: SeasonState;
+  gacha: GachaSaveState;
   gachaTickets: number;
   ownedCosmeticIds: string[];
   characterLoadouts: Record<string, CharacterLoadout>;
@@ -108,14 +121,17 @@ export function cloneDefaultLoadouts(): Record<string, CharacterLoadout> {
 
 export function getDefaultMetaRetention(now?: Date | number): MetaRetentionState {
   const initialSeason = createInitialSeasonState(now);
+  const gacha = createDefaultGachaSaveState();
   return {
+    metaSchemaVersion: META_SCHEMA_VERSION,
     unlockedDifficultyTier: 1,
     selectedDifficultyTier: initialSeason.selectedTier,
     highestClearDay: 0,
     season: initialSeason,
-    gachaTickets: 3,
-    ownedCosmeticIds: [],
-    characterLoadouts: cloneDefaultLoadouts(),
+    gacha,
+    gachaTickets: 0,
+    ownedCosmeticIds: [...gacha.ownedCosmeticIds],
+    characterLoadouts: gacha.loadouts,
     shopRenovations: {},
     lastSelectedLicenseId: null,
     hasCompletedFirstLicensePick: false,
@@ -152,24 +168,14 @@ export function loadMetaRetention(now?: Date | number): MetaRetentionState {
       ? clampTierToBand(season.selectedTier, season.band)
       : season.selectedTier;
     const normalizedSeason: SeasonState = { ...season, selectedTier: selectedDifficultyTier };
-    const gachaTickets =
-      typeof parsed.gachaTickets === 'number' && Number.isFinite(parsed.gachaTickets)
-        ? Math.max(0, Math.floor(parsed.gachaTickets))
-        : 3;
-    const ownedCosmeticIds = Array.isArray(parsed.ownedCosmeticIds)
-      ? parsed.ownedCosmeticIds.filter((id): id is string => typeof id === 'string')
-      : [];
-    const characterLoadouts = cloneDefaultLoadouts();
-    if (parsed.characterLoadouts && typeof parsed.characterLoadouts === 'object') {
-      for (const [charId, loadout] of Object.entries(parsed.characterLoadouts)) {
-        if (loadout && typeof loadout === 'object' && loadout.equipped && typeof loadout.equipped === 'object') {
-          characterLoadouts[charId] = {
-            characterId: charId,
-            equipped: { ...loadout.equipped },
-          };
-        }
-      }
-    }
+    const gacha = migrateGachaSaveState({
+      gacha: parsed.gacha,
+      ownedCosmeticIds: parsed.ownedCosmeticIds,
+      characterLoadouts: parsed.characterLoadouts,
+    });
+    const gachaTickets = normalizedSeason.band
+      ? gacha.tokensByBand[normalizedSeason.band] ?? 0
+      : 0;
     const shopRenovations: Record<string, number> = {};
     if (parsed.shopRenovations && typeof parsed.shopRenovations === 'object') {
       for (const [id, lv] of Object.entries(parsed.shopRenovations)) {
@@ -188,13 +194,15 @@ export function loadMetaRetention(now?: Date | number): MetaRetentionState {
       hasEndlessRecord: highestClearDay >= 8,
     });
     return {
+      metaSchemaVersion: META_SCHEMA_VERSION,
       unlockedDifficultyTier,
       selectedDifficultyTier,
       highestClearDay,
       season: normalizedSeason,
+      gacha,
       gachaTickets,
-      ownedCosmeticIds,
-      characterLoadouts,
+      ownedCosmeticIds: gacha.ownedCosmeticIds,
+      characterLoadouts: gacha.loadouts,
       shopRenovations,
       lastSelectedLicenseId,
       hasCompletedFirstLicensePick,
@@ -209,14 +217,19 @@ export function buildMetaRetentionFromState(
   state: GameStoreState,
   overrides?: Partial<MetaRetentionState>
 ): MetaRetentionState {
+  const nextGacha = overrides?.gacha ?? state.gacha;
+  const nextSeason = overrides?.season ?? state.season;
+  const activeTokens = nextSeason.band ? nextGacha.tokensByBand[nextSeason.band] ?? 0 : 0;
   return {
+    metaSchemaVersion: META_SCHEMA_VERSION,
     unlockedDifficultyTier: state.unlockedDifficultyTier,
     selectedDifficultyTier: state.selectedDifficultyTier,
     highestClearDay: state.highestClearDay,
-    season: state.season,
-    gachaTickets: state.gachaTickets,
-    ownedCosmeticIds: state.ownedCosmeticIds,
-    characterLoadouts: state.characterLoadouts,
+    season: nextSeason,
+    gacha: nextGacha,
+    gachaTickets: activeTokens,
+    ownedCosmeticIds: nextGacha.ownedCosmeticIds,
+    characterLoadouts: nextGacha.loadouts,
     shopRenovations: state.shopRenovations,
     lastSelectedLicenseId: state.lastSelectedLicenseId,
     hasCompletedFirstLicensePick: state.hasCompletedFirstLicensePick,
@@ -336,6 +349,7 @@ export interface GameStoreState {
   tierAtDayStart: number;
   bandAtDayStart: DifficultyBand | null;
   seasonIdAtDayStart: string;
+  gacha: GachaSaveState;
   gachaTickets: number;
   ownedCosmeticIds: string[];
   characterLoadouts: Record<string, CharacterLoadout>;
@@ -372,8 +386,8 @@ export interface GameStoreState {
   showStarterSelect: boolean;
   showRecipeBook: boolean;
   showGachaDressing: boolean;
-  gachaDefaultTab: 'gacha' | 'reno' | 'tier';
-  lastGachaPull: { item: CosmeticItem; isDuplicate: boolean; refundCoins: number } | null;
+  gachaDefaultTab: 'gacha' | 'wardrobe' | 'codex' | 'reno' | 'tier';
+  lastGachaPullBatch: GachaPullRecord[] | null;
   feverRemainingMs: number;
   feverFreeSpawnsLeft: number;
   stepTickCount: number;
@@ -456,7 +470,10 @@ export interface GameStoreState {
   setSelectedOrderId: (orderId: string | null) => void;
   setActionToast: (msg: string | null) => void;
   setShowRecipeBook: (open: boolean) => void;
-  setShowGachaDressing: (open: boolean, defaultTab?: 'gacha' | 'reno' | 'tier') => void;
+  setShowGachaDressing: (
+    open: boolean,
+    defaultTab?: 'gacha' | 'wardrobe' | 'codex' | 'reno' | 'tier'
+  ) => void;
   dismissDayGuide: () => void;
   advanceCoachEvent: (eventType: CoachEventType) => void;
   dismissCoach: () => void;
@@ -466,8 +483,14 @@ export interface GameStoreState {
   selectSeasonBand: (band: DifficultyBand, now?: Date | number) => boolean;
   dismissSeasonSummary: () => void;
   selectDifficultyTier: (tier: number) => boolean;
-  pullGacha: () => void;
-  equipCosmetic: (charId: string, slot: CosmeticSlot, cosmeticId: string | null) => void;
+  pullGacha: (options?: {
+    poolId?: string;
+    count?: 1 | 10;
+    pullId?: string;
+  }) => ExecuteGachaPullResult;
+  grantTokens: (band: DifficultyBand, amount: number, source: string) => boolean;
+  exchangeCosmeticWithShards: (itemId: string) => boolean;
+  equipCosmetic: (charId: string, slot: CosmeticSlot, cosmeticId: string | null) => boolean;
   upgradeRenovation: (id: string) => void;
   triggerStreetEventReward: (type: 'thief' | 'flyer') => void;
 
@@ -640,7 +663,7 @@ export function buildSettlementPatch(cur: GameStoreState, won: boolean): Partial
   const earned = won ? settle.totalEarned : 0;
 
   let nextUnlockedTier = cur.unlockedDifficultyTier;
-  let nextGachaTickets = cur.gachaTickets;
+  let nextGacha = cur.gacha;
   const nextHighestClearDay = won ? Math.max(cur.highestClearDay, cur.day) : cur.highestClearDay;
 
   // Record day stats into the active season (crediting tierAtDayStart, even if month crossed mid-day)
@@ -651,16 +674,30 @@ export function buildSettlementPatch(cur: GameStoreState, won: boolean): Partial
     tierAtDayStart: cur.tierAtDayStart,
   });
 
+  // Daily clear awards GACHA_TUNING.dailyClearTokens strictly into the active band (§4.5)
+  const activeBand = cur.bandAtDayStart ?? cur.season.band;
+  if (won && activeBand) {
+    const grantRes = grantGachaTokens(nextGacha, {
+      activeBand,
+      targetBand: activeBand,
+      amount: GACHA_TUNING.dailyClearTokens,
+      source: 'daily_clear',
+    });
+    if (grantRes.ok) {
+      nextGacha = grantRes.nextSaveState;
+    }
+  }
+
   if (won && cur.day >= 7) {
     saveMetaUnlocked();
     if (cur.day === 7) {
-      const tierCfg = getDifficultyTier(cur.tierAtDayStart);
       nextUnlockedTier = Math.min(8, Math.max(cur.unlockedDifficultyTier, cur.tierAtDayStart + 1));
-      nextGachaTickets = cur.gachaTickets + tierCfg.ticketReward;
-    } else {
-      nextGachaTickets = cur.gachaTickets + 1;
     }
   }
+
+  const nextGachaTickets = nextSeason.band
+    ? nextGacha.tokensByBand[nextSeason.band] ?? 0
+    : 0;
 
   // Record day clear milestone (Day 3+ unlocks 整理執照) and flush any pending unlock notices to this settlement screen
   let nextLicenseMeta = cur.licenseMeta;
@@ -678,6 +715,7 @@ export function buildSettlementPatch(cur: GameStoreState, won: boolean): Partial
       unlockedDifficultyTier: nextUnlockedTier,
       highestClearDay: nextHighestClearDay,
       season: nextSeason,
+      gacha: nextGacha,
       gachaTickets: nextGachaTickets,
       licenseMeta: nextLicenseMeta,
     })
@@ -702,7 +740,10 @@ export function buildSettlementPatch(cur: GameStoreState, won: boolean): Partial
     unlockedDifficultyTier: nextUnlockedTier,
     highestClearDay: nextHighestClearDay,
     season: nextSeason,
+    gacha: nextGacha,
     gachaTickets: nextGachaTickets,
+    ownedCosmeticIds: nextGacha.ownedCosmeticIds,
+    characterLoadouts: nextGacha.loadouts,
     licenseMeta: nextLicenseMeta,
     feverRemainingMs: 0,
     feverFreeSpawnsLeft: 0,
