@@ -211,6 +211,7 @@ export {
   aggregateSeasonEntry,
   generateNpcCandidates,
   buildRankedBoardSnapshot,
+  computeDisplayRankStats,
   evaluateMonthlyRewards,
   pruneOldLeaderboardRuns,
   detectClockRollback,
@@ -221,6 +222,7 @@ export {
   buildBoardSnapshotFromState,
   markClaimRewarded,
   LocalLeaderboardService,
+  type DisplayRankStats,
   type RankCandidate,
   type LocalLeaderboardServiceOptions,
 } from './leaderboard';

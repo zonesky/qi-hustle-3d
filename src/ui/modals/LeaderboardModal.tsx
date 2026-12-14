@@ -25,6 +25,7 @@ import {
 } from '../../data';
 import {
   LocalLeaderboardService,
+  computeDisplayRankStats,
   currentSeasonId,
   detectClockRollback,
   formatSeasonLabel,
@@ -120,6 +121,7 @@ export function LeaderboardModal() {
     const service = new LocalLeaderboardService({
       getState: () => useGameStore.getState().leaderboard,
       setState: () => {},
+      getLockedBand: () => useGameStore.getState().season.band,
       now: () => getNow(),
     });
     const seasonId = currentSeasonId();
@@ -129,7 +131,7 @@ export function LeaderboardModal() {
     return () => {
       cancelled = true;
     };
-  }, [showLeaderboardModal, selectedBand, activeTab, leaderboard]);
+  }, [showLeaderboardModal, selectedBand, activeTab, leaderboard, season.band]);
 
   const ownedRewardIds = useMemo(
     () => getOwnedLeaderboardRewardIds(leaderboard.claims),
@@ -188,7 +190,7 @@ export function LeaderboardModal() {
               <h2 className="truncate text-base font-black tracking-tight sm:text-lg">
                 {LEADERBOARD_WORLDVIEW_COPY.boardTitle}
               </h2>
-              <p className="truncate text-xs font-bold text-[#FFE8C8] tabular-nums">
+              <p className="text-xs leading-snug font-bold text-[#FFE8C8] tabular-nums">
                 {formatSeasonLabel(currentSeason)} · {LEADERBOARD_WORLDVIEW_COPY.boardSubtitle}
               </p>
             </div>
@@ -314,8 +316,8 @@ export function LeaderboardModal() {
           {/* Main Scrollable Notice Paper Area */}
           {activeTab !== 'honor' ? (
             <>
-              <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-dashed border-[#4A3525]/35 bg-[#FFF8EE]/80 px-2.5 py-1 text-xs font-bold text-[#6E4C32]">
-                <span className="truncate">{bandPlaque.subtitle}</span>
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded-xl border border-dashed border-[#4A3525]/35 bg-[#FFF8EE]/80 px-2.5 py-1 text-xs font-bold text-[#6E4C32]">
+                <span className="leading-snug">{bandPlaque.subtitle}</span>
                 <span className="shrink-0 tabular-nums">
                   取最佳 {LEADERBOARD_TUNING.bestRunsCount} 局 · 台北時間
                 </span>
@@ -395,8 +397,13 @@ export function LeaderboardModal() {
                 })}
               </div>
 
-              {/* Pinned Self Slip at Bottom of Notice Board (always visible even if outside top K) */}
-              {snapshot?.selfRow && (
+              {/* Pinned Self Slip (only on locked band or bands with runs) OR Spectator Notice */}
+              {snapshot?.selfRow ? (() => {
+                const selfRankStats = computeDisplayRankStats(
+                  snapshot.selfRow.rank,
+                  snapshot.totalPlayers
+                );
+                return (
                 <div
                   data-testid="lb-self-pinned-slip"
                   className="mt-2 rounded-2xl border-2 border-[#B83A2A] bg-[#FFF1E8] p-2.5 shadow-[0_3px_0_#4A3525]"
@@ -447,8 +454,10 @@ export function LeaderboardModal() {
                         )}
                         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs font-bold text-[#8C522B] tabular-nums">
                           <span>我的紙籤（{bandPlaque.plaqueName}）</span>
-                          {snapshot.selfPercentile !== null && (
-                            <span>前 {(100 - snapshot.selfPercentile).toFixed(0)}%（勝過 {snapshot.selfPercentile.toFixed(0)}%）</span>
+                          {selfRankStats !== null && (
+                            <span data-testid="lb-self-rank-stats">
+                              前 {selfRankStats.topPercent}%（勝過 {selfRankStats.beatenPercent}% 街坊）
+                            </span>
                           )}
                           <span>已打 {snapshot.selfRow.runsPlayed} 局</span>
                         </div>
@@ -468,7 +477,32 @@ export function LeaderboardModal() {
                     </div>
                   </div>
                 </div>
-              )}
+                );
+              })() : snapshot ? (
+                <div
+                  data-testid="lb-spectator-notice"
+                  className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-dashed border-[#4A3525]/55 bg-[#EFE0C6] px-3 py-2 text-xs font-bold text-[#4A3525]"
+                >
+                  <span className="leading-snug">
+                    {season.band
+                      ? `本季鎖定「${LEADERBOARD_BAND_PLAQUES[season.band].plaqueName}」，目前僅旁觀${bandPlaque.plaqueName}街坊戰況。`
+                      : `尚未鎖定本季檔位，選檔後即可掛上你的紅繩紙籤！`}
+                  </span>
+                  {season.band && (
+                    <button
+                      type="button"
+                      data-testid="lb-jump-locked-band-btn"
+                      onClick={() => {
+                        audioManager.playSfx('sfx_ui_click');
+                        setSelectedBand(season.band!);
+                      }}
+                      className="shrink-0 cursor-pointer rounded-xl border-2 border-[#4A3525] bg-[#FFF8EE] px-2.5 py-1 text-xs font-black text-[#4A3525] shadow-[0_2px_0_#4A3525] transition-transform active:translate-y-0.5"
+                    >
+                      回到{LEADERBOARD_BAND_PLAQUES[season.band].plaqueName}
+                    </button>
+                  )}
+                </div>
+              ) : null}
             </>
           ) : (
             /* Honor Wall Tab (榮譽牆：歷季紙籤、補領獎勵、稱號與邊框換戴) */
@@ -651,9 +685,11 @@ export function LeaderboardModal() {
           )}
 
           {/* Footer Timezone Notice */}
-          <div className="mt-2 flex items-center justify-between text-xs font-bold text-[#6E4C32]">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-xs font-bold text-[#6E4C32]">
             <span>{LEADERBOARD_WORLDVIEW_COPY.taipeiTimezoneNotice}</span>
-            <span className="tabular-nums">共 {snapshot?.totalPlayers ?? LEADERBOARD_TUNING.npcCountPerBand + 1} 攤</span>
+            <span data-testid="lb-total-players" className="shrink-0 tabular-nums">
+              共 {snapshot?.totalPlayers ?? LEADERBOARD_TUNING.npcCountPerBand} 攤
+            </span>
           </div>
         </div>
       </div>

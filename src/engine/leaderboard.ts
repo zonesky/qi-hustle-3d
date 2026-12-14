@@ -426,6 +426,50 @@ export function buildRankedBoardSnapshot(params: {
   };
 }
 
+export interface DisplayRankStats {
+  /** Rank share percentage (smaller is better, e.g. rank 1/31 -> 4%, rank 31/31 -> 100%). */
+  topPercent: number;
+  /** Percentage of opponents beaten (rank 1/31 -> 100%, rank 31/31 -> 0%). */
+  beatenPercent: number;
+  /** Number of opponents beaten. */
+  beatenCount: number;
+  /** Total number of opponents (totalPlayers - 1). */
+  opponentsCount: number;
+}
+
+/**
+ * Pure display helper for "前 X%" (rank share) and "勝過 Y% 街坊" (opponents beaten ratio).
+ * Kept strictly separate from `selfPercentile` so reward-tier evaluation (§5.4) is untouched.
+ * Returns null when totalPlayers < minPlayersForPercentile (20) or rank is invalid.
+ */
+export function computeDisplayRankStats(
+  rank: number | null,
+  totalPlayers: number,
+  tuning: LeaderboardTuningConfig = LEADERBOARD_TUNING
+): DisplayRankStats | null {
+  if (
+    rank === null ||
+    !Number.isFinite(rank) ||
+    rank < 1 ||
+    !Number.isFinite(totalPlayers) ||
+    totalPlayers < tuning.minPlayersForPercentile ||
+    totalPlayers <= 1
+  ) {
+    return null;
+  }
+  const clampedRank = Math.min(totalPlayers, Math.max(1, Math.floor(rank)));
+  const opponentsCount = totalPlayers - 1;
+  const beatenCount = Math.max(0, Math.min(opponentsCount, totalPlayers - clampedRank));
+  const beatenPercent = Math.round((beatenCount / opponentsCount) * 100);
+  const topPercent = Math.max(1, Math.min(100, Math.ceil((clampedRank / totalPlayers) * 100)));
+  return {
+    topPercent,
+    beatenPercent,
+    beatenCount,
+    opponentsCount,
+  };
+}
+
 /**
  * Evaluate monthly settlement reward tier taking the BETTER of rank or percentile (§5.4 & §5.5).
  */
@@ -845,12 +889,28 @@ export function buildBoardSnapshotFromState(params: {
   boardKind?: LeaderboardBoardKind;
   now?: Date | number;
   tuning?: LeaderboardTuningConfig;
+  /** Whether to include the player's own row on this band (defaults to true for settlement paths). */
+  includeSelf?: boolean;
 }): BoardSnapshot {
   const tuning = params.tuning ?? LEADERBOARD_TUNING;
   const boardKind = params.boardKind ?? 'season';
   const date = toDate(params.now);
+  const includeSelf = params.includeSelf ?? true;
 
   const npcCandidates = generateNpcCandidates(params.seasonId, params.band, date, tuning);
+  if (!includeSelf) {
+    return buildRankedBoardSnapshot({
+      seasonId: params.seasonId,
+      band: params.band,
+      boardKind,
+      candidates: npcCandidates,
+      selfPlayerId: 'self',
+      source: 'local',
+      generatedAt: date.toISOString(),
+      tuning,
+    });
+  }
+
   const selfEntry = aggregateSeasonEntry(params.state.runs, params.seasonId, params.band, tuning);
   const selfDisplayName =
     params.state.profile.displayName?.trim() || LEADERBOARD_WORLDVIEW_COPY.defaultDisplayName;
@@ -920,6 +980,8 @@ export interface LocalLeaderboardServiceOptions {
   setState: (next: LeaderboardSaveState) => void;
   now?: () => Date;
   tuning?: LeaderboardTuningConfig;
+  /** Optional getter for the player's current-season locked band (non-locked bands omit self unless runs exist). */
+  getLockedBand?: () => DifficultyBand | null;
   /** Optional transport hook for testing outbox retry/failure paths (§6.3). */
   transportSubmit?: (record: RunRecord) => Promise<boolean>;
 }
@@ -933,6 +995,7 @@ export class LocalLeaderboardService implements LeaderboardService {
   private readonly setState: (next: LeaderboardSaveState) => void;
   private readonly nowFn: () => Date;
   private readonly tuning: LeaderboardTuningConfig;
+  private readonly getLockedBand?: () => DifficultyBand | null;
   private readonly transportSubmit?: (record: RunRecord) => Promise<boolean>;
 
   constructor(options: LocalLeaderboardServiceOptions) {
@@ -940,6 +1003,7 @@ export class LocalLeaderboardService implements LeaderboardService {
     this.setState = options.setState;
     this.nowFn = options.now ?? (() => getNow());
     this.tuning = options.tuning ?? LEADERBOARD_TUNING;
+    this.getLockedBand = options.getLockedBand;
     this.transportSubmit = options.transportSubmit;
   }
 
@@ -1020,13 +1084,19 @@ export class LocalLeaderboardService implements LeaderboardService {
     band: DifficultyBand,
     boardKind: LeaderboardBoardKind = 'season'
   ): Promise<BoardSnapshot> {
+    const state = this.getState();
+    const lockedBand = this.getLockedBand ? this.getLockedBand() : undefined;
+    const selfEntry = aggregateSeasonEntry(state.runs, seasonId, band, this.tuning);
+    const includeSelf =
+      lockedBand === undefined ? true : band === lockedBand || selfEntry.runsPlayed > 0;
     return buildBoardSnapshotFromState({
-      state: this.getState(),
+      state,
       seasonId,
       band,
       boardKind,
       now: this.nowFn(),
       tuning: this.tuning,
+      includeSelf,
     });
   }
 

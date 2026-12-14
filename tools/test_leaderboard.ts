@@ -13,6 +13,7 @@ import {
   LocalLeaderboardService,
   aggregateSeasonEntry,
   buildRankedBoardSnapshot,
+  computeDisplayRankStats,
   computeRunPoints,
   createDefaultLeaderboardSaveState,
   detectClockRollback,
@@ -208,6 +209,44 @@ async function runTests() {
     });
     assert.equal(largeSnap.selfRow?.rank, 1);
     assert.equal(largeSnap.selfPercentile, 100);
+
+    // Display rank stats: rank 1/31 -> beaten 100% (top 4%), rank 31/31 -> beaten 0% (top 100%), <20 -> null
+    const rank1Display = computeDisplayRankStats(1, 31);
+    assert.deepEqual(rank1Display, {
+      topPercent: 4,
+      beatenPercent: 100,
+      beatenCount: 30,
+      opponentsCount: 30,
+    });
+    const rank31Display = computeDisplayRankStats(31, 31);
+    assert.deepEqual(rank31Display, {
+      topPercent: 100,
+      beatenPercent: 0,
+      beatenCount: 0,
+      opponentsCount: 30,
+    });
+    assert.equal(computeDisplayRankStats(1, 19), null, 'Display stats must be null when totalPlayers < 20');
+
+    // Reward selfPercentile formula at rank 31/31 stays unchanged (~3.2) for §5.4 evaluation
+    const rank31Candidates = Array.from({ length: 31 }, (_, i) => ({
+      playerId: i === 30 ? 'self' : `npc:${i}`,
+      displayName: `P${i}`,
+      isNpc: i !== 30,
+      titleId: null,
+      frameId: null,
+      totalPoints: i === 30 ? 0 : 20000 - i * 500,
+      bestRunPoints: i === 30 ? 0 : 2000,
+      runsPlayed: i === 30 ? 0 : 8,
+      lastImprovedAt: '2026-12-10T10:00:00+08:00',
+    }));
+    const rank31Snap = buildRankedBoardSnapshot({
+      seasonId: '2026-12',
+      band: 'normal',
+      boardKind: 'season',
+      candidates: rank31Candidates,
+    });
+    assert.equal(rank31Snap.selfRow?.rank, 31);
+    assert.equal(rank31Snap.selfPercentile, 3.2);
   });
 
   // 4. Asia/Taipei timezone boundary (23:59 vs 00:01 across month)
@@ -403,6 +442,24 @@ async function runTests() {
     assert.equal(f2.flushed, 1);
     assert.equal(f2.remaining, 0);
     assert.equal(memState.outbox.length, 0);
+
+    // Non-locked band isolation: locked in 'normal' -> novice & expert omit self (30 NPCs only)
+    const lockedSvc = new LocalLeaderboardService({
+      getState: () => createDefaultLeaderboardSaveState(),
+      setState: () => {},
+      getLockedBand: () => 'normal',
+      now: () => new Date('2026-12-15T12:00:00+08:00'),
+    });
+    const normalBoard = await lockedSvc.fetchBoard('2026-12', 'normal', 'season');
+    assert.equal(normalBoard.totalPlayers, 31);
+    assert.ok(normalBoard.selfRow !== null);
+    for (const otherBand of ['novice', 'expert'] as DifficultyBand[]) {
+      const otherBoard = await lockedSvc.fetchBoard('2026-12', otherBand, 'season');
+      assert.equal(otherBoard.totalPlayers, 30, `Non-locked band ${otherBand} must have 30 NPCs only`);
+      assert.equal(otherBoard.selfRow, null, `Non-locked band ${otherBand} must not include selfRow`);
+      assert.equal(otherBoard.selfPercentile, null);
+      assert.ok(otherBoard.rows.every((r) => !r.isSelf));
+    }
   });
 
   // 10. Clock rollback detection & reward tier parity across 3 bands + worldview copy checks
@@ -416,12 +473,37 @@ async function runTests() {
       false
     );
 
-    for (const band of ['novice', 'normal', 'expert'] as DifficultyBand[]) {
+    const bands: DifficultyBand[] = ['novice', 'normal', 'expert'];
+    for (const band of bands) {
       const top1 = evaluateMonthlyRewards({ band, finalRank: 1, percentile: 100, runsPlayed: 5 });
       assert.equal(top1.tierId, 'top1');
       assert.equal(top1.rewardIds.length, 4, `${band} top1 should get title+frame+headgear+memorial slip`);
       assert.ok(LEADERBOARD_BAND_PLAQUES[band].plaqueName.length > 0);
     }
+
+    // Strict 3-band reward spec parity across all tiers (same reward kinds, cosmetic slot & rarity)
+    const rewardsById = Object.fromEntries(LEADERBOARD_REWARDS.map((r) => [r.id, r]));
+    for (const tier of LEADERBOARD_TUNING.rewardTiers) {
+      const specs = bands.map((band) => {
+        const ids = tier.rewardIdsByBand[band];
+        return ids
+          .map((id) => {
+            const def = rewardsById[id];
+            assert.ok(def, `Missing reward def ${id}`);
+            const cos = def.cosmeticItemId ? COSMETIC_ITEMS_BY_ID[def.cosmeticItemId] : null;
+            return `${def.kind}:${cos?.slot ?? '-'}:${cos?.rarity ?? '-'}`;
+          })
+          .sort();
+      });
+      assert.deepEqual(specs[0], specs[1], `Tier ${tier.id} novice vs normal spec/rarity parity mismatch`);
+      assert.deepEqual(specs[1], specs[2], `Tier ${tier.id} normal vs expert spec/rarity parity mismatch`);
+    }
+    assert.equal(COSMETIC_ITEMS_BY_ID.lb_headgear_novice_crown.rarity, 'SSR');
+    assert.equal(COSMETIC_ITEMS_BY_ID.lb_headgear_normal_crown.rarity, 'SSR');
+    assert.equal(COSMETIC_ITEMS_BY_ID.lb_headgear_expert_crown.rarity, 'SSR');
+    assert.equal(COSMETIC_ITEMS_BY_ID.lb_prop_novice_shaker.rarity, 'SR');
+    assert.equal(COSMETIC_ITEMS_BY_ID.lb_prop_normal_shaker.rarity, 'SR');
+    assert.equal(COSMETIC_ITEMS_BY_ID.lb_prop_expert_shaker.rarity, 'SR');
 
     // All NPC subtitles & reward descriptions <= 35 chars and all lb_ cosmetic SVG files exist
     for (const npc of LEADERBOARD_NPC_ROSTER) {

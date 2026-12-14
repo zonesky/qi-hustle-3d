@@ -7,7 +7,7 @@ import {
   LEADERBOARD_TUNING,
   LEADERBOARD_WORLDVIEW_COPY,
 } from '../../data';
-import { formatSeasonLabel } from '../../engine';
+import { computeDisplayRankStats, formatSeasonLabel } from '../../engine';
 import { useGameStore } from '../../store/useGameStore';
 
 const REWARD_KIND_LABELS = {
@@ -32,6 +32,7 @@ export function LeaderboardSettleModal() {
   const bandPlaque = LEADERBOARD_BAND_PLAQUES[claim.band];
   const tierConfig = LEADERBOARD_TUNING.rewardTiers.find((t) => t.id === claim.tierId);
   const isClaimed = claim.claimedAt !== null;
+  const displayStats = computeDisplayRankStats(claim.finalRank, claim.totalPlayers);
 
   return (
     <div
@@ -66,9 +67,9 @@ export function LeaderboardSettleModal() {
             <div data-testid="lb-settle-rank" className="mt-0.5 text-xl font-black text-[#4A3525]">
               第 {claim.finalRank ?? '—'} 名
             </div>
-            {claim.percentile !== null && (
-              <div className="text-xs font-bold text-[#6E4C32]">
-                勝過 {claim.percentile.toFixed(0)}% 街坊
+            {displayStats !== null && (
+              <div data-testid="lb-settle-beaten" className="text-xs font-bold text-[#6E4C32]">
+                勝過 {displayStats.beatenPercent}% 街坊（前 {displayStats.topPercent}%）
               </div>
             )}
           </div>

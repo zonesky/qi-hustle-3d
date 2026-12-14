@@ -1138,13 +1138,38 @@ async function main() {
         await page.waitForSelector('[data-testid="leaderboard-modal"]', { timeout: 25000 });
         await page.waitForSelector('[data-testid="lb-self-pinned-slip"]', { timeout: 25000 });
 
-        // Switch through all 3 wooden band plaques
+        // Locked band (normal, rank 31/31 before any run): verify self slip & rank 31 beaten 0%
+        const lockedBandStats = await page.evaluate(() => ({
+          rankStatsText:
+            document.querySelector('[data-testid="lb-self-rank-stats"]')?.textContent ?? '',
+          totalPlayersText:
+            document.querySelector('[data-testid="lb-total-players"]')?.textContent ?? '',
+        }));
+
+        // Switch to non-locked bands (novice, expert): must NOT show self row or pinned slip, total = 30
         await page.locator('[data-testid="lb-band-tab-novice"]').click();
-        await page.waitForTimeout(120);
+        await page.waitForTimeout(150);
+        const noviceNonLocked = await page.evaluate(() => ({
+          selfRowCount: document.querySelectorAll('[data-testid="lb-row-self"]').length,
+          pinnedCount: document.querySelectorAll('[data-testid="lb-self-pinned-slip"]').length,
+          spectatorVisible: Boolean(document.querySelector('[data-testid="lb-spectator-notice"]')),
+          totalPlayersText:
+            document.querySelector('[data-testid="lb-total-players"]')?.textContent ?? '',
+        }));
+
         await page.locator('[data-testid="lb-band-tab-expert"]').click();
-        await page.waitForTimeout(120);
+        await page.waitForTimeout(150);
+        const expertNonLocked = await page.evaluate(() => ({
+          selfRowCount: document.querySelectorAll('[data-testid="lb-row-self"]').length,
+          pinnedCount: document.querySelectorAll('[data-testid="lb-self-pinned-slip"]').length,
+          spectatorVisible: Boolean(document.querySelector('[data-testid="lb-spectator-notice"]')),
+          totalPlayersText:
+            document.querySelector('[data-testid="lb-total-players"]')?.textContent ?? '',
+        }));
+
+        // Return to locked normal band
         await page.locator('[data-testid="lb-band-tab-normal"]').click();
-        await page.waitForTimeout(120);
+        await page.waitForTimeout(150);
 
         const boardCheck = await page.evaluate(() => {
           const modal = document.querySelector('[data-testid="leaderboard-modal"]');
@@ -1195,9 +1220,11 @@ async function main() {
           window.__qiGame?.store.getState().debugInjectPreviousSeasonLeaderboard();
         });
         await page.waitForSelector('[data-testid="leaderboard-settle-modal"]', { timeout: 25000 });
-        const settleModalOverflow = await page.evaluate(
-          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth
-        );
+        const settleModalCheck = await page.evaluate(() => ({
+          noOverflow: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+          rankText: document.querySelector('[data-testid="lb-settle-rank"]')?.textContent ?? '',
+          beatenText: document.querySelector('[data-testid="lb-settle-beaten"]')?.textContent ?? '',
+        }));
         await page.locator('[data-testid="lb-claim-reward-btn"]').click({ timeout: 25000 });
         await page.waitForSelector('[data-testid="lb-claimed-badge"]', { timeout: 25000 });
         const ownedLbCosmetic = await page.evaluate(() => {
@@ -1210,8 +1237,25 @@ async function main() {
         await ctx.close();
         return {
           ...boardCheck,
+          rank31DisplayOk:
+            lockedBandStats.rankStatsText.includes('前 100%') &&
+            lockedBandStats.rankStatsText.includes('勝過 0% 街坊') &&
+            lockedBandStats.totalPlayersText.includes('共 31 攤'),
+          nonLockedBandsClean:
+            noviceNonLocked.selfRowCount === 0 &&
+            noviceNonLocked.pinnedCount === 0 &&
+            noviceNonLocked.spectatorVisible &&
+            noviceNonLocked.totalPlayersText.includes('共 30 攤') &&
+            expertNonLocked.selfRowCount === 0 &&
+            expertNonLocked.pinnedCount === 0 &&
+            expertNonLocked.spectatorVisible &&
+            expertNonLocked.totalPlayersText.includes('共 30 攤'),
           settleSlipOk,
-          settleModalNoOverflow: settleModalOverflow,
+          settleModalNoOverflow: settleModalCheck.noOverflow,
+          rank1SettleDisplayOk:
+            settleModalCheck.rankText.includes('第 1 名') &&
+            settleModalCheck.beatenText.includes('勝過 100% 街坊') &&
+            settleModalCheck.beatenText.includes('前 4%'),
           ownedLbCosmetic,
         };
       };
@@ -1335,6 +1379,9 @@ async function main() {
         desktopLeaderboardCheck.npcTags < 10 ||
         !desktopLeaderboardCheck.honestNoticeOk ||
         !desktopLeaderboardCheck.pinnedVisible ||
+        !desktopLeaderboardCheck.rank31DisplayOk ||
+        !desktopLeaderboardCheck.nonLockedBandsClean ||
+        !desktopLeaderboardCheck.rank1SettleDisplayOk ||
         desktopLeaderboardCheck.minFontPx < 12 ||
         desktopLeaderboardCheck.hasPureBlack ||
         !desktopLeaderboardCheck.noOverflow ||
@@ -1344,6 +1391,9 @@ async function main() {
         mobileLeaderboardCheck.npcTags < 10 ||
         !mobileLeaderboardCheck.honestNoticeOk ||
         !mobileLeaderboardCheck.pinnedVisible ||
+        !mobileLeaderboardCheck.rank31DisplayOk ||
+        !mobileLeaderboardCheck.nonLockedBandsClean ||
+        !mobileLeaderboardCheck.rank1SettleDisplayOk ||
         mobileLeaderboardCheck.minFontPx < 12 ||
         mobileLeaderboardCheck.hasPureBlack ||
         !mobileLeaderboardCheck.noOverflow ||
@@ -1353,6 +1403,9 @@ async function main() {
         mobile360LeaderboardCheck.npcTags < 10 ||
         !mobile360LeaderboardCheck.honestNoticeOk ||
         !mobile360LeaderboardCheck.pinnedVisible ||
+        !mobile360LeaderboardCheck.rank31DisplayOk ||
+        !mobile360LeaderboardCheck.nonLockedBandsClean ||
+        !mobile360LeaderboardCheck.rank1SettleDisplayOk ||
         mobile360LeaderboardCheck.minFontPx < 12 ||
         mobile360LeaderboardCheck.hasPureBlack ||
         !mobile360LeaderboardCheck.noOverflow ||

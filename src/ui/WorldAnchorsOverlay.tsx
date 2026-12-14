@@ -556,7 +556,7 @@ export function WorldAnchorsOverlay({
       {isBoardPlayable && racePhase !== 'racing' && !showRaceModal && anchors.raceBoard?.visible && (() => {
         const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
         const isCompactMobile = anchors.isPortrait || vw < 640;
-        const edgePad = isCompactMobile ? 54 : 74;
+        const edgePad = isCompactMobile ? 54 : 138;
         const clampedX = Math.max(edgePad, Math.min(anchors.raceBoard.x, vw - edgePad));
         const wk = getWeekendStatus();
         const weekendOpen = wk.isWeekend && (!seasonBand || featureGate(seasonBand, 'weekendRanked'));
@@ -565,35 +565,37 @@ export function WorldAnchorsOverlay({
           <div
             style={{
               left: `${clampedX}px`,
-              top: `${Math.max(66, anchors.raceBoard.y)}px`,
+              top: `${Math.max(isCompactMobile ? 66 : 136, anchors.raceBoard.y)}px`,
               transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
               transformOrigin: 'bottom center',
             }}
             className="pointer-events-auto absolute flex flex-col items-center gap-1"
           >
-            <button
-              type="button"
-              data-testid="race-board-anchor"
-              onClick={() => openRaceLobby({ isWeekendCup: false })}
-              className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#F7E5C4]/95 px-2.5 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525] transition-transform hover:scale-105"
-              title="點擊檢定公告欄開始巷口拚翻桌"
-            >
-              <Swords className="h-3.5 w-3.5 shrink-0 text-[#B84A39]" />
-              <span>{hasActiveResume ? '續打檢定' : isCompactMobile ? '檢定' : '檢定公告欄'}</span>
-            </button>
-            <button
-              type="button"
-              data-testid="leaderboard-board-anchor"
-              onClick={() => openLeaderboardModal('season')}
-              className="relative flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#FFF3C4]/95 px-2.5 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525] transition-transform hover:scale-105"
-              title="查看巷口宗門打工檢定榜"
-            >
-              <Trophy className="h-3.5 w-3.5 shrink-0 text-[#B86A1E]" />
-              <span>{isCompactMobile ? '檢定榜' : '打工檢定榜'}</span>
-              {leaderboardClaims.some((c) => c.claimedAt === null) && (
-                <span className="h-2 w-2 rounded-full bg-[#E85D4A]" aria-label="有未領月結獎勵" />
-              )}
-            </button>
+            <div className={isCompactMobile ? 'flex flex-col items-center gap-1' : 'flex items-center gap-1.5'}>
+              <button
+                type="button"
+                data-testid="race-board-anchor"
+                onClick={() => openRaceLobby({ isWeekendCup: false })}
+                className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#F7E5C4]/95 px-2.5 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525] transition-transform hover:scale-105"
+                title="點擊檢定公告欄開始巷口拚翻桌"
+              >
+                <Swords className="h-3.5 w-3.5 shrink-0 text-[#B84A39]" />
+                <span>{hasActiveResume ? '續打檢定' : isCompactMobile ? '檢定' : '檢定公告欄'}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="leaderboard-board-anchor"
+                onClick={() => openLeaderboardModal('season')}
+                className="relative flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#FFF3C4]/95 px-2.5 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525] transition-transform hover:scale-105"
+                title="查看巷口宗門打工檢定榜"
+              >
+                <Trophy className="h-3.5 w-3.5 shrink-0 text-[#B86A1E]" />
+                <span>{isCompactMobile ? '檢定榜' : '打工檢定榜'}</span>
+                {leaderboardClaims.some((c) => c.claimedAt === null) && (
+                  <span className="h-2 w-2 rounded-full bg-[#E85D4A]" aria-label="有未領月結獎勵" />
+                )}
+              </button>
+            </div>
             <button
               type="button"
               data-testid="race-weekend-cup-anchor"

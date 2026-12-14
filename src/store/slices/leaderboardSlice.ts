@@ -65,6 +65,7 @@ export const createLeaderboardSlice: GameSliceCreator<LeaderboardSlice> = (set, 
         set({ leaderboard: next });
         saveMetaRetention(buildMetaRetentionFromState(get(), { leaderboard: next }));
       },
+      getLockedBand: () => get().season.band,
       now: () => getNow(),
     });
 

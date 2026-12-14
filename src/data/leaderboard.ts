@@ -36,7 +36,7 @@ export const LEADERBOARD_BAND_PLAQUES: Record<
 
 export const LEADERBOARD_WORLDVIEW_COPY = {
   boardTitle: '宗門打工檢定榜',
-  boardSubtitle: '巷口木頭公告欄・各檔分榜不跨比',
+  boardSubtitle: '各檔分榜・獨立排名',
   defaultDisplayName: '波波的茶舖',
   honestLocalNotice: '街坊榜（電腦對手）・真人榜籌備中',
   taipeiTimezoneNotice: '以台北時間結算（每月 1 日 00:00 換季）',
