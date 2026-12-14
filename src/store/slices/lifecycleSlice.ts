@@ -27,6 +27,8 @@ import {
   migrateRunSnapshot,
   normalizeBoardIceCountdowns,
   recordSeasonRunStart,
+  settleRaceState,
+  softResetRaceSeason,
 } from '../../engine';
 import { audioManager } from '../../audio/audioManager';
 import {
@@ -105,6 +107,26 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       ? clampTierToBand(activeSeason.selectedTier, activeSeason.band)
       : activeSeason.selectedTier;
 
+    // Race state hydration: timed-mode disconnect is auto-abandoned (§4.5); season rollover soft-resets ratings (U5)
+    let hydratedRace = rollover.settledSummary ? softResetRaceSeason(meta.race) : meta.race;
+    let raceHydrateChanged = Boolean(rollover.settledSummary);
+    let timedAbandonedResult = null;
+    if (
+      hydratedRace.activeSession &&
+      hydratedRace.activeSession.config.matchMode === 'timed' &&
+      hydratedRace.activeSession.phase !== 'settled'
+    ) {
+      const abandonRes = settleRaceState({
+        saveState: hydratedRace,
+        session: hydratedRace.activeSession,
+        abandoned: true,
+        grantTokensFn: () => false,
+      });
+      hydratedRace = abandonRes.nextSaveState;
+      timedAbandonedResult = abandonRes.result;
+      raceHydrateChanged = true;
+    }
+
     set({
       unlockedDifficultyTier: meta.unlockedDifficultyTier,
       selectedDifficultyTier: effectiveSelectedTier,
@@ -121,13 +143,22 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       lastSelectedLicenseId: meta.lastSelectedLicenseId ?? null,
       hasCompletedFirstLicensePick: Boolean(meta.hasCompletedFirstLicensePick),
       licenseMeta: meta.licenseMeta,
+      race: hydratedRace,
+      racePhase: hydratedRace.activeSession ? hydratedRace.activeSession.phase : 'idle',
+      ...(timedAbandonedResult
+        ? {
+            raceLastResult: timedAbandonedResult,
+            lastActionToast: '週末計時賽中斷視為棄賽，已自動結算。',
+          }
+        : {}),
       showSeasonSummary: Boolean(rollover.settledSummary),
     });
 
-    if (rollover.changed) {
+    if (rollover.changed || raceHydrateChanged) {
       saveMetaRetention(
         buildMetaRetentionFromState(get(), {
           season: activeSeason,
+          race: hydratedRace,
           selectedDifficultyTier: effectiveSelectedTier,
         })
       );
@@ -708,15 +739,18 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
     const nextSelectedTier = res.season.band
       ? clampTierToBand(res.season.selectedTier, res.season.band)
       : res.season.selectedTier;
+    const nextRace = res.settledSummary ? softResetRaceSeason(state.race) : state.race;
     set({
       season: res.season,
       selectedDifficultyTier: nextSelectedTier,
+      race: nextRace,
       ...(res.settledSummary ? { showSeasonSummary: true } : {}),
     });
     saveMetaRetention(
       buildMetaRetentionFromState(get(), {
         season: res.season,
         selectedDifficultyTier: nextSelectedTier,
+        race: nextRace,
       })
     );
     return Boolean(res.settledSummary);

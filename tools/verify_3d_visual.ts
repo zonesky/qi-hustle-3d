@@ -937,6 +937,113 @@ async function main() {
       await smPage.screenshot({ path: 'qa_output/mobile_360x800.png' });
       await smallMobileCtx.close();
 
+      // --- Race Versus Full E2E (Desktop 1920x1080 + Mobile 390x844) ---
+      const runRaceE2E = async (width: number, height: number, label: string) => {
+        const ctx = await browser.newContext({ viewport: { width, height } });
+        const page = await ctx.newPage();
+        page.on('console', (m) => {
+          if (m.type() === 'error') consoleErrors.push(`[race:${label}] ${m.text()}`);
+        });
+        page.on('pageerror', (e) => pageErrors.push(`[race:${label}] ${e.message}`));
+
+        await page.goto(`${BASE_URL}/?debug=1&jump=day_1`, { waitUntil: 'networkidle' });
+        await page.waitForSelector('canvas');
+        await page.waitForTimeout(700);
+
+        // Lock normal band so ranked race + weekend cup are enabled, keeping playable board unobstructed
+        await page.evaluate(() => {
+          window.__qiGame?.store.getState().selectSeasonBand('normal');
+          window.__qiGame?.store.setState({ showStarterSelect: false, showSeasonSelect: false });
+          window.__qiGame?.setMockDate('2026-12-16T12:00:00+08:00'); // Wednesday (weekday closed)
+        });
+        await page.waitForTimeout(250);
+        const weekdayBadgeText = await page
+          .locator('[data-testid="race-weekend-cup-anchor"]')
+          .textContent({ timeout: 10000 });
+
+        await page.evaluate(() => {
+          window.__qiGame?.setMockDate('2026-12-19T12:00:00+08:00'); // Saturday (weekend open)
+        });
+        await page.waitForTimeout(250);
+        const weekendBadgeText = await page
+          .locator('[data-testid="race-weekend-cup-anchor"]')
+          .textContent({ timeout: 10000 });
+
+        // Reset clock & snapshot main game state for isolation check
+        const mainBefore = await page.evaluate(() => {
+          window.__qiGame?.setMockDate(null);
+          const s = window.__qiGame!.store.getState();
+          return { stepsLeft: s.stepsLeft, stageScore: s.stageScore, shopGold: s.shopGold };
+        });
+
+        // 1. Open race match modal from 3D notice board anchor
+        await page.locator('[data-testid="race-board-anchor"]').click({ timeout: 10000 });
+        await page.waitForSelector('[data-testid="race-match-modal"]', { timeout: 10000 });
+        const hasSeedCommitment = await page.locator('[data-testid="race-seed-commitment"]').isVisible();
+
+        // 2. Confirm match -> license pick -> select first offer
+        await page.locator('[data-testid="race-confirm-match-btn"]').click({ timeout: 10000 });
+        await page.waitForSelector('[data-testid="race-license-pick-modal"]', { timeout: 10000 });
+        const licenseBtns = page.locator('[data-testid^="race-license-option-"]');
+        const licenseOfferCount = await licenseBtns.count();
+        await licenseBtns.first().click({ timeout: 10000 });
+
+        // 3. In-race HUD visible on fullscreen 3D board
+        await page.waitForSelector('[data-testid="race-milestone-tag"]', { timeout: 10000 });
+        const opponentStripVisible = await page.locator('[data-testid="race-opponent-strip"]').isVisible();
+        const playerStripVisible = await page.locator('[data-testid="race-player-strip"]').isVisible();
+
+        // 4. Perform a spawner tap in race, verify stepTickCount === 1, then settle
+        const raceStepAfterTap = await page.evaluate(() => {
+          const s = window.__qiGame!.store.getState();
+          const sess = s.race.activeSession!;
+          for (let r = 0; r < sess.rows; r++) {
+            for (let c = 0; c < sess.cols; c++) {
+              if (sess.board[r][c].itemId === 'spawner_tea') {
+                s.raceTapCell(r, c);
+                return window.__qiGame!.store.getState().race.activeSession?.stepTickCount ?? 0;
+              }
+            }
+          }
+          return 0;
+        });
+
+        await page.evaluate(() => {
+          window.__qiGame?.store.getState().settleActiveRaceNow();
+        });
+        await page.waitForSelector('[data-testid="race-settle-modal"]');
+        const settleLayout = await page.evaluate(() => ({
+          scrollWidth: document.documentElement.scrollWidth,
+          clientWidth: document.documentElement.clientWidth,
+        }));
+        await page.locator('[data-testid="race-settle-close-btn"]').click();
+        await page.waitForTimeout(200);
+
+        const mainAfter = await page.evaluate(() => {
+          const s = window.__qiGame!.store.getState();
+          return { stepsLeft: s.stepsLeft, stageScore: s.stageScore, shopGold: s.shopGold };
+        });
+
+        await ctx.close();
+        return {
+          weekdayClosed: Boolean(weekdayBadgeText?.includes('公休')),
+          weekendOpen: Boolean(weekendBadgeText?.includes('開放')),
+          hasSeedCommitment,
+          licenseOfferCount,
+          opponentStripVisible,
+          playerStripVisible,
+          raceStepAfterTap,
+          noOverflow: settleLayout.scrollWidth <= settleLayout.clientWidth,
+          mainIsolated:
+            mainBefore.stepsLeft === mainAfter.stepsLeft &&
+            mainBefore.stageScore === mainAfter.stageScore &&
+            mainBefore.shopGold === mainAfter.shopGold,
+        };
+      };
+
+      const desktopRaceCheck = await runRaceE2E(1920, 1080, 'desktop');
+      const mobileRaceCheck = await runRaceE2E(390, 844, 'mobile');
+
       const report = {
         consoleErrors,
         pageErrors,
@@ -957,6 +1064,8 @@ async function main() {
         desktopErrandPreviewCheck,
         desktopCancelSafe,
         mobileErrandPreviewCheck,
+        desktopRaceCheck,
+        mobileRaceCheck,
       };
       console.log(JSON.stringify(report, null, 2));
 
@@ -1019,7 +1128,25 @@ async function main() {
         !mobileErrandPreviewCheck.previewCellBadgeVisible ||
         !mobileErrandPreviewCheck.panelDoesNotBlockCenter ||
         !mobileErrandPreviewCheck.orderBubblesNoOverlap ||
-        mobileErrandPreviewCheck.scrollWidth > mobileErrandPreviewCheck.clientWidth
+        mobileErrandPreviewCheck.scrollWidth > mobileErrandPreviewCheck.clientWidth ||
+        !desktopRaceCheck.weekdayClosed ||
+        !desktopRaceCheck.weekendOpen ||
+        !desktopRaceCheck.hasSeedCommitment ||
+        desktopRaceCheck.licenseOfferCount !== 3 ||
+        !desktopRaceCheck.opponentStripVisible ||
+        !desktopRaceCheck.playerStripVisible ||
+        desktopRaceCheck.raceStepAfterTap !== 1 ||
+        !desktopRaceCheck.noOverflow ||
+        !desktopRaceCheck.mainIsolated ||
+        !mobileRaceCheck.weekdayClosed ||
+        !mobileRaceCheck.weekendOpen ||
+        !mobileRaceCheck.hasSeedCommitment ||
+        mobileRaceCheck.licenseOfferCount !== 3 ||
+        !mobileRaceCheck.opponentStripVisible ||
+        !mobileRaceCheck.playerStripVisible ||
+        mobileRaceCheck.raceStepAfterTap !== 1 ||
+        !mobileRaceCheck.noOverflow ||
+        !mobileRaceCheck.mainIsolated
       ) {
         process.exitCode = 1;
       }

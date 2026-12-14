@@ -24,7 +24,7 @@ import type { DifficultyBand } from '../types/season';
 import { shuffleArray } from './prng';
 import { clampTierToBand, currentSeasonId, featureGate, isDifficultyBand } from './season';
 
-export const CURRENT_RUN_SCHEMA_VERSION = 5;
+export const CURRENT_RUN_SCHEMA_VERSION = 6;
 
 const PHASE1_SET = new Set<string>(PHASE1_LICENSE_IDS);
 const PHASE2_SET = new Set<string>(PHASE2_LICENSE_IDS);
@@ -439,6 +439,7 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
 
   if (
     snap.schemaVersion === CURRENT_RUN_SCHEMA_VERSION ||
+    snap.schemaVersion === 5 ||
     snap.schemaVersion === 4 ||
     snap.schemaVersion === 3
   ) {

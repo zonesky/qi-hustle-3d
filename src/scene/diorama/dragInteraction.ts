@@ -30,6 +30,7 @@ export interface DragInteractionHost {
   customersGroup: THREE.Group;
   recycleBinGroup: THREE.Group;
   gachaMachineGroup: () => THREE.Group | null;
+  raceBoardGroup: () => THREE.Group | null;
   effectsGroup: THREE.Group;
   cellVisuals: Map<string, CellVisualState>;
   customerMeshes: Map<string, CustomerVisualState>;
@@ -61,7 +62,7 @@ export class DioramaDragController {
   private activePointerId: number | null = null;
   private pointerStartX = 0;
   private pointerStartY = 0;
-  private pointerDownKind: 'cell' | 'joker' | 'customer' | 'gacha' | null = null;
+  private pointerDownKind: 'cell' | 'joker' | 'customer' | 'gacha' | 'race_board' | null = null;
   private pointerDownCell: GridCoord | null = null;
   private pointerDownJokerIndex: number | null = null;
   private pointerDownOrderId: string | null = null;
@@ -166,6 +167,13 @@ export class DioramaDragController {
 
   private pickGachaMachineFromRay(): boolean {
     const group = this.host.gachaMachineGroup();
+    if (!group) return false;
+    const hits = this.raycaster.intersectObjects(group.children, true);
+    return hits.length > 0;
+  }
+
+  private pickRaceBoardFromRay(): boolean {
+    const group = this.host.raceBoardGroup();
     if (!group) return false;
     const hits = this.raycaster.intersectObjects(group.children, true);
     return hits.length > 0;
@@ -427,6 +435,11 @@ export class DioramaDragController {
 
     if (this.pickGachaMachineFromRay()) {
       this.pointerDownKind = 'gacha';
+      return;
+    }
+
+    if (this.pickRaceBoardFromRay()) {
+      this.pointerDownKind = 'race_board';
     }
   };
 
@@ -608,6 +621,8 @@ export class DioramaDragController {
         this.host.callbacks.onHoverJoker(this.pointerDownJokerIndex);
       } else if (this.pointerDownKind === 'gacha') {
         this.host.callbacks.onOpenGacha();
+      } else if (this.pointerDownKind === 'race_board') {
+        this.host.callbacks.onOpenRace();
       } else {
         this.host.callbacks.onHoverJoker(null);
         this.host.callbacks.onSelectOrder(null);

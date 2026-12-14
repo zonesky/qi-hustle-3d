@@ -1286,3 +1286,139 @@ export function createPapercraftGachaMachine(): THREE.Group {
 
   return group;
 }
+
+/**
+ * Physical 3D handcrafted papercraft Race Notice Board ("檢定公告欄") standing beside the tea counter (§7.1, §9-1).
+ */
+export function createPapercraftRaceBoard(): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'race_board';
+  group.userData = { interactiveKind: 'race_board' };
+
+  const woodDarkMat = new THREE.MeshStandardMaterial({
+    color: 0x6b4528,
+    roughness: 0.85,
+  });
+  const woodLightMat = new THREE.MeshStandardMaterial({
+    color: 0xa47148,
+    roughness: 0.82,
+  });
+  const corkMat = new THREE.MeshStandardMaterial({
+    color: 0xd9b382,
+    roughness: 0.92,
+  });
+  const roofMat = new THREE.MeshStandardMaterial({
+    color: 0xb84a39,
+    roughness: 0.78,
+  });
+
+  // Base stand feet
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.14, 0.56), woodDarkMat);
+  base.position.y = 0.07;
+  base.castShadow = true;
+  base.receiveShadow = true;
+  group.add(base);
+
+  // Two vertical wooden posts
+  const leftPost = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.88, 0.11), woodDarkMat);
+  leftPost.position.set(-0.46, 0.98, 0);
+  leftPost.castShadow = true;
+  group.add(leftPost);
+
+  const rightPost = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.88, 0.11), woodDarkMat);
+  rightPost.position.set(0.46, 0.98, 0);
+  rightPost.castShadow = true;
+  group.add(rightPost);
+
+  // Framed wooden bulletin board
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(1.04, 1.06, 0.14), woodLightMat);
+  frame.position.set(0, 1.24, 0);
+  frame.castShadow = true;
+  frame.receiveShadow = true;
+  group.add(frame);
+
+  const cork = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.90, 0.16), corkMat);
+  cork.position.set(0, 1.24, 0);
+  group.add(cork);
+
+  // Slanted eaves roof
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.12, 0.54), roofMat);
+  roof.position.set(0, 1.94, 0.03);
+  roof.rotation.x = 0.18;
+  roof.castShadow = true;
+  group.add(roof);
+
+  // Handcrafted notice canvas ("宗門打工檢定 / 巷口拚翻桌")
+  const boardCanvas = document.createElement('canvas');
+  boardCanvas.width = 256;
+  boardCanvas.height = 256;
+  const ctx = boardCanvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#E5C69B';
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Top banner slip
+    ctx.fillStyle = '#FFF7E8';
+    ctx.fillRect(16, 16, 224, 72);
+    ctx.strokeStyle = '#4A3525';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(16, 16, 224, 72);
+    ctx.fillStyle = '#4A3525';
+    ctx.font = '900 32px "Noto Sans TC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('檢定公告欄', 128, 44);
+    ctx.font = '700 18px "Noto Sans TC", sans-serif';
+    ctx.fillStyle = '#B84A39';
+    ctx.fillText('巷口拚翻桌・同盤公平', 128, 72);
+
+    // Pinned paper flyer 1
+    ctx.fillStyle = '#FFFDF7';
+    ctx.fillRect(20, 106, 102, 124);
+    ctx.strokeStyle = '#4A3525';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(20, 106, 102, 124);
+    ctx.fillStyle = '#4A3525';
+    ctx.font = '900 22px "Noto Sans TC", sans-serif';
+    ctx.fillText('打工檢定', 71, 146);
+    ctx.font = '700 16px "Noto Sans TC", sans-serif';
+    ctx.fillStyle = '#6E4C32';
+    ctx.fillText('同種子開局', 71, 178);
+    ctx.fillText('勝贈扭蛋券', 71, 204);
+
+    // Pinned paper flyer 2 (Weekend Cup)
+    ctx.fillStyle = '#FFF3C4';
+    ctx.fillRect(134, 112, 102, 118);
+    ctx.strokeStyle = '#4A3525';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(134, 112, 102, 118);
+    ctx.fillStyle = '#9E3728';
+    ctx.font = '900 22px "Noto Sans TC", sans-serif';
+    ctx.fillText('週末盃賽', 185, 150);
+    ctx.font = '700 16px "Noto Sans TC", sans-serif';
+    ctx.fillStyle = '#4A3525';
+    ctx.fillText('週六日限時', 185, 184);
+    ctx.fillText('全巷同題', 185, 208);
+
+    // Red pushpins
+    ctx.fillStyle = '#D94B38';
+    ctx.beginPath();
+    ctx.arc(71, 114, 7, 0, Math.PI * 2);
+    ctx.arc(185, 120, 7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const boardTex = new THREE.CanvasTexture(boardCanvas);
+  boardTex.colorSpace = THREE.SRGBColorSpace;
+  const faceMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.84, 0.86),
+    new THREE.MeshBasicMaterial({ map: boardTex })
+  );
+  faceMesh.position.set(0, 1.24, 0.085);
+  group.add(faceMesh);
+
+  group.traverse((obj) => {
+    obj.userData.interactiveKind = 'race_board';
+  });
+
+  return group;
+}

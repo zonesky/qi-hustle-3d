@@ -315,3 +315,128 @@ for (const band of ['novice', 'normal', 'expert'] as const) {
     throw new Error(`GACHA_TUNING.ratesByBand.${band} must sum to 100, got ${total}`);
   }
 }
+
+export const RACE_TUNING = {
+  engineVersion: 'race-v1.0',
+  milestones: {
+    score_rush: {
+      targetByBand: { novice: 800, normal: 2000, expert: 4500 },
+      stepLimitByBand: { novice: 25, normal: 30, expert: 35 },
+    },
+    delivery_rush: {
+      targetByBand: { novice: 5, normal: 8, expert: 12 },
+      stepLimitByBand: { novice: 25, normal: 30, expert: 35 },
+    },
+    tier_rush: {
+      targetByBand: { novice: 5, normal: 7, expert: 9 },
+      stepLimitByBand: { novice: 25, normal: 30, expert: 35 },
+    },
+    thaw_rush: {
+      targetByBand: { novice: 3, normal: 4, expert: 7 },
+      stepLimitByBand: { novice: 25, normal: 30, expert: 35 },
+    },
+    combo_rush: {
+      targetByBand: { novice: 4, normal: 6, expert: 9 },
+      stepLimitByBand: { novice: 25, normal: 30, expert: 35 },
+    },
+  },
+  cpuProfiles: {
+    bobo_novice: {
+      finishStepMedianRatio: 1.18,
+      finishStepSigma: 0.14,
+      curveExponent: 1.0,
+      mistakeRate: 0.22,
+    },
+    ahong_novice: {
+      finishStepMedianRatio: 1.24,
+      finishStepSigma: 0.14,
+      curveExponent: 1.05,
+      mistakeRate: 0.25,
+    },
+    mimi_novice: {
+      finishStepMedianRatio: 0.94,
+      finishStepSigma: 0.18,
+      curveExponent: 0.72,
+      mistakeRate: 0.2,
+    },
+    danny_novice: {
+      finishStepMedianRatio: 0.98,
+      finishStepSigma: 0.13,
+      curveExponent: 1.0,
+      mistakeRate: 0.1,
+    },
+    dandan_novice: {
+      finishStepMedianRatio: 0.96,
+      finishStepSigma: 0.17,
+      curveExponent: 1.38,
+      mistakeRate: 0.16,
+    },
+    mimi_normal: {
+      finishStepMedianRatio: 0.84,
+      finishStepSigma: 0.18,
+      curveExponent: 0.7,
+      mistakeRate: 0.18,
+    },
+    danny_normal: {
+      finishStepMedianRatio: 0.86,
+      finishStepSigma: 0.13,
+      curveExponent: 1.0,
+      mistakeRate: 0.08,
+    },
+    dandan_normal: {
+      finishStepMedianRatio: 0.82,
+      finishStepSigma: 0.18,
+      curveExponent: 1.42,
+      mistakeRate: 0.14,
+    },
+    mimi_expert: {
+      finishStepMedianRatio: 0.74,
+      finishStepSigma: 0.17,
+      curveExponent: 0.68,
+      mistakeRate: 0.15,
+    },
+    danny_expert: {
+      finishStepMedianRatio: 0.76,
+      finishStepSigma: 0.12,
+      curveExponent: 1.0,
+      mistakeRate: 0.06,
+    },
+    dandan_expert: {
+      finishStepMedianRatio: 0.72,
+      finishStepSigma: 0.18,
+      curveExponent: 1.45,
+      mistakeRate: 0.12,
+    },
+  },
+  tierSpeedStepPerTier: 0.03,
+  cpuRatingByBand: {
+    novice: 900,
+    normal: 1100,
+    expert: 1300,
+  },
+  cpuRatingTierStep: 25,
+  ratingStart: 1000,
+  ratingK: 24,
+  abandonRatingFactor: 0.5,
+  abandonRatingCap: 16,
+  seasonSoftResetRatio: 0.5,
+  rewards: {
+    win: 2,
+    draw: 1,
+    lose: 0,
+    dailyRewardCap: 3,
+    noviceRewardFactor: 0.5,
+  },
+  startingCoins: 100,
+  historyCap: 50,
+  weekendTimeLimitSec: 180,
+  weekendFixedMilestoneId: 'score_rush',
+  cpuActionPerStepRatio: 2.6,
+  ratingTitles: [
+    { minRating: 0, title: '煉氣一層試用生', badge: '🌱' },
+    { minRating: 950, title: '煉氣三層打工仔', badge: '🧋' },
+    { minRating: 1080, title: '築基雪克手', badge: '⚡' },
+    { minRating: 1200, title: '金丹外送王', badge: '🔥' },
+    { minRating: 1350, title: '巷口翻桌王', badge: '👑' },
+  ],
+} as const;

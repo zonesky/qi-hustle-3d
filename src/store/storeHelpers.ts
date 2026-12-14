@@ -28,6 +28,13 @@ import type {
   GachaSaveState,
 } from '../types/cosmetics';
 import type { DebugJumpTargetId } from '../types/debug';
+import type {
+  RaceConfig,
+  RacePhase,
+  RaceResult,
+  RaceSaveState,
+  RaceSessionState,
+} from '../types/race';
 import {
   DEFAULT_LOADOUTS,
   EPISODES_BY_ID,
@@ -45,6 +52,7 @@ import {
   countEmptyPlayableCells,
   createDefaultGachaSaveState,
   createDefaultLicenseMeta,
+  createDefaultRaceSaveState,
   createInitialSeasonState,
   currentSeasonId,
   detectSoftlock,
@@ -54,6 +62,7 @@ import {
   migrateGachaSaveState,
   migrateLegacySeason,
   migrateLicenseMeta,
+  migrateRaceSaveState,
   recordLicenseMilestone,
   recordSeasonDaySettle,
   triggerAhongFlipTable,
@@ -90,7 +99,7 @@ export function saveCoachCompletedDays(days: number[]): void {
 export const DEFAULT_DISCOVERED_ITEMS: string[] = ['tea_1', 'alchemy_1'];
 export const MAX_DAILY_STREET_EVENTS = 2;
 
-export const META_SCHEMA_VERSION = 2;
+export const META_SCHEMA_VERSION = 3;
 
 export interface MetaRetentionState {
   metaSchemaVersion?: number;
@@ -106,6 +115,7 @@ export interface MetaRetentionState {
   lastSelectedLicenseId?: LicenseId | null;
   hasCompletedFirstLicensePick?: boolean;
   licenseMeta: LicenseMeta;
+  race: RaceSaveState;
 }
 
 export function cloneDefaultLoadouts(): Record<string, CharacterLoadout> {
@@ -136,6 +146,7 @@ export function getDefaultMetaRetention(now?: Date | number): MetaRetentionState
     lastSelectedLicenseId: null,
     hasCompletedFirstLicensePick: false,
     licenseMeta: createDefaultLicenseMeta(),
+    race: createDefaultRaceSaveState(now),
   };
 }
 
@@ -193,6 +204,7 @@ export function loadMetaRetention(now?: Date | number): MetaRetentionState {
       highestClearDay,
       hasEndlessRecord: highestClearDay >= 8,
     });
+    const race = migrateRaceSaveState(parsed.race, now);
     return {
       metaSchemaVersion: META_SCHEMA_VERSION,
       unlockedDifficultyTier,
@@ -207,6 +219,7 @@ export function loadMetaRetention(now?: Date | number): MetaRetentionState {
       lastSelectedLicenseId,
       hasCompletedFirstLicensePick,
       licenseMeta,
+      race,
     };
   } catch {
     return fallback;
@@ -234,6 +247,7 @@ export function buildMetaRetentionFromState(
     lastSelectedLicenseId: state.lastSelectedLicenseId,
     hasCompletedFirstLicensePick: state.hasCompletedFirstLicensePick,
     licenseMeta: state.licenseMeta,
+    race: state.race,
     ...overrides,
   };
 }
@@ -505,6 +519,42 @@ export interface GameStoreState {
   debugTriggerSoftlock: () => void;
   debugClearSave: () => void;
   setIs3dMode: (enabled: boolean) => void;
+
+  // Race Versus State & Actions (Isolated from main game board/currency)
+  race: RaceSaveState;
+  racePhase: RacePhase;
+  raceMatchPreview: RaceConfig | null;
+  raceLastSettledSession: RaceSessionState | null;
+  raceLastResult: RaceResult | null;
+  raceSelectedOrderId: string | null;
+  showRaceModal: boolean;
+  showRaceShop: boolean;
+  openRaceLobby: (options?: {
+    isWeekendCup?: boolean;
+    forcedMilestoneId?: string;
+    forcedOpponentProfileId?: string;
+  }) => boolean;
+  closeRaceLobby: () => void;
+  startRaceMatchPreview: (options?: {
+    isWeekendCup?: boolean;
+    forcedMilestoneId?: string;
+    forcedOpponentProfileId?: string;
+  }) => boolean;
+  cancelRaceMatchPreview: () => void;
+  confirmRaceMatchAndPickLicense: () => boolean;
+  selectRaceLicense: (licenseId: LicenseId) => boolean;
+  raceTapCell: (row: number, col: number) => void;
+  raceDropItem: (fromRow: number, fromCol: number, toRow: number, toCol: number) => void;
+  raceTriggerGroupMerge: (row: number, col: number) => void;
+  raceRecycleItem: (row: number, col: number) => void;
+  raceSubmitOrder: (orderId: string, preferredCell?: GridCoord | null) => void;
+  raceBuyShopJoker: (jokerId: string) => boolean;
+  raceRerollShop: () => boolean;
+  setShowRaceShop: (open: boolean) => void;
+  tickRaceTimer: (deltaMs: number) => void;
+  settleActiveRaceNow: () => RaceResult | null;
+  abandonActiveRace: () => RaceResult | null;
+  dismissRaceResult: () => void;
 }
 
 export type GameSliceCreator<T> = StateCreator<GameStoreState, [], [], T>;

@@ -58,6 +58,7 @@ export class DioramaGameController {
   private boboGroup: THREE.Group | null = null;
   private boboCosmeticsGroup: THREE.Group | null = null;
   private gachaMachineGroup: THREE.Group | null = null;
+  private raceBoardGroup: THREE.Group | null = null;
   private lanternGroups: THREE.Group[] = [];
   private dustPoints: THREE.Points | null = null;
   private lanternLight: THREE.PointLight | null = null;
@@ -71,6 +72,7 @@ export class DioramaGameController {
   private recycleBinWorldPos = new THREE.Vector3(3.6, 0.4, 2.4);
   private boboWorldPos = new THREE.Vector3(-3.1, 2.08, -4.52);
   private gachaMachineWorldPos = new THREE.Vector3(2.96, 2.25, -3.52);
+  private raceBoardWorldPos = new THREE.Vector3(-2.96, 2.25, -3.52);
   private loadoutsSignature = '';
   private isPortraitLayout = false;
 
@@ -123,6 +125,7 @@ export class DioramaGameController {
       customersGroup: this.customersGroup,
       recycleBinGroup: this.recycleBinGroup,
       gachaMachineGroup: () => this.gachaMachineGroup,
+      raceBoardGroup: () => this.raceBoardGroup,
       effectsGroup: this.effectsGroup,
       cellVisuals: this.cellVisuals,
       customerMeshes: this.customerMeshes,
@@ -180,6 +183,8 @@ export class DioramaGameController {
     this.boboWorldPos.copy(stage.boboWorldPos);
     this.gachaMachineGroup = stage.gachaMachineGroup;
     this.gachaMachineWorldPos.copy(stage.gachaMachineWorldPos);
+    this.raceBoardGroup = stage.raceBoardGroup;
+    this.raceBoardWorldPos.copy(stage.raceBoardWorldPos);
     this.lanternGroups = stage.lanternGroups;
     this.dustPoints = stage.dustPoints;
 
@@ -216,6 +221,19 @@ export class DioramaGameController {
         this.gachaMachineGroup.scale.setScalar(1.0);
         this.gachaMachineGroup.rotation.y = -0.24;
         this.gachaMachineWorldPos.set(2.96, 2.25, -3.52);
+      }
+    }
+    if (this.raceBoardGroup) {
+      if (this.isPortraitLayout) {
+        this.raceBoardGroup.position.set(-2.66, 0.0, -3.48);
+        this.raceBoardGroup.scale.setScalar(0.74);
+        this.raceBoardGroup.rotation.y = 0.28;
+        this.raceBoardWorldPos.set(-2.66, 2.62, -3.48);
+      } else {
+        this.raceBoardGroup.position.set(-2.96, 0.0, -3.52);
+        this.raceBoardGroup.scale.setScalar(1.0);
+        this.raceBoardGroup.rotation.y = 0.24;
+        this.raceBoardWorldPos.set(-2.96, 2.25, -3.52);
       }
     }
     this.anchorsDirty = true;
@@ -724,6 +742,7 @@ export class DioramaGameController {
       ),
       bobo: this.projectToScreen(this.boboWorldPos),
       gachaMachine: this.projectToScreen(this.gachaMachineWorldPos),
+      raceBoard: this.projectToScreen(this.raceBoardWorldPos),
       isPortrait: this.isPortraitLayout,
       blockedHint,
     });

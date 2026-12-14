@@ -32,6 +32,7 @@ import {
   formatCompactNumber,
   getComboMultiplier,
   getPlayableCells,
+  getWeekendStatus,
 } from '../engine';
 import type { SceneAnchorsSnapshot } from '../scene/DioramaGameController';
 import { useGameStore } from '../store/useGameStore';
@@ -81,8 +82,12 @@ export function WorldAnchorsOverlay({
   const dragHoveredOrderId = useGameStore((s) => s.dragHoveredOrderId);
   const selectedOrderId = useGameStore((s) => s.selectedOrderId);
   const gachaTickets = useGameStore((s) => s.gachaTickets);
+  const racePhase = useGameStore((s) => s.racePhase);
+  const race = useGameStore((s) => s.race);
+  const seasonBand = useGameStore((s) => s.season.band);
 
   const submitOrder = useGameStore((s) => s.submitOrder);
+  const openRaceLobby = useGameStore((s) => s.openRaceLobby);
   const setShowGachaDressing = useGameStore((s) => s.setShowGachaDressing);
   const refreshOrderSlot = useGameStore((s) => s.refreshOrderSlot);
   const triggerGroupMerge = useGameStore((s) => s.triggerGroupMerge);
@@ -498,7 +503,7 @@ export function WorldAnchorsOverlay({
         })()}
 
       {/* 1b. 3D Physical Gacha Machine Anchor Tag (click to open 機緣販賣機) */}
-      {isBoardPlayable && anchors.gachaMachine?.visible && (() => {
+      {isBoardPlayable && racePhase === 'idle' && anchors.gachaMachine?.visible && (() => {
         const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
         const isCompactMobile = anchors.isPortrait || vw < 640;
         const edgePad = isCompactMobile ? 54 : 58;
@@ -525,6 +530,52 @@ export function WorldAnchorsOverlay({
               </span>
             )}
           </button>
+        );
+      })()}
+
+      {/* 1c. 3D Physical Race Notice Board Anchor Tag (檢定公告欄 + 週末盃賽狀態) */}
+      {isBoardPlayable && racePhase === 'idle' && anchors.raceBoard?.visible && (() => {
+        const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+        const isCompactMobile = anchors.isPortrait || vw < 640;
+        const edgePad = isCompactMobile ? 64 : 74;
+        const clampedX = Math.max(edgePad, Math.min(anchors.raceBoard.x, vw - edgePad));
+        const wk = getWeekendStatus();
+        const weekendOpen = wk.isWeekend && (!seasonBand || featureGate(seasonBand, 'weekendRanked'));
+        const hasActiveResume = Boolean(race.activeSession && race.activeSession.phase !== 'settled');
+        return (
+          <div
+            style={{
+              left: `${clampedX}px`,
+              top: `${Math.max(66, anchors.raceBoard.y)}px`,
+              transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
+              transformOrigin: 'bottom center',
+            }}
+            className="pointer-events-auto absolute flex flex-col items-center gap-1"
+          >
+            <button
+              type="button"
+              data-testid="race-board-anchor"
+              onClick={() => openRaceLobby({ isWeekendCup: false })}
+              className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#F7E5C4]/95 px-2.5 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525] transition-transform hover:scale-105"
+              title="點擊檢定公告欄開始巷口拚翻桌"
+            >
+              <span>⚔️</span>
+              <span>{hasActiveResume ? '續打檢定' : isCompactMobile ? '檢定' : '檢定公告欄'}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="race-weekend-cup-anchor"
+              onClick={() => openRaceLobby({ isWeekendCup: true })}
+              className={`cursor-pointer whitespace-nowrap rounded-full border border-[#4A3525] px-2 py-0.5 text-xs font-bold shadow-[0_1px_0_#4A3525] ${
+                weekendOpen
+                  ? 'bg-[#FFE082]/95 text-[#4A3525]'
+                  : 'bg-[#EDE2D0]/95 text-[#6E4C32]'
+              }`}
+              title={weekendOpen ? '週末計時盃賽開放中' : '週末盃賽週六日開放'}
+            >
+              {weekendOpen ? '🏆 週末盃開放' : '📅 週末盃公休'}
+            </button>
+          </div>
         );
       })()}
 

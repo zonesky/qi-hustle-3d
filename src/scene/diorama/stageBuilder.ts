@@ -5,6 +5,7 @@ import {
   createDieCutPapercraftMesh,
   createPapercraftCashRegister,
   createPapercraftGachaMachine,
+  createPapercraftRaceBoard,
   createPapercraftTrashCan,
   createShopSignTexture,
   createSkyGradientTexture,
@@ -49,6 +50,8 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
   boboWorldPos: THREE.Vector3;
   gachaMachineGroup: THREE.Group;
   gachaMachineWorldPos: THREE.Vector3;
+  raceBoardGroup: THREE.Group;
+  raceBoardWorldPos: THREE.Vector3;
   lanternGroups: THREE.Group[];
   dustPoints: THREE.Points;
 } {
@@ -343,6 +346,13 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
   shopStageGroup.add(gachaMachineGroup);
   const gachaMachineWorldPos = new THREE.Vector3(2.96, 2.25, -3.52);
 
+  // 7d. 3D Physical Papercraft Race Notice Board ("檢定公告欄") opposite the gacha machine
+  const raceBoardGroup = createPapercraftRaceBoard();
+  raceBoardGroup.position.set(-2.96, 0.0, -3.52);
+  raceBoardGroup.rotation.y = 0.24;
+  shopStageGroup.add(raceBoardGroup);
+  const raceBoardWorldPos = new THREE.Vector3(-2.96, 2.25, -3.52);
+
   // Warm floating bokeh dust motes
   const dustCount = 48;
   const dustPositions = new Float32Array(dustCount * 3);
@@ -369,6 +379,8 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
     boboWorldPos,
     gachaMachineGroup,
     gachaMachineWorldPos,
+    raceBoardGroup,
+    raceBoardWorldPos,
     lanternGroups,
     dustPoints,
   };

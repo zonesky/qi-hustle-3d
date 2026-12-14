@@ -16,3 +16,5 @@ export * from './guides';
 export * from './shopBoosters';
 export * from './difficultyTiers';
 export * from './renovations';
+export * from './raceMilestones';
+export * from './raceOpponents';
