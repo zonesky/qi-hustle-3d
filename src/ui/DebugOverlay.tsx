@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { JOKERS } from '../data';
+import { setClockForTest } from '../engine';
 import { useGameStore } from '../store/useGameStore';
 import type { DebugJumpTargetId } from '../types/debug';
 
@@ -9,6 +10,7 @@ declare global {
       store: typeof useGameStore;
       jumpSection: (targetId: DebugJumpTargetId) => boolean;
       jumpDay: (day: number) => void;
+      setMockDate: (iso: string | null) => void;
     };
   }
 }
@@ -56,6 +58,16 @@ export function DebugOverlay({ open, onClose }: DebugOverlayProps) {
       store: useGameStore,
       jumpSection: runJump,
       jumpDay: (day: number) => useGameStore.getState().debugJumpDay(day),
+      setMockDate: (iso: string | null) => {
+        if (!iso) {
+          setClockForTest(null);
+          useGameStore.setState({ lastActionToast: null });
+        } else {
+          const fixed = new Date(iso);
+          setClockForTest(() => new Date(fixed.getTime()));
+          useGameStore.setState({ lastActionToast: `模擬日期：${iso.slice(0, 10)}` });
+        }
+      },
     };
 
     if (typeof window !== 'undefined') {

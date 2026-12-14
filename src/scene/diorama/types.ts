@@ -15,6 +15,9 @@ export interface SceneAnchorsSnapshot {
   recycleBin: ScreenAnchor;
   bobo: ScreenAnchor;
   gachaMachine: ScreenAnchor;
+  raceBoard: ScreenAnchor;
+  boardTopCenter: ScreenAnchor;
+  raceOpponent: ScreenAnchor;
   isPortrait: boolean;
   blockedHint: ScreenAnchor | null;
 }
@@ -31,6 +34,7 @@ export interface DioramaCallbacks {
   onReorderJokers: (fromIndex: number, toIndex: number) => void;
   onHoverJoker: (index: number | null) => void;
   onOpenGacha: () => void;
+  onOpenRace: () => void;
   onAnchorsUpdate: (anchors: SceneAnchorsSnapshot) => void;
   onWebGLFailed: () => void;
 }
@@ -54,6 +58,7 @@ export interface DioramaSyncParams {
     events: Array<{ from: GridCoord; to: GridCoord }>;
   } | null;
   characterLoadouts?: Record<string, CharacterLoadout>;
+  raceOpponentCharId?: string | null;
   isInputLocked?: boolean;
 }
 

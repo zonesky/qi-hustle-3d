@@ -28,6 +28,7 @@ import { createLifecycleSlice } from './slices/lifecycleSlice';
 import { createBoardSlice } from './slices/boardSlice';
 import { createEconomySlice } from './slices/economySlice';
 import { createDebugSlice } from './slices/debugSlice';
+import { createRaceSlice } from './slices/raceSlice';
 import { audioManager } from '../audio/audioManager';
 
 export type { GameStoreState, InspectTarget, SettlementSummary };
@@ -108,6 +109,14 @@ export const useGameStore = create<GameStoreState>((...args) => ({
   lastSelectedLicenseId: initMeta.lastSelectedLicenseId ?? null,
   hasCompletedFirstLicensePick: Boolean(initMeta.hasCompletedFirstLicensePick),
   licenseMeta: initMeta.licenseMeta,
+  race: initMeta.race,
+  racePhase: initMeta.race.activeSession ? initMeta.race.activeSession.phase : 'idle',
+  raceMatchPreview: null,
+  raceLastSettledSession: null,
+  raceLastResult: null,
+  raceSelectedOrderId: null,
+  showRaceModal: false,
+  showRaceShop: false,
 
   pendingQueue: [],
   pendingStreetRewards: [],
@@ -157,4 +166,5 @@ export const useGameStore = create<GameStoreState>((...args) => ({
   ...createBoardSlice(...args),
   ...createEconomySlice(...args),
   ...createDebugSlice(...args),
+  ...createRaceSlice(...args),
 }));

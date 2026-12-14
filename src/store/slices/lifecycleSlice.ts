@@ -27,6 +27,8 @@ import {
   migrateRunSnapshot,
   normalizeBoardIceCountdowns,
   recordSeasonRunStart,
+  settleRaceState,
+  softResetRaceSeason,
 } from '../../engine';
 import { audioManager } from '../../audio/audioManager';
 import {
@@ -105,6 +107,49 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       ? clampTierToBand(activeSeason.selectedTier, activeSeason.band)
       : activeSeason.selectedTier;
 
+    // Race state hydration:
+    // 1. Season rollover soft-resets ratings (U5) and voids any unfinished previous-season race (P1-7)
+    //    WITHOUT deducting new-season Elo or consuming new-season daily count.
+    // 2. Same-season timed-mode disconnect is auto-abandoned (§4.5).
+    let hydratedRace = rollover.settledSummary ? softResetRaceSeason(meta.race) : meta.race;
+    let raceHydrateChanged = Boolean(rollover.settledSummary);
+    let crossSeasonRaceVoided = false;
+    if (
+      hydratedRace.activeSession &&
+      hydratedRace.activeSession.config.seasonId !== activeSeason.seasonId
+    ) {
+      hydratedRace = {
+        ...hydratedRace,
+        activeRace: null,
+        activeSession: null,
+      };
+      crossSeasonRaceVoided = true;
+      raceHydrateChanged = true;
+    }
+    let timedAbandonedResult = null;
+    if (
+      hydratedRace.activeSession &&
+      hydratedRace.activeSession.config.matchMode === 'timed' &&
+      hydratedRace.activeSession.phase !== 'settled'
+    ) {
+      const abandonRes = settleRaceState({
+        saveState: hydratedRace,
+        session: hydratedRace.activeSession,
+        abandoned: true,
+        activeSeasonBand: activeSeason.band,
+        grantTokensFn: () => false,
+      });
+      hydratedRace = abandonRes.nextSaveState;
+      timedAbandonedResult = abandonRes.result;
+      raceHydrateChanged = true;
+    }
+
+    const hydratedRacePhase = hydratedRace.activeSession
+      ? hydratedRace.activeSession.phase
+      : 'idle';
+    // P1-9: If reloading during licensePick, reopen RaceModal immediately so resume/abandon is never stranded
+    const shouldReopenRaceModal = hydratedRacePhase === 'licensePick';
+
     set({
       unlockedDifficultyTier: meta.unlockedDifficultyTier,
       selectedDifficultyTier: effectiveSelectedTier,
@@ -121,13 +166,27 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       lastSelectedLicenseId: meta.lastSelectedLicenseId ?? null,
       hasCompletedFirstLicensePick: Boolean(meta.hasCompletedFirstLicensePick),
       licenseMeta: meta.licenseMeta,
+      race: hydratedRace,
+      racePhase: hydratedRacePhase,
+      showRaceModal: shouldReopenRaceModal,
+      ...(timedAbandonedResult
+        ? {
+            raceLastResult: timedAbandonedResult,
+            lastActionToast: '週末計時賽中斷視為棄賽，已自動結算。',
+          }
+        : crossSeasonRaceVoided
+          ? {
+              lastActionToast: '已換季，上一季未完成之檢定已自動作廢。',
+            }
+          : {}),
       showSeasonSummary: Boolean(rollover.settledSummary),
     });
 
-    if (rollover.changed) {
+    if (rollover.changed || raceHydrateChanged) {
       saveMetaRetention(
         buildMetaRetentionFromState(get(), {
           season: activeSeason,
+          race: hydratedRace,
           selectedDifficultyTier: effectiveSelectedTier,
         })
       );
@@ -708,15 +767,27 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
     const nextSelectedTier = res.season.band
       ? clampTierToBand(res.season.selectedTier, res.season.band)
       : res.season.selectedTier;
+    const nextRace = res.settledSummary ? softResetRaceSeason(state.race) : state.race;
+    const voidedRaceUi = Boolean(res.settledSummary);
     set({
       season: res.season,
       selectedDifficultyTier: nextSelectedTier,
-      ...(res.settledSummary ? { showSeasonSummary: true } : {}),
+      race: nextRace,
+      ...(voidedRaceUi
+        ? {
+            showSeasonSummary: true,
+            racePhase: 'idle',
+            raceMatchPreview: null,
+            showRaceModal: false,
+            showRaceShop: false,
+          }
+        : {}),
     });
     saveMetaRetention(
       buildMetaRetentionFromState(get(), {
         season: res.season,
         selectedDifficultyTier: nextSelectedTier,
+        race: nextRace,
       })
     );
     return Boolean(res.settledSummary);

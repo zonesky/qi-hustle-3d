@@ -9,10 +9,12 @@ import {
 import { useGameStore } from './store/useGameStore';
 import { CornerHud } from './ui/CornerHud';
 import { DebugOverlay } from './ui/DebugOverlay';
+import { RaceWorldOverlay } from './ui/RaceWorldOverlay';
 import { WorldAnchorsOverlay } from './ui/WorldAnchorsOverlay';
 import { DayGuideModal } from './ui/modals/DayGuideModal';
 import { DialogueModal } from './ui/modals/DialogueModal';
 import { GachaDressingModal } from './ui/modals/GachaDressingModal';
+import { RaceModal } from './ui/modals/RaceModal';
 import { RecipeBookModal } from './ui/modals/RecipeBookModal';
 import { SeasonSelectModal } from './ui/modals/SeasonSelectModal';
 import { SeasonSummaryModal } from './ui/modals/SeasonSummaryModal';
@@ -54,6 +56,14 @@ export function App() {
   const selectedOrderId = useGameStore((s) => s.selectedOrderId);
   const showGachaDressing = useGameStore((s) => s.showGachaDressing);
   const characterLoadouts = useGameStore((s) => s.characterLoadouts);
+  const racePhase = useGameStore((s) => s.racePhase);
+  const raceActiveSession = useGameStore((s) => s.race.activeSession);
+  const isRacing = racePhase === 'racing' && Boolean(raceActiveSession);
+  const displayBoard = isRacing && raceActiveSession ? raceActiveSession.board : board;
+  const displayRows = isRacing && raceActiveSession ? raceActiveSession.rows : rows;
+  const displayCols = isRacing && raceActiveSession ? raceActiveSession.cols : cols;
+  const displayOrders = isRacing && raceActiveSession ? raceActiveSession.orders : orders;
+  const displayJokers = isRacing && raceActiveSession ? raceActiveSession.jokers : jokers;
 
   const previewCells = useMemo(() => {
     if (!selectedOrderId) return null;
@@ -98,13 +108,49 @@ export function App() {
     if (!host) return;
 
     const controller = new DioramaGameController(host, {
-      onTapCell: (row, col) => useGameStore.getState().tapCell(row, col),
-      onDropCell: (fr, fc, tr, tc) => useGameStore.getState().dropItem(fr, fc, tr, tc),
-      onRecycleCell: (row, col) => useGameStore.getState().recycleItem(row, col),
-      onSubmitOrder: (orderId, preferredCell) =>
-        useGameStore.getState().submitOrder(orderId, preferredCell),
+      onTapCell: (row, col) => {
+        const s = useGameStore.getState();
+        if (s.racePhase === 'racing' && s.race.activeSession) {
+          s.raceTapCell(row, col);
+        } else {
+          s.tapCell(row, col);
+        }
+      },
+      onDropCell: (fr, fc, tr, tc) => {
+        const s = useGameStore.getState();
+        if (s.racePhase === 'racing' && s.race.activeSession) {
+          s.raceDropItem(fr, fc, tr, tc);
+        } else {
+          s.dropItem(fr, fc, tr, tc);
+        }
+      },
+      onRecycleCell: (row, col) => {
+        const s = useGameStore.getState();
+        if (s.racePhase === 'racing' && s.race.activeSession) {
+          s.raceRecycleItem(row, col);
+        } else {
+          s.recycleItem(row, col);
+        }
+      },
+      onSubmitOrder: (orderId, preferredCell) => {
+        const s = useGameStore.getState();
+        if (s.racePhase === 'racing' && s.race.activeSession) {
+          s.raceSubmitOrder(orderId, preferredCell);
+        } else {
+          s.submitOrder(orderId, preferredCell);
+        }
+      },
       onSelectOrder: (orderId) => {
         const s = useGameStore.getState();
+        if (s.racePhase === 'racing' && s.race.activeSession) {
+          if (!orderId) return;
+          const ord = s.race.activeSession.orders.find((o) => o.id === orderId);
+          if (ord && !ord.errand && canFulfillOrder(s.race.activeSession.board, ord).canFulfill) {
+            s.raceSubmitOrder(orderId);
+            controllerRef.current?.triggerOrderDeliveryFx(orderId);
+          }
+          return;
+        }
         if (!orderId) {
           s.setSelectedOrderId(null);
           return;
@@ -132,6 +178,7 @@ export function App() {
         useGameStore.getState().reorderJokers(fromIdx, toIdx),
       onHoverJoker: (idx) => setHoveredJokerIndex(idx),
       onOpenGacha: () => useGameStore.getState().setShowGachaDressing(true, 'gacha'),
+      onOpenRace: () => useGameStore.getState().openRaceLobby(),
       onAnchorsUpdate: handleAnchorsUpdate,
       onWebGLFailed: () => setWebglFailed(true),
     });
@@ -144,36 +191,45 @@ export function App() {
     };
   }, [handleAnchorsUpdate]);
 
-  // Sync game state to 3D diorama scene
+  // Sync game state to 3D diorama scene (automatically switches to isolated Race board when racing)
   useEffect(() => {
     controllerRef.current?.syncState({
-      board,
-      rows,
-      cols,
+      board: displayBoard,
+      rows: displayRows,
+      cols: displayCols,
       starterId,
-      orders,
-      jokers,
+      orders: displayOrders,
+      jokers: displayJokers,
       maxJokerSlots,
-      isFeverActive: phase === 'FEVER_ACTIVE',
+      isFeverActive: isRacing
+        ? (raceActiveSession?.feverRemainingMs ?? 0) > 0
+        : phase === 'FEVER_ACTIVE',
       lastMergeFxId: lastMergeFx?.id ?? 0,
       lastMergeCoord: lastMergeFx ? { row: lastMergeFx.row, col: lastMergeFx.col } : null,
-      inspectedCoord: inspectedTarget
-        ? { row: inspectedTarget.row, col: inspectedTarget.col }
-        : null,
-      hintPair,
-      previewCells,
-      iceSpreadAnim,
+      inspectedCoord:
+        !isRacing && inspectedTarget
+          ? { row: inspectedTarget.row, col: inspectedTarget.col }
+          : null,
+      hintPair: isRacing ? null : hintPair,
+      previewCells: isRacing ? null : previewCells,
+      iceSpreadAnim: isRacing ? null : iceSpreadAnim,
       characterLoadouts,
-      isInputLocked: Boolean(iceSpreadAnim),
+      raceOpponentCharId:
+        isRacing && raceActiveSession?.config.opponent.kind === 'cpu'
+          ? raceActiveSession.config.opponent.characterId
+          : null,
+      isInputLocked: !isRacing && Boolean(iceSpreadAnim),
     });
   }, [
-    board,
-    rows,
-    cols,
+    displayBoard,
+    displayRows,
+    displayCols,
     starterId,
-    orders,
-    jokers,
+    displayOrders,
+    displayJokers,
     maxJokerSlots,
+    isRacing,
+    raceActiveSession,
     phase,
     lastMergeFx,
     iceSpreadAnim,
@@ -182,6 +238,32 @@ export function App() {
     previewCells,
     characterLoadouts,
   ]);
+
+  // Race timer & race Fever countdown loop (P0-2 & P1-4)
+  const raceFeverActive = (raceActiveSession?.feverRemainingMs ?? 0) > 0;
+  const raceNeedsTick =
+    isRacing && (raceActiveSession?.config.matchMode === 'timed' || raceFeverActive);
+  useEffect(() => {
+    if (!raceNeedsTick) return;
+    let last = performance.now();
+    let raf = 0;
+    const step = (now: number) => {
+      const dt = now - last;
+      last = now;
+      useGameStore.getState().tickRaceTimer(dt);
+      const cur = useGameStore.getState();
+      const s = cur.race.activeSession;
+      if (
+        cur.racePhase === 'racing' &&
+        s &&
+        (s.config.matchMode === 'timed' || s.feverRemainingMs > 0)
+      ) {
+        raf = requestAnimationFrame(step);
+      }
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [raceNeedsTick]);
 
   // Fever timer loop
   useEffect(() => {
@@ -261,11 +343,16 @@ export function App() {
         onOrderDelivered={(orderId) => controllerRef.current?.triggerOrderDeliveryFx(orderId)}
       />
 
+      {/* Diegetic In-Race World HUD (3D-Anchored Milestone Wooden Tag & Dual Progress Strips) */}
+      <RaceWorldOverlay anchors={anchors} />
+
       {/* Ultra-Minimal Floating Corner HUD */}
-      <CornerHud
-        isDebugEnabled={isDebugEnabled}
-        onToggleDebug={() => setDebugDrawerOpen((v) => !v)}
-      />
+      {!isRacing && (
+        <CornerHud
+          isDebugEnabled={isDebugEnabled}
+          onToggleDebug={() => setDebugDrawerOpen((v) => !v)}
+        />
+      )}
 
       {/* Handcrafted Papercraft Modals */}
       <TitleShutterModal />
@@ -276,6 +363,7 @@ export function App() {
       <StageSettleModal />
       <ShopModal />
       <GachaDressingModal />
+      <RaceModal />
       <RecipeBookModal />
       <DayGuideModal />
 
