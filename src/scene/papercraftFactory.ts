@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { getAssetEntry, shouldRenderRealAsset } from '../data/assetsManifest';
+import { CHARACTER_RIGS, COSMETIC_ITEMS_BY_ID } from '../data/gacha';
+import type { CharacterLoadout, CosmeticSlot } from '../types/cosmetics';
 
 const textureCache = new Map<string, THREE.Texture>();
 const silhouetteCache = new Map<string, THREE.CanvasTexture>();
@@ -1041,6 +1043,246 @@ export function createBlockedRouteVisual(from: THREE.Vector3, to: THREE.Vector3)
   barB.position.set(to.x, y + 0.015, to.z);
   barB.rotation.y = -Math.PI / 4;
   group.add(barB);
+
+  return group;
+}
+
+const cosmeticTextureCache = new Map<string, THREE.Texture>();
+const cosmeticTextureLoader = new THREE.TextureLoader();
+
+function getCosmeticTexture(assetPath: string): THREE.Texture {
+  const existing = cosmeticTextureCache.get(assetPath);
+  if (existing) return existing;
+  const tex = cosmeticTextureLoader.load(assetPath);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  cosmeticTextureCache.set(assetPath, tex);
+  return tex;
+}
+
+const SLOT_Z_OFFSET: Record<CosmeticSlot, number> = {
+  mount: -0.045,
+  aura_back: -0.032,
+  outfit: 0.045,
+  expression: 0.055,
+  face_acc: 0.065,
+  headgear: 0.075,
+  held_prop: 0.085,
+  pet_follower: 0.095,
+};
+
+const SLOT_BASE_SIZE_RATIO: Record<CosmeticSlot, number> = {
+  mount: 0.72,
+  aura_back: 0.92,
+  outfit: 0.62,
+  expression: 0.36,
+  face_acc: 0.34,
+  headgear: 0.56,
+  held_prop: 0.48,
+  pet_follower: 0.48,
+};
+
+/**
+ * Builds a 3D papercraft cosmetic layer group aligned strictly to `CHARACTER_RIGS[charId]`
+ * so equipped wardrobe items reflect live on 3D standees (§4.9, §9-5).
+ */
+export function createCosmeticsOverlayGroup(params: {
+  characterId: string;
+  loadout: CharacterLoadout | undefined;
+  standeeWidth: number;
+  standeeHeight: number;
+  tiltX?: number;
+  suppressExpression?: boolean;
+}): THREE.Group {
+  const {
+    characterId,
+    loadout,
+    standeeWidth,
+    standeeHeight,
+    tiltX = -0.08,
+    suppressExpression = false,
+  } = params;
+  const group = new THREE.Group();
+  group.name = 'cosmetics_overlay';
+  const rig = CHARACTER_RIGS[characterId];
+  if (!rig || !loadout) return group;
+
+  for (const [slotKey, itemId] of Object.entries(loadout.equipped)) {
+    if (!itemId) continue;
+    const slot = slotKey as CosmeticSlot;
+    if (suppressExpression && slot === 'expression') continue;
+    const item = COSMETIC_ITEMS_BY_ID[itemId];
+    if (!item) continue;
+    const anchor = rig.anchors[slot];
+    if (!anchor) continue;
+
+    const tex = getCosmeticTexture(item.assetPath);
+    const baseRatio = item.replacesBaseBody ? 0.72 : SLOT_BASE_SIZE_RATIO[slot];
+    const scale = anchor.scale ?? 1.0;
+    const planeW = standeeWidth * baseRatio * scale;
+    const planeH = planeW;
+
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      alphaTest: 0.05,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(planeW, planeH), mat);
+
+    const normX = (anchor.x - rig.pivot.x) / 256;
+    const normY = (rig.pivot.y - anchor.y) / rig.pivot.y;
+    mesh.position.set(
+      normX * standeeWidth,
+      Math.max(0.12, normY * standeeHeight),
+      SLOT_Z_OFFSET[slot]
+    );
+    mesh.rotation.x = tiltX;
+    if (anchor.rotation) {
+      mesh.rotation.z = -(anchor.rotation * Math.PI) / 180;
+    }
+    group.add(mesh);
+  }
+
+  return group;
+}
+
+/**
+ * Physical 3D handcrafted papercraft Gacha Machine ("機緣販賣機") standing beside the tea counter (§7.1, §9-1).
+ */
+export function createPapercraftGachaMachine(): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'gacha_machine';
+  group.userData = { interactiveKind: 'gacha_machine' };
+
+  const crimsonMat = new THREE.MeshStandardMaterial({ color: 0xc9493b, roughness: 0.68 });
+  const creamMat = new THREE.MeshStandardMaterial({ color: 0xfff3de, roughness: 0.75 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x4a3525, roughness: 0.82 });
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: 0xf4b942,
+    roughness: 0.42,
+    metalness: 0.25,
+  });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0xfff8ee,
+    transparent: true,
+    opacity: 0.36,
+    roughness: 0.2,
+    metalness: 0.05,
+  });
+
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.14, 0.86), trimMat);
+  base.position.y = 0.07;
+  base.castShadow = true;
+  base.receiveShadow = true;
+  group.add(base);
+
+  const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.92, 0.76), crimsonMat);
+  lowerBody.position.y = 0.60;
+  lowerBody.castShadow = true;
+  lowerBody.receiveShadow = true;
+  group.add(lowerBody);
+
+  const frontPanel = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.62, 0.06), creamMat);
+  frontPanel.position.set(0, 0.58, 0.38);
+  group.add(frontPanel);
+
+  const crankBase = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.06, 14), goldMat);
+  crankBase.rotation.x = Math.PI / 2;
+  crankBase.position.set(0, 0.66, 0.42);
+  group.add(crankBase);
+
+  const crankHandle = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.055, 0.08), trimMat);
+  crankHandle.position.set(0, 0.66, 0.46);
+  crankHandle.rotation.z = 0.35;
+  group.add(crankHandle);
+
+  const chute = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.20, 0.08), trimMat);
+  chute.position.set(0, 0.38, 0.40);
+  group.add(chute);
+
+  const midTrim = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.09, 0.84), goldMat);
+  midTrim.position.y = 1.09;
+  midTrim.castShadow = true;
+  group.add(midTrim);
+
+  const globe = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.72, 0.68), glassMat);
+  globe.position.y = 1.49;
+  group.add(globe);
+
+  for (const sx of [-0.38, 0.38]) {
+    for (const sz of [-0.33, 0.33]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.74, 0.06), trimMat);
+      post.position.set(sx, 1.49, sz);
+      group.add(post);
+    }
+  }
+
+  const capsuleColors = [0xf4b942, 0xe85d4a, 0x8cd790, 0xa8d8ea, 0xffb3c6, 0xefe3f7];
+  const capsuleOffsets: Array<[number, number, number]> = [
+    [-0.18, 1.28, 0.12],
+    [0.16, 1.28, 0.14],
+    [0.0, 1.28, -0.10],
+    [-0.14, 1.46, -0.06],
+    [0.14, 1.48, 0.02],
+    [0.0, 1.56, 0.12],
+    [-0.02, 1.62, -0.10],
+  ];
+  capsuleOffsets.forEach(([cx, cy, cz], idx) => {
+    const cap = new THREE.Mesh(
+      new THREE.SphereGeometry(0.115, 10, 8),
+      new THREE.MeshStandardMaterial({
+        color: capsuleColors[idx % capsuleColors.length],
+        roughness: 0.45,
+      })
+    );
+    cap.position.set(cx, cy, cz);
+    group.add(cap);
+  });
+
+  const capRoof = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.14, 0.84), crimsonMat);
+  capRoof.position.y = 1.92;
+  capRoof.castShadow = true;
+  group.add(capRoof);
+
+  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 10), goldMat);
+  finial.position.y = 2.06;
+  finial.castShadow = true;
+  group.add(finial);
+
+  const noticeCanvas = document.createElement('canvas');
+  noticeCanvas.width = 256;
+  noticeCanvas.height = 96;
+  const ctx = noticeCanvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#FFF3C4';
+    ctx.fillRect(0, 0, 256, 96);
+    ctx.strokeStyle = '#4A3525';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(4, 4, 248, 88);
+    ctx.fillStyle = '#4A3525';
+    ctx.font = '900 34px "Noto Sans TC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('機緣販賣機', 128, 36);
+    ctx.font = '700 20px "Noto Sans TC", sans-serif';
+    ctx.fillStyle = '#8C5E35';
+    ctx.fillText('機率公開・童叟無欺', 128, 70);
+  }
+  const noticeTex = new THREE.CanvasTexture(noticeCanvas);
+  noticeTex.colorSpace = THREE.SRGBColorSpace;
+  const noticeMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.74, 0.28),
+    new THREE.MeshBasicMaterial({ map: noticeTex })
+  );
+  noticeMesh.position.set(0, 1.92, 0.43);
+  group.add(noticeMesh);
+
+  group.traverse((obj) => {
+    obj.userData.interactiveKind = 'gacha_machine';
+  });
 
   return group;
 }

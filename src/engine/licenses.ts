@@ -24,7 +24,7 @@ import type { DifficultyBand } from '../types/season';
 import { shuffleArray } from './prng';
 import { clampTierToBand, currentSeasonId, featureGate, isDifficultyBand } from './season';
 
-export const CURRENT_RUN_SCHEMA_VERSION = 4;
+export const CURRENT_RUN_SCHEMA_VERSION = 5;
 
 const PHASE1_SET = new Set<string>(PHASE1_LICENSE_IDS);
 const PHASE2_SET = new Set<string>(PHASE2_LICENSE_IDS);
@@ -437,7 +437,11 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
 
   const fallbackSeasonId = currentSeasonId(now);
 
-  if (snap.schemaVersion === CURRENT_RUN_SCHEMA_VERSION || snap.schemaVersion === 3) {
+  if (
+    snap.schemaVersion === CURRENT_RUN_SCHEMA_VERSION ||
+    snap.schemaVersion === 4 ||
+    snap.schemaVersion === 3
+  ) {
     const licenseId = isLicenseId(snap.licenseId)
       ? snap.licenseId
       : mapLegacyStarterToLicenseId(snap.starterId);

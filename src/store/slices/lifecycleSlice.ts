@@ -113,6 +113,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       tierAtDayStart: effectiveSelectedTier,
       bandAtDayStart: activeSeason.band,
       seasonIdAtDayStart: activeSeason.seasonId,
+      gacha: meta.gacha,
       gachaTickets: meta.gachaTickets,
       ownedCosmeticIds: meta.ownedCosmeticIds,
       characterLoadouts: meta.characterLoadouts,
@@ -697,7 +698,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
     set((state) => ({
       showGachaDressing: open,
       gachaDefaultTab: open && defaultTab ? defaultTab : state.gachaDefaultTab,
-      lastGachaPull: open ? state.lastGachaPull : null,
+      lastGachaPullBatch: open ? state.lastGachaPullBatch : null,
     })),
 
   ensureSeasonRollover: (now, options) => {
@@ -766,6 +767,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       showStarterSelect: true,
       activeEpisode: null,
       activeDayGuideDay: null,
+      gachaTickets: nextSeason.band ? state.gacha.tokensByBand[nextSeason.band] ?? 0 : 0,
     });
     return true;
   },

@@ -29,6 +29,7 @@ export interface DragInteractionHost {
   jokerShelfGroup: THREE.Group;
   customersGroup: THREE.Group;
   recycleBinGroup: THREE.Group;
+  gachaMachineGroup: () => THREE.Group | null;
   effectsGroup: THREE.Group;
   cellVisuals: Map<string, CellVisualState>;
   customerMeshes: Map<string, CustomerVisualState>;
@@ -60,7 +61,7 @@ export class DioramaDragController {
   private activePointerId: number | null = null;
   private pointerStartX = 0;
   private pointerStartY = 0;
-  private pointerDownKind: 'cell' | 'joker' | 'customer' | null = null;
+  private pointerDownKind: 'cell' | 'joker' | 'customer' | 'gacha' | null = null;
   private pointerDownCell: GridCoord | null = null;
   private pointerDownJokerIndex: number | null = null;
   private pointerDownOrderId: string | null = null;
@@ -160,6 +161,13 @@ export class DioramaDragController {
 
   private isRayOverRecycleBin(): boolean {
     const hits = this.raycaster.intersectObjects(this.host.recycleBinGroup.children, true);
+    return hits.length > 0;
+  }
+
+  private pickGachaMachineFromRay(): boolean {
+    const group = this.host.gachaMachineGroup();
+    if (!group) return false;
+    const hits = this.raycaster.intersectObjects(group.children, true);
     return hits.length > 0;
   }
 
@@ -414,6 +422,11 @@ export class DioramaDragController {
     if (orderId) {
       this.pointerDownKind = 'customer';
       this.pointerDownOrderId = orderId;
+      return;
+    }
+
+    if (this.pickGachaMachineFromRay()) {
+      this.pointerDownKind = 'gacha';
     }
   };
 
@@ -593,6 +606,8 @@ export class DioramaDragController {
         this.host.callbacks.onSelectOrder(this.pointerDownOrderId);
       } else if (this.pointerDownKind === 'joker' && this.pointerDownJokerIndex !== null) {
         this.host.callbacks.onHoverJoker(this.pointerDownJokerIndex);
+      } else if (this.pointerDownKind === 'gacha') {
+        this.host.callbacks.onOpenGacha();
       } else {
         this.host.callbacks.onHoverJoker(null);
         this.host.callbacks.onSelectOrder(null);

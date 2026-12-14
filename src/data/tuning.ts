@@ -1,3 +1,4 @@
+import type { Rarity } from '../types/cosmetics';
 import type { DifficultyBand, FeatureId } from '../types/season';
 import tuningRaw from './tuning.json';
 
@@ -275,3 +276,42 @@ export const SEASON_TUNING: {
     expertAtOrAboveClearDay: 7,
   },
 };
+
+export interface GachaTuningConfig {
+  readonly ratesByBand: Record<DifficultyBand, Record<Rarity, number>>;
+  readonly featuredRate: number;
+  readonly srPityByBand: Record<DifficultyBand, number>;
+  readonly ssrPityByBand: Record<DifficultyBand, number>;
+  readonly pullCostTokens: number;
+  readonly tenPullCostTokens: number;
+  readonly duplicateShards: Record<Rarity, number>;
+  readonly shardExchangePrice: Record<Exclude<Rarity, 'N'>, number>;
+  readonly dailyClearTokens: number;
+  readonly pullHistoryCap: number;
+}
+
+export const GACHA_TUNING: GachaTuningConfig = {
+  ratesByBand: {
+    novice: { N: 44, R: 35, SR: 17, SSR: 4 },
+    normal: { N: 40, R: 35, SR: 20, SSR: 5 },
+    expert: { N: 37, R: 34, SR: 23, SSR: 6 },
+  },
+  featuredRate: 0.5,
+  srPityByBand: { novice: 10, normal: 10, expert: 10 },
+  ssrPityByBand: { novice: 40, normal: 50, expert: 60 },
+  pullCostTokens: 1,
+  tenPullCostTokens: 10,
+  duplicateShards: { N: 1, R: 3, SR: 10, SSR: 30 },
+  shardExchangePrice: { R: 30, SR: 100, SSR: 300 },
+  dailyClearTokens: 1,
+  pullHistoryCap: 200,
+};
+
+// Runtime assertion: every band's disclosed rarity rates must sum to exactly 100% (§4.2)
+for (const band of ['novice', 'normal', 'expert'] as const) {
+  const rates = GACHA_TUNING.ratesByBand[band];
+  const total = rates.N + rates.R + rates.SR + rates.SSR;
+  if (Math.abs(total - 100) > 1e-6) {
+    throw new Error(`GACHA_TUNING.ratesByBand.${band} must sum to 100, got ${total}`);
+  }
+}

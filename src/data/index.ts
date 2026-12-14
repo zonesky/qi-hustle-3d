@@ -9,6 +9,7 @@ export * from './licenses';
 export * from './jokers';
 export * from './stages';
 export * from './gacha';
+export * from './gachaPools';
 export * from './narrative';
 export * from './tuning';
 export * from './guides';

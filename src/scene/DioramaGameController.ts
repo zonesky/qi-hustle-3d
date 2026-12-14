@@ -4,6 +4,7 @@ import { canFulfillOrder } from '../engine';
 import type { BoardCell, StarterId } from '../types/board';
 import {
   clearAndDisposeGroup,
+  createCosmeticsOverlayGroup,
   createDieCutPapercraftMesh,
   createWoodenStandBase,
   disposeObject3D,
@@ -23,6 +24,7 @@ import {
 import {
   CELL_SIZE,
   CELL_STEP,
+  mapCustomerToCharacterId,
   mapCustomerToStandeeKey,
   type CellVisualState,
   type CustomerVisualState,
@@ -54,6 +56,8 @@ export class DioramaGameController {
   private effectsGroup = new THREE.Group();
 
   private boboGroup: THREE.Group | null = null;
+  private boboCosmeticsGroup: THREE.Group | null = null;
+  private gachaMachineGroup: THREE.Group | null = null;
   private lanternGroups: THREE.Group[] = [];
   private dustPoints: THREE.Points | null = null;
   private lanternLight: THREE.PointLight | null = null;
@@ -66,6 +70,8 @@ export class DioramaGameController {
   private recycleGlowRing: THREE.Mesh | null = null;
   private recycleBinWorldPos = new THREE.Vector3(3.6, 0.4, 2.4);
   private boboWorldPos = new THREE.Vector3(-3.1, 2.08, -4.52);
+  private gachaMachineWorldPos = new THREE.Vector3(2.96, 2.25, -3.52);
+  private loadoutsSignature = '';
   private isPortraitLayout = false;
 
   private dragController: DioramaDragController;
@@ -116,6 +122,7 @@ export class DioramaGameController {
       jokerShelfGroup: this.jokerShelfGroup,
       customersGroup: this.customersGroup,
       recycleBinGroup: this.recycleBinGroup,
+      gachaMachineGroup: () => this.gachaMachineGroup,
       effectsGroup: this.effectsGroup,
       cellVisuals: this.cellVisuals,
       customerMeshes: this.customerMeshes,
@@ -171,6 +178,8 @@ export class DioramaGameController {
     const stage = buildEnvironmentStage(this.shopStageGroup);
     this.boboGroup = stage.boboGroup;
     this.boboWorldPos.copy(stage.boboWorldPos);
+    this.gachaMachineGroup = stage.gachaMachineGroup;
+    this.gachaMachineWorldPos.copy(stage.gachaMachineWorldPos);
     this.lanternGroups = stage.lanternGroups;
     this.dustPoints = stage.dustPoints;
 
@@ -235,6 +244,7 @@ export class DioramaGameController {
       hintPair,
       previewCells,
       iceSpreadAnim,
+      characterLoadouts,
       isInputLocked,
     } = params;
 
@@ -448,15 +458,39 @@ export class DioramaGameController {
       }
     }
 
+    // Sync Bobo's equipped cosmetics onto her 3D standee (§4.9, §9-5)
+    const lSig = characterLoadouts ? JSON.stringify(characterLoadouts) : '';
+    const loadoutsChanged = lSig !== this.loadoutsSignature;
+    if (loadoutsChanged && this.boboGroup) {
+      this.loadoutsSignature = lSig;
+      if (this.boboCosmeticsGroup) {
+        this.boboGroup.remove(this.boboCosmeticsGroup);
+        disposeObject3D(this.boboCosmeticsGroup);
+        this.boboCosmeticsGroup = null;
+      }
+      if (characterLoadouts?.bobo) {
+        this.boboCosmeticsGroup = createCosmeticsOverlayGroup({
+          characterId: 'bobo',
+          loadout: characterLoadouts.bobo,
+          standeeWidth: 1.62,
+          standeeHeight: 1.88,
+          tiltX: -0.08,
+          suppressExpression: true,
+        });
+        this.boboGroup.add(this.boboCosmeticsGroup);
+      }
+    }
+
     // Sync Customer Standees in front of the counter
-    const oSig = orders
-      .map(
-        (o) =>
-          `${o.id}:${o.customerId}:${canFulfillOrder(board, o).canFulfill ? 1 : 0}:${
-            o.errand ? `${o.errand.kind}:${o.errand.progress}` : ''
-          }`
-      )
-      .join('|');
+    const oSig =
+      orders
+        .map(
+          (o) =>
+            `${o.id}:${o.customerId}:${canFulfillOrder(board, o).canFulfill ? 1 : 0}:${
+              o.errand ? `${o.errand.kind}:${o.errand.progress}` : ''
+            }`
+        )
+        .join('|') + `::${lSig}`;
     if (oSig !== this.ordersSignature) {
       this.ordersSignature = oSig;
       clearAndDisposeGroup(this.customersGroup);
@@ -479,6 +513,21 @@ export class DioramaGameController {
         });
         standee.position.y = 0.055;
         group.add(standee);
+
+        const charId = mapCustomerToCharacterId(order.customerId);
+        if (charId && characterLoadouts?.[charId]) {
+          const cosmeticsOverlay = createCosmeticsOverlayGroup({
+            characterId: charId,
+            loadout: characterLoadouts[charId],
+            standeeWidth: 1.12,
+            standeeHeight: 1.32,
+            tiltX: -0.14,
+            suppressExpression: true,
+          });
+          cosmeticsOverlay.position.y = 0.055;
+          group.add(cosmeticsOverlay);
+        }
+
         group.userData = { orderId: order.id };
 
         this.customersGroup.add(group);
@@ -659,6 +708,7 @@ export class DioramaGameController {
         )
       ),
       bobo: this.projectToScreen(this.boboWorldPos),
+      gachaMachine: this.projectToScreen(this.gachaMachineWorldPos),
       isPortrait: this.isPortraitLayout,
       blockedHint,
     });
