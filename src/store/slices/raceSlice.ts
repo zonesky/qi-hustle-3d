@@ -1,8 +1,10 @@
 import { audioManager } from '../../audio/audioManager';
+import { SPAWNERS_BY_ID } from '../../data';
 import {
   applyRaceAction,
   createInitialRaceSession,
   createRaceMatchConfig,
+  grantGachaTokens,
   settleRaceState,
 } from '../../engine';
 import type { GridCoord, LicenseId } from '../../types/board';
@@ -52,11 +54,29 @@ function finalizeSessionIfSettled(
   abandoned = false
 ): RaceResult | null {
   const state = get();
+  let nextGacha = state.gacha;
+  let nextGachaTickets = state.gachaTickets;
+
+  // Compute token grant purely so race settlement + gacha tokens persist in ONE atomic write (P1-6)
   const settleRes = settleRaceState({
     saveState: state.race,
     session,
     abandoned,
-    grantTokensFn: (band, amount, source) => get().grantTokens(band, amount, source),
+    activeSeasonBand: state.season.band,
+    grantTokensFn: (band, amount, source) => {
+      const grantRes = grantGachaTokens(nextGacha, {
+        activeBand: state.season.band,
+        targetBand: band,
+        amount,
+        source,
+      });
+      if (!grantRes.ok) return false;
+      nextGacha = grantRes.nextSaveState;
+      nextGachaTickets = state.season.band
+        ? nextGacha.tokensByBand[state.season.band] ?? 0
+        : 0;
+      return true;
+    },
   });
   const settledSession: RaceSessionState = {
     ...session,
@@ -68,6 +88,8 @@ function finalizeSessionIfSettled(
   }
   set({
     race: settleRes.nextSaveState,
+    gacha: nextGacha,
+    gachaTickets: nextGachaTickets,
     racePhase: 'settled',
     raceMatchPreview: null,
     raceLastSettledSession: settledSession,
@@ -76,7 +98,14 @@ function finalizeSessionIfSettled(
     showRaceShop: false,
     raceSelectedOrderId: null,
   });
-  persistRace(get);
+  // Single atomic localStorage write for BOTH race.recentResults and gacha.tokensByBand
+  saveMetaRetention(
+    buildMetaRetentionFromState(get(), {
+      race: settleRes.nextSaveState,
+      gacha: nextGacha,
+      gachaTickets: nextGachaTickets,
+    })
+  );
   return settleRes.result;
 }
 
@@ -91,15 +120,30 @@ function dispatchRaceAction(
 
   const res = applyRaceAction(session, action);
   if (!res.applied) {
-    if (res.reason === 'STEP_LIMIT_REACHED') {
-      finalizeSessionIfSettled(set, get, session, false);
+    if (res.reason === 'TIME_LIMIT_REACHED') {
+      const limitMs = (session.config.timeLimitSec ?? 180) * 1000;
+      finalizeSessionIfSettled(set, get, { ...session, elapsedMs: limitMs }, false);
+    } else if (res.reason === 'STEP_LIMIT_REACHED') {
+      // P0-3: Step limit reached is a no-op with toast; never forfeit remaining free merges/orders
+      set({ lastActionToast: '步數已用盡！仍可免費合併或交單，或點「結算」結束。' });
+    } else if (res.reason === 'NO_FREE_MOVES') {
+      set({ lastActionToast: '免費整理次數已用完，步數不足無法再移動！' });
     } else if (res.reason === 'BOARD_FULL') {
       set({ lastActionToast: '對戰盤面已滿！請先合併或交付（不扣步）' });
     }
     return false;
   }
 
-  const updated = res.session;
+  let updated = res.session;
+  // P0-2: Unified wall-clock starts strictly when transitioning from licensePick -> racing
+  if (action.type === 'select_license' && updated.phase === 'racing') {
+    updated = {
+      ...updated,
+      startedAtMs: Date.now(),
+      elapsedMs: 0,
+    };
+  }
+
   if (updated.phase === 'settled') {
     finalizeSessionIfSettled(set, get, updated, false);
     return true;
@@ -148,6 +192,7 @@ export const createRaceSlice: GameSliceCreator<RaceSlice> = (set, get) => ({
       isWeekendCup,
       forcedMilestoneId: options?.forcedMilestoneId,
       forcedOpponentProfileId: options?.forcedOpponentProfileId,
+      unlockedLicenseIds: state.licenseMeta.unlockedLicenseIds,
     });
 
     if (!preview) {
@@ -234,11 +279,11 @@ export const createRaceSlice: GameSliceCreator<RaceSlice> = (set, get) => ({
     const state = get();
     const session = state.race.activeSession;
     if (!session || session.phase !== 'licensePick') return false;
-    const elapsedMs = Math.max(0, Date.now() - session.startedAtMs);
+    // License pick time never counts against racing clock (P0-2)
     const ok = dispatchRaceAction(set, get, {
       type: 'select_license',
       licenseId,
-      atMs: elapsedMs,
+      atMs: 0,
     });
     if (ok) {
       audioManager.playSfx('sfx_coin_cascade');
@@ -252,7 +297,8 @@ export const createRaceSlice: GameSliceCreator<RaceSlice> = (set, get) => ({
     const session = state.race.activeSession;
     if (!session || session.phase !== 'racing') return;
     const cell = session.board[row]?.[col];
-    if (!cell || !cell.itemId) return;
+    // P0-3: Only spawners respond to tap_spawner; non-spawner taps are safe no-ops
+    if (!cell || !cell.itemId || !SPAWNERS_BY_ID[cell.itemId]) return;
     const elapsedMs = Math.max(0, Date.now() - session.startedAtMs);
     const ok = dispatchRaceAction(set, get, {
       type: 'tap_spawner',
@@ -368,13 +414,46 @@ export const createRaceSlice: GameSliceCreator<RaceSlice> = (set, get) => ({
     const state = get();
     const session = state.race.activeSession;
     if (!session || session.phase !== 'racing') return;
-    if (session.config.matchMode !== 'timed' || !session.config.timeLimitSec) return;
-    const nextElapsed = session.elapsedMs + Math.max(0, deltaMs);
+    const safeDelta = Math.max(0, deltaMs);
+
+    // P1-4: Tick race Fever countdown in ALL match modes (steps & timed)
+    let nextFeverRemainingMs = session.feverRemainingMs;
+    let nextFeverFreeSpawnsLeft = session.feverFreeSpawnsLeft;
+    if (nextFeverRemainingMs > 0) {
+      nextFeverRemainingMs = Math.max(0, nextFeverRemainingMs - safeDelta);
+      if (nextFeverRemainingMs === 0) {
+        nextFeverFreeSpawnsLeft = 0;
+      }
+    }
+
+    const isTimed = session.config.matchMode === 'timed' && Boolean(session.config.timeLimitSec);
+    if (!isTimed) {
+      if (nextFeverRemainingMs === session.feverRemainingMs) return;
+      set({
+        race: {
+          ...state.race,
+          activeSession: {
+            ...session,
+            feverRemainingMs: nextFeverRemainingMs,
+            feverFreeSpawnsLeft: nextFeverFreeSpawnsLeft,
+          },
+        },
+      });
+      return;
+    }
+
+    // P0-2: Single unified wall-clock for timed mode (matches dispatchRaceAction)
+    const nextElapsed =
+      session.startedAtMs > 0
+        ? Math.max(session.elapsedMs, Date.now() - session.startedAtMs)
+        : session.elapsedMs + safeDelta;
     const updated: RaceSessionState = {
       ...session,
       elapsedMs: nextElapsed,
+      feverRemainingMs: nextFeverRemainingMs,
+      feverFreeSpawnsLeft: nextFeverFreeSpawnsLeft,
     };
-    if (nextElapsed >= session.config.timeLimitSec * 1000) {
+    if (nextElapsed >= (session.config.timeLimitSec as number) * 1000) {
       finalizeSessionIfSettled(set, get, updated, false);
       return;
     }

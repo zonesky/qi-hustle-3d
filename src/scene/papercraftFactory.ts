@@ -1256,23 +1256,31 @@ export function createPapercraftGachaMachine(): THREE.Group {
   noticeCanvas.width = 256;
   noticeCanvas.height = 96;
   const ctx = noticeCanvas.getContext('2d');
-  if (ctx) {
+  const noticeTex = new THREE.CanvasTexture(noticeCanvas);
+  noticeTex.colorSpace = THREE.SRGBColorSpace;
+  const drawGachaNotice = () => {
+    if (!ctx) return;
     ctx.fillStyle = '#FFF3C4';
     ctx.fillRect(0, 0, 256, 96);
     ctx.strokeStyle = '#4A3525';
     ctx.lineWidth = 8;
     ctx.strokeRect(4, 4, 248, 88);
     ctx.fillStyle = '#4A3525';
-    ctx.font = '900 34px "Noto Sans TC", sans-serif';
+    ctx.font = '900 34px "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Heiti TC", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('機緣販賣機', 128, 36);
-    ctx.font = '700 20px "Noto Sans TC", sans-serif';
+    ctx.font = '700 20px "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Heiti TC", sans-serif';
     ctx.fillStyle = '#8C5E35';
     ctx.fillText('機率公開・童叟無欺', 128, 70);
+  };
+  drawGachaNotice();
+  if (typeof document !== 'undefined' && document.fonts?.ready) {
+    document.fonts.ready.then(() => {
+      drawGachaNotice();
+      noticeTex.needsUpdate = true;
+    });
   }
-  const noticeTex = new THREE.CanvasTexture(noticeCanvas);
-  noticeTex.colorSpace = THREE.SRGBColorSpace;
   const noticeMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(0.74, 0.28),
     new THREE.MeshBasicMaterial({ map: noticeTex })
@@ -1348,12 +1356,16 @@ export function createPapercraftRaceBoard(): THREE.Group {
   roof.castShadow = true;
   group.add(roof);
 
-  // Handcrafted notice canvas ("宗門打工檢定 / 巷口拚翻桌")
+  // Handcrafted notice canvas ("宗門打工檢定 / 巷口拚翻桌") with font-ready redraw to prevent tofu boxes (V-12)
   const boardCanvas = document.createElement('canvas');
   boardCanvas.width = 256;
   boardCanvas.height = 256;
   const ctx = boardCanvas.getContext('2d');
-  if (ctx) {
+  const boardTex = new THREE.CanvasTexture(boardCanvas);
+  boardTex.colorSpace = THREE.SRGBColorSpace;
+  const CJK_FONT = '"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Heiti TC", sans-serif';
+  const drawBoard = () => {
+    if (!ctx) return;
     ctx.fillStyle = '#E5C69B';
     ctx.fillRect(0, 0, 256, 256);
 
@@ -1364,11 +1376,11 @@ export function createPapercraftRaceBoard(): THREE.Group {
     ctx.lineWidth = 6;
     ctx.strokeRect(16, 16, 224, 72);
     ctx.fillStyle = '#4A3525';
-    ctx.font = '900 32px "Noto Sans TC", sans-serif';
+    ctx.font = `900 32px ${CJK_FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('檢定公告欄', 128, 44);
-    ctx.font = '700 18px "Noto Sans TC", sans-serif';
+    ctx.font = `700 18px ${CJK_FONT}`;
     ctx.fillStyle = '#B84A39';
     ctx.fillText('巷口拚翻桌・同盤公平', 128, 72);
 
@@ -1379,9 +1391,9 @@ export function createPapercraftRaceBoard(): THREE.Group {
     ctx.lineWidth = 4;
     ctx.strokeRect(20, 106, 102, 124);
     ctx.fillStyle = '#4A3525';
-    ctx.font = '900 22px "Noto Sans TC", sans-serif';
+    ctx.font = `900 22px ${CJK_FONT}`;
     ctx.fillText('打工檢定', 71, 146);
-    ctx.font = '700 16px "Noto Sans TC", sans-serif';
+    ctx.font = `700 16px ${CJK_FONT}`;
     ctx.fillStyle = '#6E4C32';
     ctx.fillText('同種子開局', 71, 178);
     ctx.fillText('勝贈扭蛋券', 71, 204);
@@ -1393,9 +1405,9 @@ export function createPapercraftRaceBoard(): THREE.Group {
     ctx.lineWidth = 4;
     ctx.strokeRect(134, 112, 102, 118);
     ctx.fillStyle = '#9E3728';
-    ctx.font = '900 22px "Noto Sans TC", sans-serif';
+    ctx.font = `900 22px ${CJK_FONT}`;
     ctx.fillText('週末盃賽', 185, 150);
-    ctx.font = '700 16px "Noto Sans TC", sans-serif';
+    ctx.font = `700 16px ${CJK_FONT}`;
     ctx.fillStyle = '#4A3525';
     ctx.fillText('週六日限時', 185, 184);
     ctx.fillText('全巷同題', 185, 208);
@@ -1406,9 +1418,14 @@ export function createPapercraftRaceBoard(): THREE.Group {
     ctx.arc(71, 114, 7, 0, Math.PI * 2);
     ctx.arc(185, 120, 7, 0, Math.PI * 2);
     ctx.fill();
+  };
+  drawBoard();
+  if (typeof document !== 'undefined' && document.fonts?.ready) {
+    document.fonts.ready.then(() => {
+      drawBoard();
+      boardTex.needsUpdate = true;
+    });
   }
-  const boardTex = new THREE.CanvasTexture(boardCanvas);
-  boardTex.colorSpace = THREE.SRGBColorSpace;
   const faceMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(0.84, 0.86),
     new THREE.MeshBasicMaterial({ map: boardTex })

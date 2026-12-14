@@ -1,5 +1,21 @@
 import { useMemo } from 'react';
 import {
+  AlertTriangle,
+  Award,
+  Calendar,
+  CheckCircle2,
+  Coins,
+  Flag,
+  Handshake,
+  RefreshCw,
+  ScrollText,
+  Store,
+  Swords,
+  Target,
+  Ticket,
+  Trophy,
+} from 'lucide-react';
+import {
   ASSET_MANIFEST,
   CPU_CHARACTER_NAMES,
   CPU_DIALOGUES,
@@ -131,6 +147,7 @@ export function RaceModal() {
   const characterLoadouts = useGameStore((s) => s.characterLoadouts);
 
   const openRaceLobby = useGameStore((s) => s.openRaceLobby);
+  const closeRaceLobby = useGameStore((s) => s.closeRaceLobby);
   const cancelRaceMatchPreview = useGameStore((s) => s.cancelRaceMatchPreview);
   const confirmRaceMatchAndPickLicense = useGameStore((s) => s.confirmRaceMatchAndPickLicense);
   const selectRaceLicense = useGameStore((s) => s.selectRaceLicense);
@@ -155,13 +172,17 @@ export function RaceModal() {
         <div className="w-full max-w-md rounded-2xl border-[3px] border-[#4A3525] bg-[#FFF8EB] p-4 text-[#4A3525] shadow-[0_12px_32px_rgba(74,53,37,0.45)]">
           <div className="flex items-center justify-between border-b-2 border-[#4A3525]/20 pb-2">
             <div>
-              <h2 className="text-base font-black">🏮 檢定法寶貨架（同種子）</h2>
+              <h2 className="flex items-center gap-1.5 text-base font-black">
+                <Store className="h-4 w-4 text-[#B84A39]" />
+                <span>檢定法寶貨架（同種子）</span>
+              </h2>
               <p className="text-xs font-medium text-[#7A593E]">
                 使用對戰專用金幣，不動用主線茶舖存款
               </p>
             </div>
-            <div className="rounded-xl border-2 border-[#4A3525] bg-[#FFE7A0] px-2.5 py-1 text-sm font-black tabular-nums">
-              💰 {activeSession.raceGold}
+            <div className="inline-flex items-center gap-1 rounded-xl border-2 border-[#4A3525] bg-[#FFE7A0] px-2.5 py-1 text-sm font-black tabular-nums">
+              <Coins className="h-4 w-4 text-[#C27832]" />
+              <span>{activeSession.raceGold}</span>
             </div>
           </div>
 
@@ -189,9 +210,10 @@ export function RaceModal() {
                       type="button"
                       disabled={!canAfford}
                       onClick={() => raceBuyShopJoker(jId)}
-                      className="shrink-0 rounded-xl border-2 border-[#4A3525] bg-[#F4C462] px-3 py-1.5 text-xs font-black tabular-nums text-[#4A3525] transition hover:brightness-105 disabled:opacity-45"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-xl border-2 border-[#4A3525] bg-[#F4C462] px-3 py-1.5 text-xs font-black tabular-nums text-[#4A3525] transition hover:brightness-105 disabled:opacity-45"
                     >
-                      💰 {price}
+                      <Coins className="h-3.5 w-3.5 text-[#8C5214]" />
+                      <span>{price}</span>
                     </button>
                   </div>
                 );
@@ -204,9 +226,10 @@ export function RaceModal() {
               type="button"
               disabled={activeSession.raceGold < rerollCost}
               onClick={() => raceRerollShop()}
-              className="rounded-xl border-2 border-[#4A3525] bg-[#F0DFC4] px-3 py-2 text-xs font-black tabular-nums disabled:opacity-45"
+              className="inline-flex items-center gap-1 rounded-xl border-2 border-[#4A3525] bg-[#F0DFC4] px-3 py-2 text-xs font-black tabular-nums disabled:opacity-45"
             >
-              🔄 刷新貨架（💰 {rerollCost}）
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>刷新貨架（{rerollCost} 金）</span>
             </button>
             <button
               type="button"
@@ -258,15 +281,28 @@ export function RaceModal() {
                 <span className="rounded-lg border border-[#4A3525] bg-[#FFE7A0] px-2 py-0.5 text-xs font-black">
                   {BAND_LABEL[band]}・階級 {raceMatchPreview.tier}
                 </span>
-                <span className="rounded-lg border border-[#4A3525]/40 bg-[#F3E4CB] px-2 py-0.5 text-xs font-bold">
-                  {raceMatchPreview.isWeekendCup ? '🏆 週末計時盃賽' : '⚔️ 宗門打工檢定'}
+                <span className="inline-flex items-center gap-1 rounded-lg border border-[#4A3525]/40 bg-[#F3E4CB] px-2 py-0.5 text-xs font-bold">
+                  {raceMatchPreview.isWeekendCup ? (
+                    <>
+                      <Trophy className="h-3.5 w-3.5 text-[#9E5B10]" />
+                      <span>週末計時盃賽</span>
+                    </>
+                  ) : (
+                    <>
+                      <Swords className="h-3.5 w-3.5 text-[#B84A39]" />
+                      <span>宗門打工檢定</span>
+                    </>
+                  )}
                 </span>
               </div>
               <h2 className="mt-1 text-lg font-black">巷口拚翻桌・檢定配對</h2>
             </div>
             <div className="text-right text-xs font-bold tabular-nums">
-              <div>
-                {rankTitle.badge} {rankTitle.title}
+              <div className="inline-flex items-center gap-1">
+                <span className="rounded bg-[#F2DFC1] px-1.5 py-0.5 text-[11px] font-black text-[#6E4C32]">
+                  {rankTitle.badge}
+                </span>
+                <span>{rankTitle.title}</span>
               </div>
               <div className="text-[#7A593E]">
                 {band === 'novice' ? '新手陪練（不計分）' : `積分 ${playerRating}`}
@@ -307,7 +343,10 @@ export function RaceModal() {
           {/* Milestone Wooden Plaque */}
           <div className="mt-3 rounded-xl border-2 border-[#4A3525] bg-[#F6E4C4] p-3">
             <div className="flex items-center justify-between gap-2">
-              <div className="text-sm font-black">🎯 {milestone?.name ?? '競速檢定'}</div>
+              <div className="inline-flex items-center gap-1 text-sm font-black">
+                <Target className="h-4 w-4 text-[#B84A39]" />
+                <span>{milestone?.name ?? '競速檢定'}</span>
+              </div>
               <span
                 data-testid="race-seed-commitment"
                 className="rounded-md border border-[#4A3525]/40 bg-[#FFF8EB] px-2 py-0.5 text-xs font-black tabular-nums"
@@ -342,8 +381,9 @@ export function RaceModal() {
               </div>
             </div>
             {raceMatchPreview.matchMode === 'timed' && (
-              <p className="mt-2 rounded-lg bg-[#FCE5D8] px-2 py-1 text-xs font-bold text-[#8E3524]">
-                ⚠️ 計時盃賽中斷或關閉視窗將視為棄賽，不補發獎勵。
+              <p className="mt-2 flex items-center gap-1 rounded-lg bg-[#FCE5D8] px-2 py-1 text-xs font-bold text-[#8E3524]">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                <span>計時盃賽中斷或關閉視窗將視為棄賽，不補發獎勵。</span>
               </p>
             )}
           </div>
@@ -353,11 +393,21 @@ export function RaceModal() {
             data-testid="race-weekend-status"
             className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border-2 border-[#4A3525]/35 bg-[#FFFDF7] px-3 py-2 text-xs"
           >
-            <div>
-              <span className="font-black">
-                {weekendStatus.isWeekend ? '🏆 週末盃賽開放中' : '📅 週末盃賽公休中'}
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="inline-flex items-center gap-1 font-black">
+                {weekendStatus.isWeekend ? (
+                  <>
+                    <Trophy className="h-3.5 w-3.5 text-[#9E5B10]" />
+                    <span>週末盃賽開放中</span>
+                  </>
+                ) : (
+                  <>
+                    <Calendar className="h-3.5 w-3.5 text-[#6E4C32]" />
+                    <span>週末盃賽公休中</span>
+                  </>
+                )}
               </span>
-              <span className="ml-1.5 font-medium text-[#6E4C32]">
+              <span className="font-medium text-[#6E4C32]">
                 （{weekendStatus.dayLabel}・{weekendStatus.isWeekend ? '週六日限時全巷同題' : '週六日開放'}）
               </span>
             </div>
@@ -421,8 +471,11 @@ export function RaceModal() {
       >
         <div className="max-h-[94dvh] w-full max-w-md overflow-y-auto rounded-2xl border-[3px] border-[#4A3525] bg-[#FFF8EB] p-4 text-[#4A3525] shadow-[0_14px_36px_rgba(74,53,37,0.48)]">
           <div className="border-b-2 border-[#4A3525]/20 pb-2">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-black">📜 檢定標準材料包：同手執照三選一</h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="inline-flex items-center gap-1.5 text-base font-black">
+                <ScrollText className="h-4 w-4 text-[#B84A39]" />
+                <span>檢定標準材料包：同手執照三選一</span>
+              </h2>
               <span className="rounded bg-[#F3E4CB] px-2 py-0.5 text-xs font-black tabular-nums">
                 {activeSession.config.seedCommitment}
               </span>
@@ -459,17 +512,30 @@ export function RaceModal() {
             })}
           </div>
 
-          <div className="mt-3 flex items-center justify-between">
+          <div className="mt-3 flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-[#7A593E]">
-              此時退出視為棄賽並消耗檢定次數
+              棄賽將計敗並消耗今日獎勵資格
             </span>
-            <button
-              type="button"
-              onClick={() => abandonActiveRace()}
-              className="rounded-lg border-2 border-[#4A3525]/50 bg-[#FCE5D8] px-3 py-1.5 text-xs font-black text-[#8E3524]"
-            >
-              棄賽
-            </button>
+            <div className="flex items-center gap-1.5">
+              {activeSession.config.matchMode !== 'timed' && (
+                <button
+                  type="button"
+                  data-testid="race-license-defer-btn"
+                  onClick={() => closeRaceLobby()}
+                  className="rounded-lg border-2 border-[#4A3525]/40 bg-[#F0DFC4] px-2.5 py-1.5 text-xs font-black text-[#4A3525]"
+                >
+                  暫回茶舖
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="race-license-abandon-btn"
+                onClick={() => abandonActiveRace()}
+                className="rounded-lg border-2 border-[#4A3525]/50 bg-[#FCE5D8] px-3 py-1.5 text-xs font-black text-[#8E3524]"
+              >
+                棄賽
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -487,12 +553,12 @@ export function RaceModal() {
         : CPU_DIALOGUES[res.opponentCharacterId]?.win[0] ?? '這場我先達標囉！';
     const outcomeBanner =
       res.outcome === 'win'
-        ? { title: '🎉 檢定勝出！巷口翻桌王', bg: 'bg-[#DDF3E4] text-[#1F6347]' }
+        ? { title: '檢定勝出！巷口翻桌王', icon: 'win' as const, bg: 'bg-[#DDF3E4] text-[#1F6347]' }
         : res.outcome === 'draw'
-          ? { title: '🤝 難分軒輊！握手平手', bg: 'bg-[#FFF0C2] text-[#7D5610]' }
+          ? { title: '難分軒輊！握手平手', icon: 'draw' as const, bg: 'bg-[#FFF0C2] text-[#7D5610]' }
           : res.outcome === 'abandoned'
-            ? { title: '🏳️ 中途棄賽', bg: 'bg-[#F5DFD7] text-[#8E3524]' }
-            : { title: '💦 差一點點！下次再拚', bg: 'bg-[#FCE5D8] text-[#8E3524]' };
+            ? { title: '中途棄賽', icon: 'abandoned' as const, bg: 'bg-[#F5DFD7] text-[#8E3524]' }
+            : { title: '差一點點！下次再拚', icon: 'lose' as const, bg: 'bg-[#FCE5D8] text-[#8E3524]' };
 
     const newRating = race.ratingByBand[res.band] ?? RACE_TUNING.ratingStart;
     const rankTitle = getRaceTitleForRating(newRating);
@@ -510,7 +576,18 @@ export function RaceModal() {
           <div
             className={`rounded-xl border-2 border-[#4A3525] px-3 py-2 text-center ${outcomeBanner.bg}`}
           >
-            <div className="text-base font-black">{outcomeBanner.title}</div>
+            <div className="inline-flex items-center justify-center gap-1.5 text-base font-black">
+              {outcomeBanner.icon === 'win' ? (
+                <Award className="h-4 w-4 shrink-0" />
+              ) : outcomeBanner.icon === 'draw' ? (
+                <Handshake className="h-4 w-4 shrink-0" />
+              ) : outcomeBanner.icon === 'abandoned' ? (
+                <Flag className="h-4 w-4 shrink-0" />
+              ) : (
+                <Swords className="h-4 w-4 shrink-0" />
+              )}
+              <span>{outcomeBanner.title}</span>
+            </div>
             <div className="text-xs font-bold">
               {milestone?.name} ・ {BAND_LABEL[res.band]} 階級 {res.tier}
             </div>
@@ -586,15 +663,18 @@ export function RaceModal() {
                 )}
               </div>
               <div className="text-[#6E4C32]">
-                {rankTitle.badge} {rankTitle.title}
+                [{rankTitle.badge}] {rankTitle.title}
               </div>
             </div>
             <div className="rounded-xl border-2 border-[#4A3525]/35 bg-[#FFFDF7] p-2">
               <div className="font-bold text-[#7A593E]">檢定獎勵</div>
-              <div className="mt-0.5 text-sm font-black text-[#B86A14]">
-                {res.rewards.gachaTokens > 0
-                  ? `🎟️ +${res.rewards.gachaTokens} 張扭蛋券`
-                  : '🎟️ +0 張'}
+              <div className="mt-0.5 inline-flex items-center gap-1 text-sm font-black text-[#B86A14]">
+                <Ticket className="h-4 w-4 shrink-0" />
+                <span>
+                  {res.rewards.gachaTokens > 0
+                    ? `+${res.rewards.gachaTokens} 張扭蛋券`
+                    : '+0 張'}
+                </span>
               </div>
               <div className="text-[#6E4C32]">
                 今日 {Math.min(race.dailyRaceCount.count, RACE_TUNING.rewards.dailyRewardCap)}/
@@ -606,16 +686,28 @@ export function RaceModal() {
           {!res.rewardGranted && res.rewardError && (
             <div
               data-testid="race-reward-error"
-              className="mt-2 rounded-lg border border-[#9E3728] bg-[#FCE5D8] px-2.5 py-1.5 text-xs font-bold text-[#8E3524]"
+              className="mt-2 flex items-center gap-1 rounded-lg border border-[#9E3728] bg-[#FCE5D8] px-2.5 py-1.5 text-xs font-bold text-[#8E3524]"
             >
-              ⚠️ {res.rewardError}
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              <span>{res.rewardError}</span>
             </div>
           )}
 
           {/* Seed Reveal & Verification */}
           <div className="mt-2 rounded-lg bg-[#F3E4CB] px-2.5 py-1.5 text-xs font-bold text-[#5E412C] tabular-nums">
-            <div>
-              檢定編號：{res.seedCommitment} {seedVerified ? '✅ 雜湊驗證一致' : '⚠️ 不一致'}
+            <div className="flex items-center gap-1">
+              <span>檢定編號：{res.seedCommitment}</span>
+              {seedVerified ? (
+                <span className="inline-flex items-center gap-0.5 text-[#1F6347]">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>雜湊驗證一致</span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-0.5 text-[#9E3728]">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                  <span>不一致</span>
+                </span>
+              )}
             </div>
             <div className="truncate">公開種子：{res.revealedSeed}</div>
           </div>

@@ -977,35 +977,80 @@ async function main() {
         });
 
         // 1. Open race match modal from 3D notice board anchor
-        await page.locator('[data-testid="race-board-anchor"]').click({ timeout: 10000 });
-        await page.waitForSelector('[data-testid="race-match-modal"]', { timeout: 10000 });
+        await page.locator('[data-testid="race-board-anchor"]').click({ timeout: 25000 });
+        await page.waitForSelector('[data-testid="race-match-modal"]', { timeout: 25000 });
         const hasSeedCommitment = await page.locator('[data-testid="race-seed-commitment"]').isVisible();
 
-        // 2. Confirm match -> license pick -> select first offer
-        await page.locator('[data-testid="race-confirm-match-btn"]').click({ timeout: 10000 });
-        await page.waitForSelector('[data-testid="race-license-pick-modal"]', { timeout: 10000 });
+        // 2. Confirm match -> license pick -> test defer-and-resume ('續打檢定') -> select first offer
+        await page.locator('[data-testid="race-confirm-match-btn"]').click({ timeout: 25000 });
+        await page.waitForSelector('[data-testid="race-license-pick-modal"]', { timeout: 25000 });
+        await page.locator('[data-testid="race-license-defer-btn"]').click({ timeout: 25000 });
+        await page.waitForTimeout(200);
+        const resumeLabelText = await page
+          .locator('[data-testid="race-board-anchor"]')
+          .textContent({ timeout: 25000 });
+        await page.locator('[data-testid="race-board-anchor"]').click({ timeout: 25000 });
+        await page.waitForSelector('[data-testid="race-license-pick-modal"]', { timeout: 25000 });
         const licenseBtns = page.locator('[data-testid^="race-license-option-"]');
         const licenseOfferCount = await licenseBtns.count();
-        await licenseBtns.first().click({ timeout: 10000 });
+        await licenseBtns.first().click({ timeout: 25000 });
 
         // 3. In-race HUD visible on fullscreen 3D board
-        await page.waitForSelector('[data-testid="race-milestone-tag"]', { timeout: 10000 });
+        await page.waitForSelector('[data-testid="race-milestone-tag"]', { timeout: 25000 });
         const opponentStripVisible = await page.locator('[data-testid="race-opponent-strip"]').isVisible();
         const playerStripVisible = await page.locator('[data-testid="race-player-strip"]').isVisible();
 
-        // 4. Perform a spawner tap in race, verify stepTickCount === 1, then settle
-        const raceStepAfterTap = await page.evaluate(() => {
-          const s = window.__qiGame!.store.getState();
-          const sess = s.race.activeSession!;
-          for (let r = 0; r < sess.rows; r++) {
-            for (let c = 0; c < sess.cols; c++) {
-              if (sess.board[r][c].itemId === 'spawner_tea') {
-                s.raceTapCell(r, c);
-                return window.__qiGame!.store.getState().race.activeSession?.stepTickCount ?? 0;
+        // 4. Perform real multi-step gameplay: spawner taps + real merge until merge succeeds, then settle
+        const racePlayStats = await page.evaluate(() => {
+          const store = window.__qiGame!.store;
+          let mergesDone = 0;
+          for (let attempt = 0; attempt < 8 && mergesDone === 0; attempt++) {
+            const s = store.getState();
+            const sess = s.race.activeSession;
+            if (!sess || sess.phase !== 'racing') break;
+            // Try finding a mergeable pair first
+            const byItem = new Map<string, Array<{ r: number; c: number }>>();
+            for (let r = 0; r < sess.rows; r++) {
+              for (let c = 0; c < sess.cols; c++) {
+                const id = sess.board[r][c].itemId;
+                if (id && !id.startsWith('spawner_') && sess.board[r][c].obstacle === 'NONE') {
+                  const arr = byItem.get(id) ?? [];
+                  arr.push({ r, c });
+                  byItem.set(id, arr);
+                }
+              }
+            }
+            let merged = false;
+            for (const arr of byItem.values()) {
+              if (arr.length >= 2) {
+                const beforeAct = store.getState().race.activeSession?.actionCount ?? 0;
+                s.raceDropItem(arr[0].r, arr[0].c, arr[1].r, arr[1].c);
+                const afterAct = store.getState().race.activeSession?.actionCount ?? 0;
+                if (afterAct > beforeAct) {
+                  mergesDone += 1;
+                  merged = true;
+                  break;
+                }
+              }
+            }
+            if (!merged) {
+              // Tap spawner_tea
+              outer: for (let r = 0; r < sess.rows; r++) {
+                for (let c = 0; c < sess.cols; c++) {
+                  if (sess.board[r][c].itemId === 'spawner_tea') {
+                    s.raceTapCell(r, c);
+                    break outer;
+                  }
+                }
               }
             }
           }
-          return 0;
+          const finalSess = store.getState().race.activeSession;
+          return {
+            steps: finalSess?.stepTickCount ?? 0,
+            actions: finalSess?.actionCount ?? 0,
+            mergesDone,
+          };
         });
 
         await page.evaluate(() => {
@@ -1019,6 +1064,33 @@ async function main() {
         await page.locator('[data-testid="race-settle-close-btn"]').click();
         await page.waitForTimeout(200);
 
+        // 5. Actually enter Weekend Timed Cup on Saturday mock and verify countdown ticks
+        await page.evaluate(() => {
+          window.__qiGame?.setMockDate('2026-12-19T12:00:00+08:00');
+        });
+        await page.waitForTimeout(200);
+        await page.locator('[data-testid="race-weekend-cup-anchor"]').click({ timeout: 25000 });
+        await page.waitForSelector('[data-testid="race-match-modal"]', { timeout: 25000 });
+        await page.locator('[data-testid="race-confirm-match-btn"]').click({ timeout: 25000 });
+        await page.waitForSelector('[data-testid="race-license-pick-modal"]', { timeout: 25000 });
+        await page.locator('[data-testid^="race-license-option-"]').first().click({ timeout: 25000 });
+        await page.waitForSelector('[data-testid="race-milestone-tag"]', { timeout: 25000 });
+        await page.waitForTimeout(400);
+        const weekendTimedCheck = await page.evaluate(() => {
+          const sess = window.__qiGame?.store.getState().race.activeSession;
+          return {
+            isTimed: sess?.config.matchMode === 'timed',
+            elapsedTicked: (sess?.elapsedMs ?? 0) > 0,
+          };
+        });
+        await page.locator('[data-testid="race-abandon-btn"]').click({ timeout: 25000 });
+        await page.waitForSelector('[data-testid="race-settle-modal"]', { timeout: 25000 });
+        await page.locator('[data-testid="race-settle-close-btn"]').click({ timeout: 25000 });
+        await page.evaluate(() => {
+          window.__qiGame?.setMockDate(null);
+        });
+        await page.waitForTimeout(150);
+
         const mainAfter = await page.evaluate(() => {
           const s = window.__qiGame!.store.getState();
           return { stepsLeft: s.stepsLeft, stageScore: s.stageScore, shopGold: s.shopGold };
@@ -1028,11 +1100,14 @@ async function main() {
         return {
           weekdayClosed: Boolean(weekdayBadgeText?.includes('公休')),
           weekendOpen: Boolean(weekendBadgeText?.includes('開放')),
+          resumeLabelVisible: Boolean(resumeLabelText?.includes('續打檢定')),
           hasSeedCommitment,
           licenseOfferCount,
           opponentStripVisible,
           playerStripVisible,
-          raceStepAfterTap,
+          raceStepAfterTap: racePlayStats.steps,
+          raceMergesDone: racePlayStats.mergesDone,
+          weekendTimedEntered: weekendTimedCheck.isTimed && weekendTimedCheck.elapsedTicked,
           noOverflow: settleLayout.scrollWidth <= settleLayout.clientWidth,
           mainIsolated:
             mainBefore.stepsLeft === mainAfter.stepsLeft &&
@@ -1135,7 +1210,10 @@ async function main() {
         desktopRaceCheck.licenseOfferCount !== 3 ||
         !desktopRaceCheck.opponentStripVisible ||
         !desktopRaceCheck.playerStripVisible ||
-        desktopRaceCheck.raceStepAfterTap !== 1 ||
+        desktopRaceCheck.raceStepAfterTap < 2 ||
+        desktopRaceCheck.raceMergesDone < 1 ||
+        !desktopRaceCheck.resumeLabelVisible ||
+        !desktopRaceCheck.weekendTimedEntered ||
         !desktopRaceCheck.noOverflow ||
         !desktopRaceCheck.mainIsolated ||
         !mobileRaceCheck.weekdayClosed ||
@@ -1144,7 +1222,10 @@ async function main() {
         mobileRaceCheck.licenseOfferCount !== 3 ||
         !mobileRaceCheck.opponentStripVisible ||
         !mobileRaceCheck.playerStripVisible ||
-        mobileRaceCheck.raceStepAfterTap !== 1 ||
+        mobileRaceCheck.raceStepAfterTap < 2 ||
+        mobileRaceCheck.raceMergesDone < 1 ||
+        !mobileRaceCheck.resumeLabelVisible ||
+        !mobileRaceCheck.weekendTimedEntered ||
         !mobileRaceCheck.noOverflow ||
         !mobileRaceCheck.mainIsolated
       ) {

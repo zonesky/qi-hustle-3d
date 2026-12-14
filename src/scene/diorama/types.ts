@@ -16,6 +16,8 @@ export interface SceneAnchorsSnapshot {
   bobo: ScreenAnchor;
   gachaMachine: ScreenAnchor;
   raceBoard: ScreenAnchor;
+  boardTopCenter: ScreenAnchor;
+  raceOpponent: ScreenAnchor;
   isPortrait: boolean;
   blockedHint: ScreenAnchor | null;
 }
@@ -56,6 +58,7 @@ export interface DioramaSyncParams {
     events: Array<{ from: GridCoord; to: GridCoord }>;
   } | null;
   characterLoadouts?: Record<string, CharacterLoadout>;
+  raceOpponentCharId?: string | null;
   isInputLocked?: boolean;
 }
 

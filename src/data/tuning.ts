@@ -328,7 +328,7 @@ export const RACE_TUNING = {
       stepLimitByBand: { novice: 25, normal: 30, expert: 35 },
     },
     tier_rush: {
-      targetByBand: { novice: 5, normal: 7, expert: 9 },
+      targetByBand: { novice: 4, normal: 5, expert: 6 },
       stepLimitByBand: { novice: 25, normal: 30, expert: 35 },
     },
     thaw_rush: {
@@ -418,7 +418,7 @@ export const RACE_TUNING = {
   ratingStart: 1000,
   ratingK: 24,
   abandonRatingFactor: 0.5,
-  abandonRatingCap: 16,
+  abandonRatingCap: 10,
   seasonSoftResetRatio: 0.5,
   rewards: {
     win: 2,
@@ -433,10 +433,10 @@ export const RACE_TUNING = {
   weekendFixedMilestoneId: 'score_rush',
   cpuActionPerStepRatio: 2.6,
   ratingTitles: [
-    { minRating: 0, title: '煉氣一層試用生', badge: '🌱' },
-    { minRating: 950, title: '煉氣三層打工仔', badge: '🧋' },
-    { minRating: 1080, title: '築基雪克手', badge: '⚡' },
-    { minRating: 1200, title: '金丹外送王', badge: '🔥' },
-    { minRating: 1350, title: '巷口翻桌王', badge: '👑' },
+    { minRating: 0, title: '煉氣一層試用生', badge: '試用' },
+    { minRating: 950, title: '煉氣三層打工仔', badge: '打工' },
+    { minRating: 1080, title: '築基雪克手', badge: '雪克' },
+    { minRating: 1200, title: '金丹外送王', badge: '外送' },
+    { minRating: 1350, title: '巷口翻桌王', badge: '茶王' },
   ],
 } as const;

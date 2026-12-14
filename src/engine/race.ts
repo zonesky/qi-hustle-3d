@@ -4,7 +4,6 @@ import {
   ITEMS_BY_ID,
   JOKERS_BY_ID,
   LAYOUTS_BY_ID,
-  LICENSES,
   RACE_MILESTONES_BY_ID,
   RACE_TUNING,
   SEASON_TUNING,
@@ -134,15 +133,26 @@ export function computeRaceSeed(params: {
   opponentId: string;
   weekendDateKey?: string;
 }): string {
-  const raw = [
-    params.seasonId,
-    params.band,
-    `T${params.tier}`,
-    params.milestoneId,
-    `C${params.raceCounter}`,
-    params.opponentId,
-    params.weekendDateKey ?? 'std',
-  ].join('|');
+  // Weekend Cup (§4.3): true same-day shared puzzle ("全巷同題") derived from date + band + tier + milestone
+  // without raceCounter or opponentId so all attempts/players on that weekend date share the exact same board & CPU curve.
+  const raw = params.weekendDateKey
+    ? [
+        'WEEKEND_SHARED',
+        params.seasonId,
+        params.band,
+        `T${params.tier}`,
+        params.milestoneId,
+        params.weekendDateKey,
+      ].join('|')
+    : [
+        params.seasonId,
+        params.band,
+        `T${params.tier}`,
+        params.milestoneId,
+        `C${params.raceCounter}`,
+        params.opponentId,
+        'std',
+      ].join('|');
   const h1 = toHex8(hashSeed(raw));
   const h2 = toHex8(hashSeed(`salt::${raw}`));
   return `RACE-${h1}${h2}`;
@@ -176,9 +186,88 @@ export function createDefaultRaceSaveState(now?: Date | number): RaceSaveState {
   };
 }
 
+function isValidPrngState(p: unknown): p is PrngState {
+  return (
+    Boolean(p) &&
+    typeof p === 'object' &&
+    typeof (p as PrngState).state === 'number' &&
+    Number.isFinite((p as PrngState).state)
+  );
+}
+
+function isValidRaceSession(raw: unknown, expectedRaceId: string): raw is RaceSessionState {
+  if (!raw || typeof raw !== 'object') return false;
+  const s = raw as Partial<RaceSessionState>;
+  if (s.config?.raceId !== expectedRaceId) return false;
+  if (
+    s.phase !== 'matched' &&
+    s.phase !== 'licensePick' &&
+    s.phase !== 'racing' &&
+    s.phase !== 'settled'
+  ) {
+    return false;
+  }
+  if (
+    !Array.isArray(s.board) ||
+    s.board.length === 0 ||
+    !s.board.every(
+      (row) =>
+        Array.isArray(row) &&
+        row.length > 0 &&
+        row.every(
+          (cell) =>
+            Boolean(cell) &&
+            typeof cell === 'object' &&
+            typeof cell.terrain === 'string' &&
+            typeof cell.obstacle === 'string'
+        )
+    )
+  ) {
+    return false;
+  }
+  if (!Array.isArray(s.orders)) return false;
+  if (!Array.isArray(s.cpuTimeline) || s.cpuTimeline.length === 0) return false;
+  if (!Array.isArray(s.offeredLicenseIds) || s.offeredLicenseIds.length === 0) return false;
+  if (!s.subStreams || typeof s.subStreams !== 'object') return false;
+  const sub = s.subStreams;
+  if (
+    !isValidPrngState(sub.board) ||
+    !isValidPrngState(sub.orders) ||
+    !isValidPrngState(sub.licenses) ||
+    !isValidPrngState(sub.shop) ||
+    !isValidPrngState(sub.obstacles) ||
+    !isValidPrngState(sub.bounty) ||
+    !isValidPrngState(sub.cpu)
+  ) {
+    return false;
+  }
+  if (
+    !s.replay ||
+    typeof s.replay !== 'object' ||
+    !Array.isArray(s.replay.actions) ||
+    !Array.isArray(s.replay.progressTimeline)
+  ) {
+    return false;
+  }
+  if (
+    typeof s.stepTickCount !== 'number' ||
+    !Number.isFinite(s.stepTickCount) ||
+    typeof s.stepLimit !== 'number' ||
+    !Number.isFinite(s.stepLimit) ||
+    s.stepLimit <= 0 ||
+    typeof s.targetMilestoneValue !== 'number' ||
+    !Number.isFinite(s.targetMilestoneValue) ||
+    s.targetMilestoneValue <= 0
+  ) {
+    return false;
+  }
+  return true;
+}
+
 /**
  * Idempotent migration of RaceSaveState.
- * Safely clears `activeRace` / `activeSession` if referencing a non-existent milestone.
+ * Thoroughly validates `activeSession` and clears BOTH `activeRace` and `activeSession`
+ * if either is missing or corrupted (no orphan `activeRace`).
  */
 export function migrateRaceSaveState(raw: unknown, now?: Date | number): RaceSaveState {
   const fallback = createDefaultRaceSaveState(now);
@@ -238,19 +327,14 @@ export function migrateRaceSaveState(raw: unknown, now?: Date | number): RaceSav
   if (
     obj.activeRace &&
     typeof obj.activeRace === 'object' &&
+    typeof obj.activeRace.raceId === 'string' &&
     typeof obj.activeRace.milestoneId === 'string' &&
     Boolean(RACE_MILESTONES_BY_ID[obj.activeRace.milestoneId]) &&
-    isDifficultyBand(obj.activeRace.band)
+    isDifficultyBand(obj.activeRace.band) &&
+    isValidRaceSession(obj.activeSession, obj.activeRace.raceId)
   ) {
     activeRace = obj.activeRace;
-    if (
-      obj.activeSession &&
-      typeof obj.activeSession === 'object' &&
-      obj.activeSession.config?.raceId === activeRace.raceId &&
-      Array.isArray(obj.activeSession.board)
-    ) {
-      activeSession = obj.activeSession;
-    }
+    activeSession = obj.activeSession;
   }
 
   const recentResults: RaceResult[] = Array.isArray(obj.recentResults)
@@ -278,6 +362,7 @@ export function migrateRaceSaveState(raw: unknown, now?: Date | number): RaceSav
 
 /**
  * Soft-reset race ratings on season rollover (U5 default: converge halfway toward ratingStart).
+ * Voids any unfinished previous-season activeRace/activeSession without deducting new-season Elo.
  * Preserves recentResults history.
  */
 export function softResetRaceSeason(saveState: RaceSaveState): RaceSaveState {
@@ -296,13 +381,19 @@ export function softResetRaceSeason(saveState: RaceSaveState): RaceSaveState {
       normal: createEmptyRaceBandStats(),
       expert: createEmptyRaceBandStats(),
     },
+    activeRace: null,
+    activeSession: null,
   };
 }
 
 /**
- * Draw 3 same-offer licenses (guaranteed 3 distinct axes) from the `licenses` sub-stream.
+ * Draw 3 same-offer licenses (guaranteed 3 distinct axes) from the `licenses` sub-stream,
+ * respecting the player's unlocked license pool (Phase 1 + unlocked Phase 2).
  */
-export function drawRaceLicenseOffers(seed: string): {
+export function drawRaceLicenseOffers(
+  seed: string,
+  unlockedLicenseIds: readonly string[] = []
+): {
   offeredLicenseIds: LicenseId[];
   nextPrng: PrngState;
 } {
@@ -311,7 +402,7 @@ export function drawRaceLicenseOffers(seed: string): {
     prng: sub.licenses,
     isFirstRun: false,
     excludeLicenseId: null,
-    unlockedLicenseIds: LICENSES.map((l) => l.id),
+    unlockedLicenseIds,
   });
   return {
     offeredLicenseIds: drawRes.offeredLicenseIds,
@@ -453,6 +544,7 @@ export function createRaceMatchConfig(params: {
   now?: Date | number;
   forcedMilestoneId?: string;
   forcedOpponentProfileId?: string;
+  unlockedLicenseIds?: readonly string[];
 }): RaceConfig | null {
   const { seasonId, band, raceCounter, isWeekendCup = false, now } = params;
   if (!isDifficultyBand(band)) return null;
@@ -469,8 +561,11 @@ export function createRaceMatchConfig(params: {
   const matchMode: RaceMatchMode = isWeekendCup ? 'timed' : 'steps';
   const weekendDateKey = isWeekendCup ? getLocalDateKey(now) : undefined;
 
+  // Weekend Cup picks opponent from date-derived seed (shared across the whole alley for that day).
   const pickerPrng = createPrng(
-    `matchmake::${seasonId}::${band}::${safeTier}::${raceCounter}::${weekendDateKey ?? 'std'}`
+    isWeekendCup
+      ? `matchmake::weekend::${seasonId}::${band}::${safeTier}::${weekendDateKey}`
+      : `matchmake::${seasonId}::${band}::${safeTier}::${raceCounter}::std`
   );
 
   const eligibleOpponents = getEligibleCpuProfilesForBand(band);
@@ -519,6 +614,7 @@ export function createRaceMatchConfig(params: {
     matchMode,
     timeLimitSec: isWeekendCup ? RACE_TUNING.weekendTimeLimitSec : undefined,
     isWeekendCup,
+    unlockedLicenseIds: params.unlockedLicenseIds ? [...params.unlockedLicenseIds] : [],
   };
 }
 
@@ -579,7 +675,7 @@ function ensureMilestoneObstacles(
 }
 
 function getMaxItemTierOnBoard(board: BoardCell[][]): number {
-  let maxTier = 1;
+  let maxTier = 0;
   for (const row of board) {
     for (const cell of row) {
       if (!cell.itemId || SPAWNERS_BY_ID[cell.itemId]) continue;
@@ -658,12 +754,12 @@ export function createInitialRaceSession(
   const stage = STAGES_BY_DAY[stageDay] ?? STAGES_BY_DAY[3];
   const layout = LAYOUTS_BY_ID[stage.layoutId];
 
-  // 1. License offers from `licenses` sub-stream
+  // 1. License offers from `licenses` sub-stream (respecting unlocked license pool)
   const offerRes = drawLicenseOffers({
     prng: subStreams.licenses,
     isFirstRun: false,
     excludeLicenseId: null,
-    unlockedLicenseIds: LICENSES.map((l) => l.id),
+    unlockedLicenseIds: config.unlockedLicenseIds ?? [],
   });
   subStreams.licenses = offerRes.prng;
 
@@ -944,7 +1040,7 @@ export function applyRaceAction(
   let nextPhase: RaceSessionState['phase'] = session.phase;
 
   const mods = resolveLicenseModifiers(session.playerLicenseId, 'starter_boba_king');
-  const obstaclesBefore = countObstacles(session.board);
+  let explicitObstaclesCleared = 0;
 
   if (action.type === 'select_license') {
     if (session.phase !== 'licensePick') {
@@ -974,8 +1070,48 @@ export function applyRaceAction(
       return { session, applied: false, reason: 'NOT_RACING' };
     }
 
+    // Unified wall-clock timeout guard BEFORE applying any racing action (§4.3, P0-2):
+    // Prevents timed-out actions (e.g. after background tab pause) from scoring a win.
+    if (
+      session.config.matchMode === 'timed' &&
+      session.config.timeLimitSec &&
+      Math.max(session.elapsedMs, action.atMs) >= session.config.timeLimitSec * 1000
+    ) {
+      return { session, applied: false, reason: 'TIME_LIMIT_REACHED' };
+    }
+
+    // Advance deterministic Fever expiration from action timestamp delta (P1-4)
+    if (nextFeverRemainingMs > 0 && action.atMs > session.elapsedMs) {
+      const dt = action.atMs - session.elapsedMs;
+      nextFeverRemainingMs = Math.max(0, nextFeverRemainingMs - dt);
+      if (nextFeverRemainingMs === 0) {
+        nextFeverFreeSpawnsLeft = 0;
+      }
+    }
+
+    const applyFeverDelta = (delta: number) => {
+      if (delta <= 0 || nextFeverRemainingMs > 0) return;
+      nextFeverCharge = Math.min(100, nextFeverCharge + delta);
+      if (nextFeverCharge >= 100) {
+        nextFeverCharge = 0;
+        nextFeverRemainingMs = mods.feverDurationMs ?? FEVER_CONFIG.durationMs;
+        nextFeverFreeSpawnsLeft = FEVER_CONFIG.maxFreeSpawns;
+      }
+    };
+
     switch (action.type) {
       case 'tap_spawner': {
+        // Verify cell is actually an unlocked spawner BEFORE checking step limit (P0-3)
+        const targetCell = nextBoard[action.row]?.[action.col];
+        if (
+          !targetCell ||
+          !targetCell.itemId ||
+          !SPAWNERS_BY_ID[targetCell.itemId] ||
+          targetCell.obstacle !== 'NONE' ||
+          targetCell.isLocked
+        ) {
+          return { session, applied: false, reason: 'NOT_A_SPAWNER' };
+        }
         if (session.config.matchMode === 'steps' && session.stepTickCount >= session.stepLimit) {
           return { session, applied: false, reason: 'STEP_LIMIT_REACHED' };
         }
@@ -1072,6 +1208,11 @@ export function applyRaceAction(
       }
 
       case 'merge_or_swap': {
+        const stepsRemaining =
+          session.config.matchMode === 'steps'
+            ? Math.max(0, session.stepLimit - session.stepTickCount)
+            : 999;
+        const { maxOverdraftSteps } = getOverdraftConfig(nextJokers);
         const res = mergeOrSwapCells({
           board: nextBoard,
           fromRow: action.fromRow,
@@ -1079,7 +1220,7 @@ export function applyRaceAction(
           toRow: action.toRow,
           toCol: action.toCol,
           starterId: 'starter_boba_king',
-          stepsLeft: Math.max(0, session.stepLimit - session.stepTickCount),
+          stepsLeft: stepsRemaining,
           freeMovesLeft: nextFreeMovesLeft,
           jokers: nextJokers,
           feverActive: nextFeverRemainingMs > 0,
@@ -1087,28 +1228,27 @@ export function applyRaceAction(
           prng: nextSubStreams.board,
           licenseId: nextPlayerLicenseId,
           licenseModifiers: mods,
+          maxOverdraftSteps: session.config.matchMode === 'steps' ? 0 : maxOverdraftSteps,
         });
         if (!res.success || res.action === 'NONE') {
           return { session, applied: false, reason: res.reason ?? 'NO_MERGE_OR_MOVE' };
         }
         nextBoard = res.board;
         nextSubStreams.board = res.prng;
-        if (res.usedFreeMove) {
+        if (res.usedFreeMove && !mods.freeOrganizeUnlimited) {
           nextFreeMovesLeft = Math.max(0, nextFreeMovesLeft - 1);
         }
+        // Main-game organize cost (§4.3, P1-5): 3 free moves/swaps per spawner tap; 4th+ costs 1 step.
+        // Pure MERGE always has stepCost = 0.
+        if (res.stepCost && res.stepCost > 0) {
+          nextStepTickCount += res.stepCost;
+        }
+        explicitObstaclesCleared += res.clearedObstacles.length;
         nextActionCount += 1;
         nextStageScore += res.mergeScoreDelta;
         nextComboCount = res.nextComboCount;
         nextMaxComboReached = Math.max(nextMaxComboReached, nextComboCount);
-        if (res.feverDelta > 0) {
-          nextFeverCharge = Math.min(100, nextFeverCharge + res.feverDelta);
-          if (nextFeverCharge >= 100 && nextFeverRemainingMs <= 0) {
-            nextFeverCharge = 0;
-            nextFeverRemainingMs = FEVER_CONFIG.durationMs;
-            nextFeverFreeSpawnsLeft = FEVER_CONFIG.maxFreeSpawns;
-          }
-        }
-        // Notice: merge/swap NEVER increments stepTickCount!
+        applyFeverDelta(res.feverDelta);
         break;
       }
 
@@ -1129,13 +1269,12 @@ export function applyRaceAction(
         }
         nextBoard = res.board;
         nextSubStreams.board = res.prng;
+        explicitObstaclesCleared += res.clearedObstacles.length;
         nextActionCount += 1;
         nextStageScore += res.mergeScoreDelta;
         nextComboCount = res.nextComboCount;
         nextMaxComboReached = Math.max(nextMaxComboReached, nextComboCount);
-        if (res.feverDelta > 0) {
-          nextFeverCharge = Math.min(100, nextFeverCharge + res.feverDelta);
-        }
+        applyFeverDelta(res.feverDelta);
         break;
       }
 
@@ -1244,17 +1383,18 @@ export function applyRaceAction(
     }
   }
 
-  // Update obstacle clears and max item tier
-  const obstaclesAfter = countObstacles(nextBoard);
-  if (obstaclesAfter < obstaclesBefore) {
-    nextObstaclesCleared += obstaclesBefore - obstaclesAfter;
+  // Update explicit obstacle clears (unaffected by concurrent ice spread/goblin) and max item tier
+  if (explicitObstaclesCleared > 0) {
+    nextObstaclesCleared += explicitObstaclesCleared;
   }
   const boardMaxTier = getMaxItemTierOnBoard(nextBoard);
   if (boardMaxTier > nextMaxItemTierReached) {
     nextMaxItemTierReached = boardMaxTier;
   }
 
-  const nextElapsedMs = Math.max(session.elapsedMs, action.atMs);
+  // License pick time never counts toward racing clock (P0-2)
+  const nextElapsedMs =
+    action.type === 'select_license' ? 0 : Math.max(session.elapsedMs, action.atMs);
   const nextMilestoneValue = evaluateMilestoneValue(
     {
       stageScore: nextStageScore,
@@ -1388,13 +1528,14 @@ export function settleRaceState(params: {
   session: RaceSessionState;
   abandoned?: boolean;
   now?: Date | number;
+  activeSeasonBand?: DifficultyBand | null;
   grantTokensFn: (band: DifficultyBand, amount: number, source: string) => boolean;
 }): {
   nextSaveState: RaceSaveState;
   result: RaceResult;
   alreadySettled: boolean;
 } {
-  const { saveState, session, abandoned = false, now, grantTokensFn } = params;
+  const { saveState, session, abandoned = false, now, activeSeasonBand, grantTokensFn } = params;
   const raceId = session.config.raceId;
 
   // Idempotency check by raceId
@@ -1429,12 +1570,7 @@ export function settleRaceState(params: {
 
   const playerRating = saveState.ratingByBand[band] ?? RACE_TUNING.ratingStart;
   const opponentRating = getCpuRating(band, tier);
-  const ratingDelta = calculateEloDelta({
-    band,
-    playerRating,
-    opponentRating,
-    outcome,
-  });
+  const bandMismatch = activeSeasonBand !== undefined && activeSeasonBand !== band;
 
   const today = getLocalDateKey(now);
   const dailyCountBefore =
@@ -1451,9 +1587,21 @@ export function settleRaceState(params: {
     const ok = grantTokensFn(band, rewardTokens, 'race');
     if (!ok) {
       rewardGranted = false;
-      rewardError = '獎勵券入帳遭拒（檔位不一致或尚未鎖定賽季檔位），未重複補發。';
+      rewardError = '獎勵券入帳遭拒（檔位不一致或尚未鎖定賽季檔位），本次未扣今日獎勵額度。';
     }
   }
+
+  // If cross-band rejection occurred, avoid deducting/mutating rating or consuming daily quota (P1-6)
+  const rewardRejected = rewardTokens > 0 && !rewardGranted;
+  const ratingDelta =
+    bandMismatch || rewardRejected
+      ? 0
+      : calculateEloDelta({
+          band,
+          playerRating,
+          opponentRating,
+          outcome,
+        });
 
   const nowIso = (now instanceof Date ? now : typeof now === 'number' ? new Date(now) : getNow()).toISOString();
   const oppCharId = session.config.opponent.kind === 'cpu' ? session.config.opponent.characterId : 'danny';
@@ -1493,8 +1641,9 @@ export function settleRaceState(params: {
     draws: prevStats.draws + (outcome === 'draw' ? 1 : 0),
   };
 
-  const nextDailyCount =
-    outcome === 'abandoned' ? dailyCountBefore : dailyCountBefore + 1;
+  // Abandon ALWAYS consumes a daily reward slot so abandoning is never better than losing (P0-1).
+  // Only skip consuming daily count if token grant was rejected due to cross-band mismatch (P1-6).
+  const nextDailyCount = rewardRejected ? dailyCountBefore : dailyCountBefore + 1;
 
   const nextSaveState: RaceSaveState = {
     ...saveState,

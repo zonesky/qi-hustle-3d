@@ -1,4 +1,14 @@
 import {
+  Coins,
+  Droplets,
+  Flame,
+  Footprints,
+  MessageSquare,
+  Store,
+  Target,
+  Timer,
+} from 'lucide-react';
+import {
   ASSET_MANIFEST,
   CPU_CHARACTER_NAMES,
   CPU_DIALOGUES,
@@ -6,6 +16,7 @@ import {
   getMilestoneDef,
 } from '../data';
 import { getCpuProgressAtMs, getCpuProgressAtStep } from '../engine';
+import type { SceneAnchorsSnapshot } from '../scene/DioramaGameController';
 import { useGameStore } from '../store/useGameStore';
 
 function getCharImg(charId: string): string {
@@ -20,12 +31,18 @@ function formatSec(ms: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+interface RaceWorldOverlayProps {
+  anchors: SceneAnchorsSnapshot | null;
+}
+
 /**
- * Diegetic in-race HUD mounted over the fullscreen 3D board during `racePhase === 'racing'`.
- * Zero web-page header bar: uses handcrafted wooden tags & paper strips pinned to scene edges,
- * leaving the 3D merge board as the largest unobstructed play area (§7.1, §9-3).
+ * Diegetic 3D-anchored in-race HUD mounted over the fullscreen 3D board during `racePhase === 'racing'`.
+ * - Player progress paper strip anchored above Bobo on the left side of the tea counter (§7.1, V-14)
+ * - Opponent progress paper strip anchored above the 3D opponent standee on the right side of the counter
+ * - Milestone wooden tag anchored directly above the top edge of the 3D merge board
+ * - Zero emoji characters (uses Lucide icons so headless/Linux environments never render tofu boxes, V-12)
  */
-export function RaceWorldOverlay() {
+export function RaceWorldOverlay({ anchors }: RaceWorldOverlayProps) {
   const racePhase = useGameStore((s) => s.racePhase);
   const activeSession = useGameStore((s) => s.race.activeSession);
   const setShowRaceShop = useGameStore((s) => s.setShowRaceShop);
@@ -64,43 +81,62 @@ export function RaceWorldOverlay() {
     (activeSession.config.timeLimitSec ?? RACE_TUNING.weekendTimeLimitSec) * 1000;
   const remainingMs = Math.max(0, timeLimitMs - activeSession.elapsedMs);
   const stepsExhausted = !isTimed && activeSession.stepTickCount >= activeSession.stepLimit;
+  const isFever = activeSession.feverRemainingMs > 0;
+
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
+  const isMobile = Boolean(anchors?.isPortrait) || vw < 640;
+  const stripWidth = isMobile ? Math.min(176, Math.floor((vw - 16) / 2)) : 204;
+
+  // Compute 3D-anchored coordinates with safe viewport clamping so strips hug the counter standees
+  const boboAnchor = anchors?.bobo?.visible ? anchors.bobo : null;
+  const oppAnchor = anchors?.raceOpponent?.visible ? anchors.raceOpponent : null;
+  const boardTopAnchor = anchors?.boardTopCenter?.visible ? anchors.boardTopCenter : null;
+
+  const playerLeft = isMobile
+    ? 6
+    : boboAnchor
+      ? Math.max(12, Math.min(vw / 2 - stripWidth - 20, Math.round(boboAnchor.x - stripWidth / 2)))
+      : 16;
+  const playerTop = isMobile
+    ? 8
+    : boboAnchor
+      ? Math.max(12, Math.min(Math.round(vh * 0.24), Math.round(boboAnchor.y - 118)))
+      : 20;
+
+  const oppLeft = isMobile
+    ? vw - stripWidth - 6
+    : oppAnchor
+      ? Math.max(vw / 2 + 20, Math.min(vw - stripWidth - 12, Math.round(oppAnchor.x - stripWidth / 2)))
+      : vw - stripWidth - 16;
+  const oppTop = isMobile
+    ? 8
+    : oppAnchor
+      ? Math.max(12, Math.min(Math.round(vh * 0.24), Math.round(oppAnchor.y - 118)))
+      : 20;
+
+  const milestoneTop = boardTopAnchor
+    ? Math.max(isMobile ? 124 : 52, Math.min(Math.round(vh * 0.44), Math.round(boardTopAnchor.y - 38)))
+    : isMobile
+      ? 128
+      : 58;
+  const milestoneLeft = boardTopAnchor
+    ? Math.max(140, Math.min(vw - 140, Math.round(boardTopAnchor.x)))
+    : Math.round(vw / 2);
 
   return (
     <div className="pointer-events-none fixed inset-0 z-30">
-      {/* Top-Center Milestone Wooden Tag (above board edge, §7.1) */}
-      <div
-        data-testid="race-milestone-tag"
-        className="pointer-events-auto absolute top-2 left-1/2 -translate-x-1/2 rounded-xl border-2 border-[#4A3525] bg-[#F7E5C4]/95 px-3 py-1.5 text-[#4A3525] shadow-[0_3px_0_#4A3525]"
-      >
-        <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 text-xs font-black tabular-nums">
-          <span>🎯 {milestone?.name ?? '競速檢定'}</span>
-          <span className="rounded bg-[#FFF8EB] px-1.5 py-0.5">
-            目標 {target} {milestone?.unitLabel}
-          </span>
-          <span
-            className={`rounded px-1.5 py-0.5 ${
-              stepsExhausted
-                ? 'bg-[#FCE5D8] text-[#8E3524]'
-                : 'bg-[#FFE7A0] text-[#4A3525]'
-            }`}
-          >
-            {isTimed
-              ? `⏱️ ${formatSec(remainingMs)}`
-              : `👣 ${activeSession.stepTickCount}/${activeSession.stepLimit} 步`}
-          </span>
-          <span className="hidden rounded bg-[#EFE0C4] px-1.5 py-0.5 text-xs sm:inline">
-            {activeSession.config.seedCommitment}
-          </span>
-        </div>
-      </div>
-
-      {/* Left-Side Player Progress Paper Strip (pinned near player wooden plaque) */}
+      {/* 1. Left Counter Player Progress Paper Strip (anchored above Bobo) */}
       <div
         data-testid="race-player-strip"
-        className="pointer-events-auto absolute top-16 left-2 w-[166px] rounded-xl border-2 border-[#2E7D5B] bg-[#FFFDF7]/95 p-2 text-[#4A3525] shadow-[0_3px_0_#4A3525] sm:top-20 sm:left-3 sm:w-[196px]"
+        style={{ left: `${playerLeft}px`, top: `${playerTop}px`, width: `${stripWidth}px` }}
+        className="pointer-events-auto absolute rounded-xl border-2 border-[#2E7D5B] bg-[#FFFDF7]/95 p-2 text-[#4A3525] shadow-[0_3px_0_#4A3525]"
       >
         <div className="flex items-center justify-between text-xs font-black tabular-nums">
-          <span className="text-[#1F6347]">🧋 我方進度</span>
+          <span className="inline-flex items-center gap-1 text-[#1F6347]">
+            <span>我方茶舖</span>
+            {isFever && <Flame className="h-3.5 w-3.5 text-[#D95D39]" />}
+          </span>
           <span>{playerPct}%</span>
         </div>
         <div className="mt-1 h-2.5 w-full overflow-hidden rounded-full border border-[#4A3525]/40 bg-[#EADBC4]">
@@ -113,16 +149,20 @@ export function RaceWorldOverlay() {
           <span>
             {playerVal}/{target} {milestone?.unitLabel}
           </span>
-          <span>💰 {activeSession.raceGold}</span>
+          <span className="inline-flex items-center gap-0.5">
+            <Coins className="h-3.5 w-3.5 text-[#C27832]" />
+            <span>{activeSession.raceGold}</span>
+          </span>
         </div>
         <div className="mt-1.5 flex items-center gap-1.5">
           <button
             type="button"
             data-testid="race-open-shop-btn"
             onClick={() => setShowRaceShop(true)}
-            className="flex-1 rounded-lg border border-[#4A3525] bg-[#FFE7A0] px-1.5 py-1 text-xs font-black"
+            className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[#4A3525] bg-[#FFE7A0] px-1.5 py-1 text-xs font-black"
           >
-            🏮 法寶
+            <Store className="h-3.5 w-3.5 shrink-0" />
+            <span>法寶</span>
           </button>
           {stepsExhausted ? (
             <button
@@ -146,10 +186,11 @@ export function RaceWorldOverlay() {
         </div>
       </div>
 
-      {/* Right-Side Opponent Progress Paper Strip (opposite side of counter, §7.1) */}
+      {/* 2. Right Counter Opponent Progress Paper Strip (anchored above 3D Opponent Standee) */}
       <div
         data-testid="race-opponent-strip"
-        className="pointer-events-auto absolute top-16 right-2 w-[166px] rounded-xl border-2 border-[#C85A32] bg-[#FFFDF7]/95 p-2 text-[#4A3525] shadow-[0_3px_0_#4A3525] sm:top-20 sm:right-3 sm:w-[206px]"
+        style={{ left: `${oppLeft}px`, top: `${oppTop}px`, width: `${stripWidth}px` }}
+        className="pointer-events-auto absolute rounded-xl border-2 border-[#C85A32] bg-[#FFFDF7]/95 p-2 text-[#4A3525] shadow-[0_3px_0_#4A3525]"
       >
         <div className="flex items-center gap-1.5">
           <img
@@ -175,8 +216,58 @@ export function RaceWorldOverlay() {
             style={{ width: `${cpuPct}%` }}
           />
         </div>
-        <div className="mt-1 truncate rounded bg-[#FFF4DC] px-1.5 py-0.5 text-xs font-bold text-[#5E412C]">
-          {cpuPoint.stalled ? `💦 ${oppLine}` : `💬 ${oppLine}`}
+        <div className="mt-1 flex items-start gap-1 rounded bg-[#FFF4DC] px-1.5 py-0.5 text-xs font-bold leading-snug text-[#5E412C]">
+          {cpuPoint.stalled ? (
+            <Droplets className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#4A89B8]" />
+          ) : (
+            <MessageSquare className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#C85A32]" />
+          )}
+          <span className="break-words">{oppLine}</span>
+        </div>
+      </div>
+
+      {/* 3. Milestone Wooden Tag (anchored directly above top edge of 3D merge board, §7.1) */}
+      <div
+        data-testid="race-milestone-tag"
+        style={{
+          left: `${milestoneLeft}px`,
+          top: `${milestoneTop}px`,
+          transform: 'translate(-50%, 0)',
+        }}
+        className="pointer-events-auto absolute max-w-[94vw] rounded-xl border-2 border-[#4A3525] bg-[#F7E5C4]/95 px-2.5 py-1 text-[#4A3525] shadow-[0_3px_0_#4A3525]"
+      >
+        <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-xs font-black tabular-nums">
+          <span className="inline-flex items-center gap-1">
+            <Target className="h-3.5 w-3.5 shrink-0 text-[#B84A39]" />
+            <span>{milestone?.name ?? '競速檢定'}</span>
+          </span>
+          <span className="rounded bg-[#FFF8EB] px-1.5 py-0.5">
+            目標 {target} {milestone?.unitLabel}
+          </span>
+          <span
+            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 ${
+              stepsExhausted
+                ? 'bg-[#FCE5D8] text-[#8E3524]'
+                : 'bg-[#FFE7A0] text-[#4A3525]'
+            }`}
+          >
+            {isTimed ? (
+              <>
+                <Timer className="h-3.5 w-3.5 shrink-0" />
+                <span>{formatSec(remainingMs)}</span>
+              </>
+            ) : (
+              <>
+                <Footprints className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  {activeSession.stepTickCount}/{activeSession.stepLimit} 步
+                </span>
+              </>
+            )}
+          </span>
+          <span className="hidden rounded bg-[#EFE0C4] px-1.5 py-0.5 text-xs sm:inline">
+            {activeSession.config.seedCommitment}
+          </span>
         </div>
       </div>
     </div>

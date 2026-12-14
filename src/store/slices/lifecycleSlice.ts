@@ -107,9 +107,25 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       ? clampTierToBand(activeSeason.selectedTier, activeSeason.band)
       : activeSeason.selectedTier;
 
-    // Race state hydration: timed-mode disconnect is auto-abandoned (§4.5); season rollover soft-resets ratings (U5)
+    // Race state hydration:
+    // 1. Season rollover soft-resets ratings (U5) and voids any unfinished previous-season race (P1-7)
+    //    WITHOUT deducting new-season Elo or consuming new-season daily count.
+    // 2. Same-season timed-mode disconnect is auto-abandoned (§4.5).
     let hydratedRace = rollover.settledSummary ? softResetRaceSeason(meta.race) : meta.race;
     let raceHydrateChanged = Boolean(rollover.settledSummary);
+    let crossSeasonRaceVoided = false;
+    if (
+      hydratedRace.activeSession &&
+      hydratedRace.activeSession.config.seasonId !== activeSeason.seasonId
+    ) {
+      hydratedRace = {
+        ...hydratedRace,
+        activeRace: null,
+        activeSession: null,
+      };
+      crossSeasonRaceVoided = true;
+      raceHydrateChanged = true;
+    }
     let timedAbandonedResult = null;
     if (
       hydratedRace.activeSession &&
@@ -120,12 +136,19 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
         saveState: hydratedRace,
         session: hydratedRace.activeSession,
         abandoned: true,
+        activeSeasonBand: activeSeason.band,
         grantTokensFn: () => false,
       });
       hydratedRace = abandonRes.nextSaveState;
       timedAbandonedResult = abandonRes.result;
       raceHydrateChanged = true;
     }
+
+    const hydratedRacePhase = hydratedRace.activeSession
+      ? hydratedRace.activeSession.phase
+      : 'idle';
+    // P1-9: If reloading during licensePick, reopen RaceModal immediately so resume/abandon is never stranded
+    const shouldReopenRaceModal = hydratedRacePhase === 'licensePick';
 
     set({
       unlockedDifficultyTier: meta.unlockedDifficultyTier,
@@ -144,13 +167,18 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       hasCompletedFirstLicensePick: Boolean(meta.hasCompletedFirstLicensePick),
       licenseMeta: meta.licenseMeta,
       race: hydratedRace,
-      racePhase: hydratedRace.activeSession ? hydratedRace.activeSession.phase : 'idle',
+      racePhase: hydratedRacePhase,
+      showRaceModal: shouldReopenRaceModal,
       ...(timedAbandonedResult
         ? {
             raceLastResult: timedAbandonedResult,
             lastActionToast: '週末計時賽中斷視為棄賽，已自動結算。',
           }
-        : {}),
+        : crossSeasonRaceVoided
+          ? {
+              lastActionToast: '已換季，上一季未完成之檢定已自動作廢。',
+            }
+          : {}),
       showSeasonSummary: Boolean(rollover.settledSummary),
     });
 
@@ -740,11 +768,20 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       ? clampTierToBand(res.season.selectedTier, res.season.band)
       : res.season.selectedTier;
     const nextRace = res.settledSummary ? softResetRaceSeason(state.race) : state.race;
+    const voidedRaceUi = Boolean(res.settledSummary);
     set({
       season: res.season,
       selectedDifficultyTier: nextSelectedTier,
       race: nextRace,
-      ...(res.settledSummary ? { showSeasonSummary: true } : {}),
+      ...(voidedRaceUi
+        ? {
+            showSeasonSummary: true,
+            racePhase: 'idle',
+            raceMatchPreview: null,
+            showRaceModal: false,
+            showRaceShop: false,
+          }
+        : {}),
     });
     saveMetaRetention(
       buildMetaRetentionFromState(get(), {

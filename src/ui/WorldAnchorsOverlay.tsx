@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Calendar,
   Coins,
   Gem,
   LayoutGrid,
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Swords,
+  Trophy,
   Zap,
 } from 'lucide-react';
 import {
@@ -59,9 +62,18 @@ export function WorldAnchorsOverlay({
 }: WorldAnchorsOverlayProps) {
   const phase = useGameStore((s) => s.phase);
   const day = useGameStore((s) => s.day);
-  const board = useGameStore((s) => s.board);
-  const orders = useGameStore((s) => s.orders);
-  const jokers = useGameStore((s) => s.jokers);
+  const mainBoard = useGameStore((s) => s.board);
+  const mainOrders = useGameStore((s) => s.orders);
+  const mainJokers = useGameStore((s) => s.jokers);
+  const racePhase = useGameStore((s) => s.racePhase);
+  const race = useGameStore((s) => s.race);
+  const showRaceModal = useGameStore((s) => s.showRaceModal);
+  const seasonBand = useGameStore((s) => s.season.band);
+
+  const isRacing = racePhase === 'racing' && Boolean(race.activeSession);
+  const board = isRacing && race.activeSession ? race.activeSession.board : mainBoard;
+  const orders = isRacing && race.activeSession ? race.activeSession.orders : mainOrders;
+  const jokers = isRacing && race.activeSession ? race.activeSession.jokers : mainJokers;
   const recipeLevels = useGameStore((s) => s.recipeLevels);
   const starterId = useGameStore((s) => s.starterId);
   const licenseId = useGameStore((s) => s.licenseId);
@@ -82,11 +94,9 @@ export function WorldAnchorsOverlay({
   const dragHoveredOrderId = useGameStore((s) => s.dragHoveredOrderId);
   const selectedOrderId = useGameStore((s) => s.selectedOrderId);
   const gachaTickets = useGameStore((s) => s.gachaTickets);
-  const racePhase = useGameStore((s) => s.racePhase);
-  const race = useGameStore((s) => s.race);
-  const seasonBand = useGameStore((s) => s.season.band);
 
   const submitOrder = useGameStore((s) => s.submitOrder);
+  const raceSubmitOrder = useGameStore((s) => s.raceSubmitOrder);
   const openRaceLobby = useGameStore((s) => s.openRaceLobby);
   const setShowGachaDressing = useGameStore((s) => s.setShowGachaDressing);
   const refreshOrderSlot = useGameStore((s) => s.refreshOrderSlot);
@@ -402,6 +412,13 @@ export function WorldAnchorsOverlay({
                   data-testid={`order-bubble-${order.id}`}
                   data-preview-active={isPreviewSelected ? 'true' : 'false'}
                   onClick={() => {
+                    if (isRacing) {
+                      if (ready) {
+                        raceSubmitOrder(order.id);
+                        onOrderDelivered?.(order.id);
+                      }
+                      return;
+                    }
                     if (ready && !iceSpreadAnim) {
                       if (selectedOrderId === order.id) {
                         submitOrder(order.id);
@@ -533,11 +550,11 @@ export function WorldAnchorsOverlay({
         );
       })()}
 
-      {/* 1c. 3D Physical Race Notice Board Anchor Tag (檢定公告欄 + 週末盃賽狀態) */}
-      {isBoardPlayable && racePhase === 'idle' && anchors.raceBoard?.visible && (() => {
+      {/* 1c. 3D Physical Race Notice Board Anchor Tag (檢定公告欄 + 週末盃賽狀態, zero emoji V-12) */}
+      {isBoardPlayable && racePhase !== 'racing' && !showRaceModal && anchors.raceBoard?.visible && (() => {
         const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
         const isCompactMobile = anchors.isPortrait || vw < 640;
-        const edgePad = isCompactMobile ? 64 : 74;
+        const edgePad = isCompactMobile ? 54 : 74;
         const clampedX = Math.max(edgePad, Math.min(anchors.raceBoard.x, vw - edgePad));
         const wk = getWeekendStatus();
         const weekendOpen = wk.isWeekend && (!seasonBand || featureGate(seasonBand, 'weekendRanked'));
@@ -559,21 +576,31 @@ export function WorldAnchorsOverlay({
               className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#F7E5C4]/95 px-2.5 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525] transition-transform hover:scale-105"
               title="點擊檢定公告欄開始巷口拚翻桌"
             >
-              <span>⚔️</span>
+              <Swords className="h-3.5 w-3.5 shrink-0 text-[#B84A39]" />
               <span>{hasActiveResume ? '續打檢定' : isCompactMobile ? '檢定' : '檢定公告欄'}</span>
             </button>
             <button
               type="button"
               data-testid="race-weekend-cup-anchor"
               onClick={() => openRaceLobby({ isWeekendCup: true })}
-              className={`cursor-pointer whitespace-nowrap rounded-full border border-[#4A3525] px-2 py-0.5 text-xs font-bold shadow-[0_1px_0_#4A3525] ${
+              className={`flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-[#4A3525] px-2 py-0.5 text-xs font-bold shadow-[0_1px_0_#4A3525] ${
                 weekendOpen
                   ? 'bg-[#FFE082]/95 text-[#4A3525]'
                   : 'bg-[#EDE2D0]/95 text-[#6E4C32]'
               }`}
               title={weekendOpen ? '週末計時盃賽開放中' : '週末盃賽週六日開放'}
             >
-              {weekendOpen ? '🏆 週末盃開放' : '📅 週末盃公休'}
+              {weekendOpen ? (
+                <>
+                  <Trophy className="h-3 w-3 shrink-0 text-[#9E5B10]" />
+                  <span>週末盃開放</span>
+                </>
+              ) : (
+                <>
+                  <Calendar className="h-3 w-3 shrink-0 text-[#6E4C32]" />
+                  <span>週末盃公休</span>
+                </>
+              )}
             </button>
           </div>
         );

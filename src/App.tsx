@@ -214,6 +214,10 @@ export function App() {
       previewCells: isRacing ? null : previewCells,
       iceSpreadAnim: isRacing ? null : iceSpreadAnim,
       characterLoadouts,
+      raceOpponentCharId:
+        isRacing && raceActiveSession?.config.opponent.kind === 'cpu'
+          ? raceActiveSession.config.opponent.characterId
+          : null,
       isInputLocked: !isRacing && Boolean(iceSpreadAnim),
     });
   }, [
@@ -235,9 +239,12 @@ export function App() {
     characterLoadouts,
   ]);
 
-  // Weekend timed race countdown loop
+  // Race timer & race Fever countdown loop (P0-2 & P1-4)
+  const raceFeverActive = (raceActiveSession?.feverRemainingMs ?? 0) > 0;
+  const raceNeedsTick =
+    isRacing && (raceActiveSession?.config.matchMode === 'timed' || raceFeverActive);
   useEffect(() => {
-    if (!isRacing || raceActiveSession?.config.matchMode !== 'timed') return;
+    if (!raceNeedsTick) return;
     let last = performance.now();
     let raf = 0;
     const step = (now: number) => {
@@ -245,13 +252,18 @@ export function App() {
       last = now;
       useGameStore.getState().tickRaceTimer(dt);
       const cur = useGameStore.getState();
-      if (cur.racePhase === 'racing' && cur.race.activeSession?.config.matchMode === 'timed') {
+      const s = cur.race.activeSession;
+      if (
+        cur.racePhase === 'racing' &&
+        s &&
+        (s.config.matchMode === 'timed' || s.feverRemainingMs > 0)
+      ) {
         raf = requestAnimationFrame(step);
       }
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [isRacing, raceActiveSession?.config.matchMode]);
+  }, [raceNeedsTick]);
 
   // Fever timer loop
   useEffect(() => {
@@ -331,8 +343,8 @@ export function App() {
         onOrderDelivered={(orderId) => controllerRef.current?.triggerOrderDeliveryFx(orderId)}
       />
 
-      {/* Diegetic In-Race World HUD (Milestone Wooden Tag & Opponent Paper Strip) */}
-      <RaceWorldOverlay />
+      {/* Diegetic In-Race World HUD (3D-Anchored Milestone Wooden Tag & Dual Progress Strips) */}
+      <RaceWorldOverlay anchors={anchors} />
 
       {/* Ultra-Minimal Floating Corner HUD */}
       {!isRacing && (

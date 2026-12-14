@@ -22,6 +22,7 @@ import {
   setupDioramaLighting,
 } from './diorama/stageBuilder';
 import {
+  BOARD_Z_OFFSET,
   CELL_SIZE,
   CELL_STEP,
   mapCustomerToCharacterId,
@@ -57,6 +58,8 @@ export class DioramaGameController {
 
   private boboGroup: THREE.Group | null = null;
   private boboCosmeticsGroup: THREE.Group | null = null;
+  private raceOpponentGroup = new THREE.Group();
+  private raceOpponentCharId: string | null = null;
   private gachaMachineGroup: THREE.Group | null = null;
   private raceBoardGroup: THREE.Group | null = null;
   private lanternGroups: THREE.Group[] = [];
@@ -70,9 +73,10 @@ export class DioramaGameController {
   private recycleLidPivot: THREE.Group | null = null;
   private recycleGlowRing: THREE.Mesh | null = null;
   private recycleBinWorldPos = new THREE.Vector3(3.6, 0.4, 2.4);
-  private boboWorldPos = new THREE.Vector3(-3.1, 2.08, -4.52);
+  private boboWorldPos = new THREE.Vector3(-2.38, 1.98, -4.68);
+  private raceOpponentWorldPos = new THREE.Vector3(2.38, 1.98, -4.68);
   private gachaMachineWorldPos = new THREE.Vector3(2.96, 2.25, -3.52);
-  private raceBoardWorldPos = new THREE.Vector3(-2.96, 2.25, -3.52);
+  private raceBoardWorldPos = new THREE.Vector3(-3.82, 2.08, -3.38);
   private loadoutsSignature = '';
   private isPortraitLayout = false;
 
@@ -173,6 +177,7 @@ export class DioramaGameController {
     this.rootGroup.add(this.jokerShelfGroup);
     this.rootGroup.add(this.recycleBinGroup);
     this.rootGroup.add(this.customersGroup);
+    this.rootGroup.add(this.raceOpponentGroup);
     this.rootGroup.add(this.effectsGroup);
 
     const { lanternLight } = setupDioramaLighting(this.scene);
@@ -225,15 +230,18 @@ export class DioramaGameController {
     }
     if (this.raceBoardGroup) {
       if (this.isPortraitLayout) {
-        this.raceBoardGroup.position.set(-2.66, 0.0, -3.48);
-        this.raceBoardGroup.scale.setScalar(0.74);
-        this.raceBoardGroup.rotation.y = 0.28;
-        this.raceBoardWorldPos.set(-2.66, 2.62, -3.48);
+        // Mobile portrait: tuck notice board left & compact so Bobo (-2.38, -4.68) head & upper body stay 100% clear (V-13),
+        // and float anchor tag at y=2.62 cleanly above the 1st customer's order bubble (mirroring gachaMachineWorldPos).
+        this.raceBoardGroup.position.set(-3.32, 0.0, -3.34);
+        this.raceBoardGroup.scale.setScalar(0.62);
+        this.raceBoardGroup.rotation.y = 0.36;
+        this.raceBoardWorldPos.set(-3.32, 2.62, -3.34);
       } else {
-        this.raceBoardGroup.position.set(-2.96, 0.0, -3.52);
-        this.raceBoardGroup.scale.setScalar(1.0);
-        this.raceBoardGroup.rotation.y = 0.24;
-        this.raceBoardWorldPos.set(-2.96, 2.25, -3.52);
+        // Desktop: place left of Bobo beside the shopfront post so Bobo is never occluded (V-13)
+        this.raceBoardGroup.position.set(-3.82, 0.0, -3.38);
+        this.raceBoardGroup.scale.setScalar(0.88);
+        this.raceBoardGroup.rotation.y = 0.34;
+        this.raceBoardWorldPos.set(-3.82, 2.15, -3.38);
       }
     }
     this.anchorsDirty = true;
@@ -278,6 +286,7 @@ export class DioramaGameController {
       previewCells,
       iceSpreadAnim,
       characterLoadouts,
+      raceOpponentCharId = null,
       isInputLocked,
     } = params;
 
@@ -514,6 +523,24 @@ export class DioramaGameController {
       }
     }
 
+    // Sync 3D Race Opponent standee behind the right side of the counter during Race Versus (§7.1, V-14)
+    if (raceOpponentCharId !== this.raceOpponentCharId) {
+      this.raceOpponentCharId = raceOpponentCharId;
+      clearAndDisposeGroup(this.raceOpponentGroup);
+      if (raceOpponentCharId) {
+        const oppStandee = createDieCutPapercraftMesh({
+          assetKey: `standee_${raceOpponentCharId}`,
+          width: 1.56,
+          height: 1.82,
+          tiltX: -0.08,
+          contactShadow: false,
+        });
+        this.raceOpponentGroup.position.set(2.38, 0.0, -4.68);
+        this.raceOpponentGroup.add(oppStandee);
+      }
+      this.anchorsDirty = true;
+    }
+
     // Sync Customer Standees in front of the counter
     const oSig =
       orders
@@ -729,6 +756,12 @@ export class DioramaGameController {
       }
     }
 
+    const boardTopWorld = new THREE.Vector3(
+      0,
+      0.32,
+      BOARD_Z_OFFSET - (this.rows / 2) * CELL_STEP - 0.36
+    );
+
     this.callbacks.onAnchorsUpdate({
       cells,
       orders,
@@ -743,6 +776,8 @@ export class DioramaGameController {
       bobo: this.projectToScreen(this.boboWorldPos),
       gachaMachine: this.projectToScreen(this.gachaMachineWorldPos),
       raceBoard: this.projectToScreen(this.raceBoardWorldPos),
+      boardTopCenter: this.projectToScreen(boardTopWorld),
+      raceOpponent: this.projectToScreen(this.raceOpponentWorldPos),
       isPortrait: this.isPortraitLayout,
       blockedHint,
     });

@@ -44,6 +44,7 @@ export interface RaceConfig {
   matchMode: RaceMatchMode;
   timeLimitSec?: number;
   isWeekendCup?: boolean;
+  unlockedLicenseIds?: string[];
 }
 
 export interface RaceProgressPoint {
