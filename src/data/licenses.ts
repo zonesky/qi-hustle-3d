@@ -17,6 +17,24 @@ export const LICENSE_AXIS_LABELS: Record<LicenseAxis, string> = {
 
 export const ALL_LICENSE_AXES: readonly LicenseAxis[] = ['chain', 'cross', 'board', 'tempo'];
 
+export const PHASE1_LICENSE_IDS: readonly LicenseId[] = [
+  'license_shaker',
+  'license_frenzy',
+  'license_blackmarket',
+  'license_toxic',
+  'license_emptytable',
+  'license_terrain',
+  'license_operator',
+  'license_capital',
+];
+
+export const PHASE2_LICENSE_IDS: readonly LicenseId[] = [
+  'license_skip',
+  'license_special',
+  'license_tidy',
+  'license_bounty',
+];
+
 /**
  * 首次開局固定展示三張教學執照（雪克／黑市／空桌），不隨機。
  */
@@ -180,6 +198,88 @@ export const LICENSES: LicenseDefinition[] = [
       shopRerollFree: true,
       settleGoldInterestRateBonus: LICENSE_TUNING.capital.settleGoldInterestRateBonus,
       stageTargetScoreMultiplier: LICENSE_TUNING.capital.stageTargetScoreMultiplier,
+      activeSpawners: ['spawner_tea', 'spawner_alchemy'],
+      preferredLine: 'any',
+    },
+  },
+  // Phase 2 新增 4 張執照（里程碑解鎖，每軸補第 3 張）
+  {
+    id: 'license_skip',
+    axis: 'chain',
+    axisLabel: LICENSE_AXIS_LABELS.chain,
+    name: '跳階執照',
+    subtitle: '連擊熱賣跳級出餐',
+    description: '連擊夠熱，合併直接跳兩階。',
+    costDescription: '合併分數少一半。',
+    boardSkinId: 'skin_boba_king',
+    legacyStarterId: 'starter_boba_king',
+    unlockRequired: true,
+    unlockHint: '4 連擊起手動合併直接跳兩階，適合快速衝高階飲品！',
+    modifiers: {
+      skipMergeMinCombo: LICENSE_TUNING.skip.minCombo,
+      skipMergeExtraLevels: LICENSE_TUNING.skip.extraLevels,
+      mergeScoreMultiplier: LICENSE_TUNING.skip.mergeScoreMult,
+      activeSpawners: ['spawner_tea', 'spawner_alchemy'],
+      preferredLine: 'tea',
+    },
+  },
+  {
+    id: 'license_special',
+    axis: 'cross',
+    axisLabel: LICENSE_AXIS_LABELS.cross,
+    name: '特調執照',
+    subtitle: '黑暗特調技能翻倍',
+    description: '黑暗料理的本事，全部翻倍。',
+    costDescription: '黑暗交付分數打六折。',
+    boardSkinId: 'skin_dark_alchemy',
+    legacyStarterId: 'starter_dark_alchemy',
+    unlockRequired: true,
+    unlockHint: '黑暗料理清障、回步、雷弧技能全翻倍，靠技能控場！',
+    modifiers: {
+      darkSkillMult: LICENSE_TUNING.special.darkSkillMult,
+      darkCuisineOrderMult: LICENSE_TUNING.special.darkDeliveryScoreMult,
+      activeSpawners: ['spawner_tea', 'spawner_alchemy'],
+      preferredLine: 'dark_cuisine',
+    },
+  },
+  {
+    id: 'license_tidy',
+    axis: 'board',
+    axisLabel: LICENSE_AXIS_LABELS.board,
+    name: '整理執照',
+    subtitle: '整潔評鑑免費整理',
+    description: '整理免費，回收還多給一塊。',
+    costDescription: '桌面太擠，交付打七折。',
+    boardSkinId: 'skin_chill_mart',
+    legacyStarterId: 'starter_chill_mart',
+    unlockRequired: true,
+    unlockHint: '無限免費移動整理＋回收多拿 1 金，維持至少 4 空格！',
+    modifiers: {
+      freeOrganizeUnlimited: true,
+      recycleCoinBonus: LICENSE_TUNING.tidy.recycleCoinBonus,
+      crowdedEmptyThreshold: LICENSE_TUNING.tidy.crowdedEmptyThreshold,
+      crowdedDeliveryMult: LICENSE_TUNING.tidy.crowdedDeliveryMult,
+      activeSpawners: ['spawner_tea', 'spawner_alchemy'],
+      preferredLine: 'any',
+    },
+  },
+  {
+    id: 'license_bounty',
+    axis: 'tempo',
+    axisLabel: LICENSE_AXIS_LABELS.tempo,
+    name: '懸賞執照',
+    subtitle: '商圈懸賞急單承包',
+    description: '懸賞獎金三倍，還附急單加成。',
+    costDescription: '快單分數打七折。',
+    boardSkinId: 'skin_thunder_gambler',
+    legacyStarterId: 'starter_thunder_gambler',
+    unlockRequired: true,
+    unlockHint: '懸賞槽獎勵 ×3 且必帶急單加成，全力搶高賞大單！',
+    modifiers: {
+      bountyBonusChipsMult: LICENSE_TUNING.bounty.bonusChipsMult,
+      bountyAlwaysRush: true,
+      quickScoreMult: LICENSE_TUNING.bounty.quickScoreMult,
+      suppressSmallErrand: true,
       activeSpawners: ['spawner_tea', 'spawner_alchemy'],
       preferredLine: 'any',
     },

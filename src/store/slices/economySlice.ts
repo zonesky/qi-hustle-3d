@@ -2,8 +2,10 @@ import {
   COSMETIC_ITEMS,
   DEFAULT_LOADOUTS,
   EPISODES_BY_ID,
+  ITEMS_BY_ID,
   JOKERS_BY_ID,
   LAYOUTS_BY_ID,
+  LICENSES_BY_ID,
   LICENSE_TUNING,
   MAX_JOKER_SLOTS_CAP,
   SHOP_BOOSTERS_BY_ID,
@@ -35,6 +37,7 @@ import {
   getOverdraftConfig,
   initializeStageBoard,
   nextFloat,
+  recordLicenseMilestone,
   recordSeasonRunStart,
   reorderJokers as engineReorderJokers,
   rollShopJokers,
@@ -98,6 +101,7 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       return;
     }
 
+    const targetOrderBefore = state.orders.find((o) => o.id === orderId) ?? null;
     const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
     const currentComboMult = getComboMultiplier(state.comboCount, state.jokers);
     const activeSpawners = getEffectiveSpawners(state.day, state.starterId, state.licenseId);
@@ -193,7 +197,74 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       get().flushPendingQueue();
     };
 
-    const bonusSteps = breakdown.toppingBonusSteps ?? 0;
+    const deliveredHasDark = Boolean(
+      targetOrderBefore?.requirements.some(
+        (req) => ITEMS_BY_ID[req.itemId]?.line === 'dark_cuisine'
+      )
+    );
+    const deliveredIsBounty = targetOrderBefore?.slotType === 'bounty';
+
+    let silverNeedleSteps = 0;
+    let nextDarkDeliveryStepBonuses = state.darkDeliveryStepBonusesThisRun;
+    if (deliveredHasDark) {
+      for (const jId of state.jokers) {
+        const rule = JOKERS_BY_ID[jId]?.specialRule;
+        if (
+          rule?.kind === 'dark_delivery_step' &&
+          nextDarkDeliveryStepBonuses < rule.maxPerRun
+        ) {
+          silverNeedleSteps += rule.bonusSteps;
+          nextDarkDeliveryStepBonuses += 1;
+        }
+      }
+    }
+
+    let orderCheerFever = 0;
+    let nextCheerCupTriggered = state.cheerCupTriggeredForStreak;
+    if (!nextCheerCupTriggered) {
+      for (const jId of state.jokers) {
+        const rule = JOKERS_BY_ID[jId]?.specialRule;
+        if (rule?.kind === 'combo_fever_burst' && nextComboCount >= rule.minCombo) {
+          if (state.feverRemainingMs <= 0) {
+            orderCheerFever += rule.feverBonus;
+          }
+          nextCheerCupTriggered = true;
+          break;
+        }
+      }
+    }
+
+    let nextLicenseMeta = state.licenseMeta;
+    let metaChanged = false;
+    if (nextComboCount > 0) {
+      const mCombo = recordLicenseMilestone(nextLicenseMeta, {
+        type: 'combo_reached',
+        combo: nextComboCount,
+      });
+      if (mCombo.changed) {
+        nextLicenseMeta = mCombo.meta;
+        metaChanged = true;
+      }
+    }
+    if (deliveredHasDark) {
+      const mDark = recordLicenseMilestone(nextLicenseMeta, { type: 'dark_delivery' });
+      if (mDark.changed) {
+        nextLicenseMeta = mDark.meta;
+        metaChanged = true;
+      }
+    }
+    if (deliveredIsBounty) {
+      const mBounty = recordLicenseMilestone(nextLicenseMeta, { type: 'bounty_delivery' });
+      if (mBounty.changed) {
+        nextLicenseMeta = mBounty.meta;
+        metaChanged = true;
+      }
+    }
+    if (metaChanged) {
+      saveMetaRetention(buildMetaRetentionFromState(state, { licenseMeta: nextLicenseMeta }));
+    }
+
+    const bonusSteps = (breakdown.toppingBonusSteps ?? 0) + silverNeedleSteps;
     const bonusGold = breakdown.toppingBonusGold ?? 0;
     const bonusFever = breakdown.toppingBonusFever ?? 0;
     const milestoneStep = LICENSE_TUNING.frenzy.comboMilestoneInterval;
@@ -207,7 +278,7 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
     const nextFeverCharge =
       state.feverRemainingMs > 0
         ? state.feverCharge
-        : Math.min(100, state.feverCharge + orderFeverGain);
+        : Math.min(100, state.feverCharge + orderFeverGain + orderCheerFever);
 
     if (breakdown.jokerSteps.length === 0) {
       set({
@@ -218,6 +289,9 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
         prngState: errandRes.prng,
         teaBrickCharges: nextTeaBrickCharges,
         comboCount: nextComboCount,
+        darkDeliveryStepBonusesThisRun: nextDarkDeliveryStepBonuses,
+        cheerCupTriggeredForStreak: nextCheerCupTriggered,
+        licenseMeta: nextLicenseMeta,
         stepsLeft: state.stepsLeft + bonusSteps,
         shopGold: state.shopGold + bonusGold + errandRes.rewardGold,
         stageScore: state.stageScore + breakdown.finalScore + errandRes.rewardScore,
@@ -251,6 +325,9 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       prngState: errandRes.prng,
       teaBrickCharges: nextTeaBrickCharges,
       comboCount: nextComboCount,
+      darkDeliveryStepBonusesThisRun: nextDarkDeliveryStepBonuses,
+      cheerCupTriggeredForStreak: nextCheerCupTriggered,
+      licenseMeta: nextLicenseMeta,
       stepsLeft: state.stepsLeft + bonusSteps,
       shopGold: state.shopGold + bonusGold + errandRes.rewardGold,
       stageScore: state.stageScore + errandRes.rewardScore,
@@ -436,10 +513,10 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
     // Checkpoint 3 (After closing day settlement): check season rollover
     const settled = get().ensureSeasonRollover();
     const state = get();
-    const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
+    const licenseAxis = state.licenseId ? (LICENSES_BY_ID[state.licenseId]?.axis ?? null) : null;
     const rolled = rollShopJokers({
       prng: state.prngState,
-      preferredLine: mods.preferredLine ?? 'any',
+      licenseAxis,
       ownedJokers: state.jokers,
       prdShopRerollMisses: state.prdShopRerollMisses,
       day: state.day,
@@ -449,6 +526,7 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       settlement: null,
       lastScoreBreakdown: null,
       shopOfferings: rolled.offers.map((o) => o.id),
+      shopGuaranteedJokerId: rolled.guaranteedJokerId,
       shopRerollCount: 0,
       prdShopRerollMisses: rolled.prdShopRerollMisses,
       prngState: rolled.prng,
@@ -523,9 +601,10 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
     const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
     const cost = getEffectiveShopRerollCost(state.shopRerollCount, mods);
     if (state.shopGold < cost) return;
+    const licenseAxis = state.licenseId ? (LICENSES_BY_ID[state.licenseId]?.axis ?? null) : null;
     const rolled = rollShopJokers({
       prng: state.prngState,
-      preferredLine: mods.preferredLine ?? 'any',
+      licenseAxis,
       ownedJokers: state.jokers,
       prdShopRerollMisses: state.prdShopRerollMisses,
       day: state.day,
@@ -533,6 +612,7 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
     set({
       shopGold: state.shopGold - cost,
       shopOfferings: rolled.offers.map((o) => o.id),
+      shopGuaranteedJokerId: rolled.guaranteedJokerId,
       shopRerollCount: state.shopRerollCount + 1,
       prdShopRerollMisses: rolled.prdShopRerollMisses,
       prngState: rolled.prng,
@@ -591,10 +671,15 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       ...state.season,
       selectedTier: clampedTier,
     });
+    let nextLicenseMeta = state.licenseMeta;
+    if (stage.isEndless || nextDay >= 8) {
+      nextLicenseMeta = recordLicenseMilestone(nextLicenseMeta, { type: 'endless_entered' }).meta;
+    }
     saveMetaRetention(
       buildMetaRetentionFromState(state, {
         season: nextSeason,
         selectedDifficultyTier: clampedTier,
+        licenseMeta: nextLicenseMeta,
       })
     );
     const baseSteps = Math.max(1, stage.maxSteps + tierCfg.stepModifier);
@@ -610,6 +695,7 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       day: nextDay,
       selectedDifficultyTier: clampedTier,
       season: nextSeason,
+      licenseMeta: nextLicenseMeta,
       tierAtDayStart: clampedTier,
       bandAtDayStart: activeBand,
       seasonIdAtDayStart: nextSeason.seasonId,
@@ -634,6 +720,7 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       overdraftStepsUsed: 0,
       comboCount: 0,
       stepRefundsThisStage: 0,
+      cheerCupTriggeredForStreak: false,
       feverRemainingMs: 0,
       feverFreeSpawnsLeft: 0,
       freeMovesLeft: 3,

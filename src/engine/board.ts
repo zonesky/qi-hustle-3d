@@ -783,8 +783,22 @@ export function consumeSpecialBrewSkill(params: {
   row: number;
   col: number;
   prng: PrngState;
+  licenseId?: LicenseId | null;
+  licenseModifiers?: LicenseModifiers;
+  source?: 'dark_cuisine_skill' | 'other';
 }): ConsumeSpecialBrewResult {
-  const { board, row, col, prng } = params;
+  const {
+    board,
+    row,
+    col,
+    prng,
+    licenseId,
+    licenseModifiers,
+    source = 'dark_cuisine_skill',
+  } = params;
+  const mods = licenseModifiers ?? (licenseId ? resolveLicenseModifiers(licenseId) : {});
+  const skillMult =
+    source === 'dark_cuisine_skill' ? Math.max(1, Math.floor(mods.darkSkillMult ?? 1)) : 1;
   if (!isValidCoord(board, row, col)) {
     return {
       success: false,
@@ -851,6 +865,7 @@ export function consumeSpecialBrewSkill(params: {
   let currentPrng = prng;
 
   if (recipe.skillId === 'clear_obstacles') {
+    const firstPassCleared: GridCoord[] = [];
     for (let dr = -1; dr <= 1; dr++) {
       for (let dc = -1; dc <= 1; dc++) {
         const nr = row + dr;
@@ -860,6 +875,7 @@ export function consumeSpecialBrewSkill(params: {
         if (target.terrain === 'VOID') continue;
         if (target.obstacle !== 'NONE') {
           clearedObstacles.push({ row: nr, col: nc, obstacle: target.obstacle });
+          firstPassCleared.push({ row: nr, col: nc });
           target.obstacle = 'NONE';
           target.isLocked = false;
           target.iceCountdown = undefined;
@@ -871,8 +887,35 @@ export function consumeSpecialBrewSkill(params: {
         }
       }
     }
+    // Special Brew License (darkSkillMult > 1): chain-clear adjacent obstacle in deterministic Up/Right/Down/Left order
+    if (skillMult > 1 && firstPassCleared.length > 0) {
+      const chainDirs: ReadonlyArray<readonly [number, number]> = [
+        [-1, 0], // 上
+        [0, 1],  // 右
+        [1, 0],  // 下
+        [0, -1], // 左
+      ];
+      const extraPerOrigin = skillMult - 1;
+      for (const origin of firstPassCleared) {
+        let extraCleared = 0;
+        for (const [dr, dc] of chainDirs) {
+          if (extraCleared >= extraPerOrigin) break;
+          const nr = origin.row + dr;
+          const nc = origin.col + dc;
+          if (!isValidCoord(nextBoard, nr, nc)) continue;
+          const target = nextBoard[nr][nc];
+          if (target.terrain === 'VOID' || target.obstacle === 'NONE') continue;
+          clearedObstacles.push({ row: nr, col: nc, obstacle: target.obstacle });
+          target.obstacle = 'NONE';
+          target.isLocked = false;
+          target.iceCountdown = undefined;
+          target.iceMaxCountdown = undefined;
+          extraCleared += 1;
+        }
+      }
+    }
   } else if (recipe.skillId === 'restore_steps') {
-    bonusSteps = 2;
+    bonusSteps = 2 * skillMult;
     refillFreeMoves = true;
   } else if (recipe.skillId === 'thunder_enchant') {
     bonusFever = 25;
@@ -889,7 +932,7 @@ export function consumeSpecialBrewSkill(params: {
     if (candidates.length > 0) {
       const shuffled = shuffleArray(currentPrng, candidates);
       currentPrng = shuffled.nextPrng;
-      const picked = shuffled.items.slice(0, 2);
+      const picked = shuffled.items.slice(0, 2 * skillMult);
       for (const target of picked) {
         const existing = nextBoard[target.row][target.col].toppings ?? [];
         nextBoard[target.row][target.col].toppings = appendUniqueToppings(existing, ['thunder']);
@@ -1008,6 +1051,22 @@ function clearObstaclesAroundOrigins(
   return clearedObstacles;
 }
 
+function applySkipMergeLevels(
+  normalResultId: string,
+  extraLevels: number
+): { resultItemId: string; skipped: boolean } {
+  let curId = normalResultId;
+  let skipped = false;
+  const steps = Math.max(0, Math.floor(extraLevels));
+  for (let i = 0; i < steps; i++) {
+    const def = ITEMS_BY_ID[curId];
+    if (!def?.nextLevelId || !ITEMS_BY_ID[def.nextLevelId]) break;
+    curId = def.nextLevelId;
+    skipped = true;
+  }
+  return { resultItemId: curId, skipped };
+}
+
 export interface TriggerMergeGroupResult {
   success: boolean;
   reason?: 'INVALID_CELL' | 'CLUSTER_TOO_SMALL';
@@ -1020,6 +1079,7 @@ export interface TriggerMergeGroupResult {
   quenchedScorched: boolean;
   spiritInfused: boolean;
   grantedToppings: ItemTopping[];
+  skippedLevel: boolean;
   feverDelta: number;
   nextComboCount: number;
   comboMult: number;
@@ -1076,6 +1136,7 @@ export function triggerMergeGroupCluster(params: {
     quenchedScorched: false,
     spiritInfused: false,
     grantedToppings: [],
+    skippedLevel: false,
     feverDelta: 0,
     nextComboCount: comboCount,
     comboMult: currentComboMult,
@@ -1097,8 +1158,18 @@ export function triggerMergeGroupCluster(params: {
     return noopBase;
   }
 
-  const nextItemId = getNextMergeItemId(anchorCell.itemId);
-  if (!nextItemId) return noopBase;
+  const normalNextItemId = getNextMergeItemId(anchorCell.itemId);
+  if (!normalNextItemId) return noopBase;
+  let nextItemId = normalNextItemId;
+  let skippedLevel = false;
+  if (
+    mods.skipMergeMinCombo !== undefined &&
+    comboCount >= mods.skipMergeMinCombo
+  ) {
+    const skipRes = applySkipMergeLevels(nextItemId, mods.skipMergeExtraLevels ?? 1);
+    nextItemId = skipRes.resultItemId;
+    skippedLevel = skipRes.skipped;
+  }
 
   const fullCluster = getConnectedSameItemCluster(board, anchorRow, anchorCol, anchorCell.itemId);
   if (fullCluster.length < 3) {
@@ -1288,6 +1359,7 @@ export function triggerMergeGroupCluster(params: {
     quenchedScorched,
     spiritInfused: infused,
     grantedToppings,
+    skippedLevel,
     feverDelta,
     nextComboCount,
     comboMult: mergeScoreRes.comboMult,
@@ -1469,7 +1541,7 @@ export function mergeOrSwapCells(params: {
 
   // Move to empty cell (carries existing spiritInfused & toppings, never grants new infusion)
   if (!toCell.itemId) {
-    const canFreeMove = freeMovesLeft > 0;
+    const canFreeMove = Boolean(mods.freeOrganizeUnlimited) || freeMovesLeft > 0;
     if (!canFreeMove && stepsLeft <= -maxOverdraftSteps) {
       return {
         success: false,
@@ -1527,11 +1599,22 @@ export function mergeOrSwapCells(params: {
     let skippedLevel = false;
     const nextComboCount = getNextComboCount(comboCount, jokers);
 
-    // Legacy Starter compatibility: teaSkipLevelChance
+    // Skip License (Phase 2): pre-merge combo >= skipMergeMinCombo skips +1 extra level (manual merge only, never dark cuisine)
     if (!mergeCheck.isDarkCuisine) {
+      if (
+        mods.skipMergeMinCombo !== undefined &&
+        comboCount >= mods.skipMergeMinCombo
+      ) {
+        const skipRes = applySkipMergeLevels(finalResultId, mods.skipMergeExtraLevels ?? 1);
+        finalResultId = skipRes.resultItemId;
+        skippedLevel = skipRes.skipped;
+      }
+
+      // Legacy Starter compatibility: teaSkipLevelChance
       const resultItem = ITEMS_BY_ID[finalResultId];
       const teaSkipChance = mods.teaSkipLevelChance ?? 0;
       if (
+        !skippedLevel &&
         teaSkipChance > 0 &&
         resultItem?.line === 'tea' &&
         resultItem.nextLevelId
@@ -1772,7 +1855,7 @@ export function mergeOrSwapCells(params: {
     };
   }
 
-  const canFreeMove = freeMovesLeft > 0;
+  const canFreeMove = Boolean(mods.freeOrganizeUnlimited) || freeMovesLeft > 0;
   if (!canFreeMove && stepsLeft <= -maxOverdraftSteps) {
     return {
       success: false,
@@ -1826,7 +1909,16 @@ export function mergeOrSwapCells(params: {
 /**
  * Recycle an unlocked non-spawner item for +1 shopGold (0 steps).
  */
-export function recycleCell(board: BoardCell[][], row: number, col: number): RecycleResult {
+export function recycleCell(
+  board: BoardCell[][],
+  row: number,
+  col: number,
+  options?: {
+    licenseId?: LicenseId | null;
+    licenseModifiers?: LicenseModifiers;
+    jokers?: readonly string[];
+  }
+): RecycleResult {
   if (!isValidCoord(board, row, col) || board[row][col].terrain === 'VOID') {
     return {
       success: false,
@@ -1868,6 +1960,23 @@ export function recycleCell(board: BoardCell[][], row: number, col: number): Rec
     };
   }
 
+  const emptyBeforeRecycle = countEmptyPlayableCells(board);
+  const mods =
+    options?.licenseModifiers ??
+    (options?.licenseId ? resolveLicenseModifiers(options.licenseId) : {});
+  let goldEarned = 1 + (mods.recycleCoinBonus ?? 0);
+  if (options?.jokers) {
+    for (const jId of options.jokers) {
+      const rule = JOKERS_BY_ID[jId]?.specialRule;
+      if (
+        rule?.kind === 'recycle_empty_gold' &&
+        emptyBeforeRecycle >= rule.minEmptyCells
+      ) {
+        goldEarned += rule.bonusGold;
+      }
+    }
+  }
+
   const nextBoard = cloneBoard(board);
   const recycledItemId = nextBoard[row][col].itemId;
   nextBoard[row][col].itemId = null;
@@ -1878,7 +1987,7 @@ export function recycleCell(board: BoardCell[][], row: number, col: number): Rec
     success: true,
     board: nextBoard,
     recycledItemId,
-    goldEarned: 1,
+    goldEarned,
   };
 }
 

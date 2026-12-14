@@ -1,6 +1,7 @@
 import {
   ICE_TUNING,
   ITEMS_BY_ID,
+  JOKERS_BY_ID,
   SPAWNERS_BY_ID,
   getStageForDay,
   getTuning,
@@ -17,6 +18,7 @@ import {
   getOverdraftConfig,
   mergeOrSwapCells,
   moveGoblin,
+  recordLicenseMilestone,
   recycleCell,
   resolveSpawnerTapCombo,
   spreadToxicMist,
@@ -39,11 +41,13 @@ import {
   type GameSliceCreator,
   type GameStoreState,
   applySoftlockCheck,
+  buildMetaRetentionFromState,
   checkImmediateSettlement,
   extractBoardItemIds,
   formatErrandCompleteToast,
   getEffectiveSpawners,
   mergeDiscoveredItems,
+  saveMetaRetention,
   writeAtomicSnapshot,
 } from '../storeHelpers';
 
@@ -391,6 +395,8 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
         stageScore: nextStageScore,
         shopGold: state.shopGold + errandRes.rewardGold,
         comboCount: comboTapRes.nextComboCount,
+        cheerCupTriggeredForStreak:
+          comboTapRes.nextComboCount === 0 ? false : state.cheerCupTriggeredForStreak,
         feverFreeSpawnsLeft: isFreeFeverSpawn
           ? Math.max(0, state.feverFreeSpawnsLeft - 1)
           : state.feverFreeSpawnsLeft,
@@ -524,9 +530,10 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
 
     const moveStepCost = res.stepCost ?? 0;
     const nextStepsLeft = state.stepsLeft + res.stepRefunded - moveStepCost;
-    const nextFreeMovesLeft = res.usedFreeMove
-      ? Math.max(0, state.freeMovesLeft - 1)
-      : state.freeMovesLeft;
+    const nextFreeMovesLeft =
+      res.usedFreeMove && !mods.freeOrganizeUnlimited
+        ? Math.max(0, state.freeMovesLeft - 1)
+        : state.freeMovesLeft;
     const nextOverdraftUsed =
       moveStepCost > 0 && nextStepsLeft < 0
         ? state.overdraftStepsUsed + 1
@@ -633,6 +640,33 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
                       ? '整理次數用盡，移動消耗 1 步'
                       : null);
 
+    let cheerCupFeverBonus = 0;
+    let nextCheerCupTriggered = state.cheerCupTriggeredForStreak;
+    if (isMergeAction && !nextCheerCupTriggered) {
+      for (const jId of state.jokers) {
+        const rule = JOKERS_BY_ID[jId]?.specialRule;
+        if (rule?.kind === 'combo_fever_burst' && res.nextComboCount >= rule.minCombo) {
+          if (state.feverRemainingMs <= 0) {
+            cheerCupFeverBonus += rule.feverBonus;
+          }
+          nextCheerCupTriggered = true;
+          break;
+        }
+      }
+    }
+
+    let nextLicenseMeta = state.licenseMeta;
+    if (isMergeAction && res.nextComboCount > 0) {
+      const mRes = recordLicenseMilestone(nextLicenseMeta, {
+        type: 'combo_reached',
+        combo: res.nextComboCount,
+      });
+      if (mRes.changed) {
+        nextLicenseMeta = mRes.meta;
+        saveMetaRetention(buildMetaRetentionFromState(state, { licenseMeta: nextLicenseMeta }));
+      }
+    }
+
     set({
       board: sl.board,
       orders: errandOrders,
@@ -645,8 +679,10 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       freeMovesLeft: nextFreeMovesLeft,
       overdraftStepsUsed: nextOverdraftUsed,
       comboCount: res.nextComboCount,
+      cheerCupTriggeredForStreak: nextCheerCupTriggered,
+      licenseMeta: nextLicenseMeta,
       stepRefundsThisStage: state.stepRefundsThisStage + res.stepRefunded,
-      feverCharge: Math.min(100, state.feverCharge + res.feverDelta),
+      feverCharge: Math.min(100, state.feverCharge + res.feverDelta + cheerCupFeverBonus),
       discoveredItemIds: isMergeAction
         ? mergeDiscoveredItems(state.discoveredItemIds, [
             res.resultItemId,
@@ -736,28 +772,66 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
 
     const { maxOverdraftSteps } = getOverdraftConfig(state.jokers);
     const nextStepsLeft = state.stepsLeft + res.stepRefunded;
-    const gmErrand =
-      res.clearedObstacles.length > 0
-        ? evaluateErrandEvent({
-            orders: state.orders,
-            event: { type: 'clear_obstacle', count: res.clearedObstacles.length },
-            day: state.day,
-            activeSpawners: getEffectiveSpawners(state.day, state.starterId, state.licenseId),
-            prng: res.prng,
-            bountyRefreshCount: state.bountyRefreshCount,
-            usedErrandKindsToday: state.usedErrandKindsToday,
-            licenseId: state.licenseId,
-            licenseModifiers: mods,
-            band: state.bandAtDayStart,
-          })
-        : null;
-    if (gmErrand?.completedErrand) {
-      audioManager.playSfx('sfx_coin_cascade');
+    const gmActiveSpawners = getEffectiveSpawners(state.day, state.starterId, state.licenseId);
+    let gmOrders = state.orders;
+    let gmBountyRefreshCount = state.bountyRefreshCount;
+    let gmUsedKinds = state.usedErrandKindsToday;
+    let gmPrng = res.prng;
+    let gmRewardGold = 0;
+    let gmRewardScore = 0;
+    let gmErrandToast: string | null = null;
+
+    if (res.skippedLevel) {
+      const skipEval = evaluateErrandEvent({
+        orders: gmOrders,
+        event: { type: 'skip_merge' },
+        day: state.day,
+        activeSpawners: gmActiveSpawners,
+        prng: gmPrng,
+        bountyRefreshCount: gmBountyRefreshCount,
+        usedErrandKindsToday: gmUsedKinds,
+        licenseId: state.licenseId,
+        licenseModifiers: mods,
+        band: state.bandAtDayStart,
+      });
+      gmOrders = skipEval.orders;
+      gmBountyRefreshCount = skipEval.bountyRefreshCount;
+      gmUsedKinds = skipEval.usedErrandKindsToday;
+      gmPrng = skipEval.prng;
+      gmRewardGold += skipEval.rewardGold;
+      gmRewardScore += skipEval.rewardScore;
+      if (skipEval.completedErrand) {
+        audioManager.playSfx('sfx_coin_cascade');
+        gmErrandToast = formatErrandCompleteToast(skipEval.completedErrand);
+      }
     }
-    const gmErrandToast = gmErrand?.completedErrand
-      ? formatErrandCompleteToast(gmErrand.completedErrand)
-      : null;
-    const nextOrders = gmErrand ? gmErrand.orders : state.orders;
+
+    if (res.clearedObstacles.length > 0) {
+      const obsEval = evaluateErrandEvent({
+        orders: gmOrders,
+        event: { type: 'clear_obstacle', count: res.clearedObstacles.length },
+        day: state.day,
+        activeSpawners: gmActiveSpawners,
+        prng: gmPrng,
+        bountyRefreshCount: gmBountyRefreshCount,
+        usedErrandKindsToday: gmUsedKinds,
+        licenseId: state.licenseId,
+        licenseModifiers: mods,
+        band: state.bandAtDayStart,
+      });
+      gmOrders = obsEval.orders;
+      gmBountyRefreshCount = obsEval.bountyRefreshCount;
+      gmUsedKinds = obsEval.usedErrandKindsToday;
+      gmPrng = obsEval.prng;
+      gmRewardGold += obsEval.rewardGold;
+      gmRewardScore += obsEval.rewardScore;
+      if (obsEval.completedErrand) {
+        audioManager.playSfx('sfx_coin_cascade');
+        gmErrandToast = formatErrandCompleteToast(obsEval.completedErrand);
+      }
+    }
+
+    const nextOrders = gmOrders;
     const sl = applySoftlockCheck(
       res.board,
       nextOrders,
@@ -769,9 +843,11 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
     const mergeBadge =
       res.stepRefunded > 0
         ? `退 +${res.stepRefunded} 步!`
-        : res.mergeGroupSize >= 5
-          ? '5合2!'
-          : '3合1!';
+        : res.skippedLevel
+          ? '跳兩階!'
+          : res.mergeGroupSize >= 5
+            ? '5合2!'
+            : '3合1!';
 
     const toast =
       gmErrandToast ??
@@ -780,18 +856,47 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
         ? '✨ 5合2 群組暴擊！產出 2 件並各獲詞條！'
         : '🫧 3合1 群組強化！獲得新詞條！');
 
+    let gmCheerFever = 0;
+    let nextGmCheerTriggered = state.cheerCupTriggeredForStreak;
+    if (!nextGmCheerTriggered) {
+      for (const jId of state.jokers) {
+        const rule = JOKERS_BY_ID[jId]?.specialRule;
+        if (rule?.kind === 'combo_fever_burst' && res.nextComboCount >= rule.minCombo) {
+          if (state.feverRemainingMs <= 0) {
+            gmCheerFever += rule.feverBonus;
+          }
+          nextGmCheerTriggered = true;
+          break;
+        }
+      }
+    }
+
+    let nextGmLicenseMeta = state.licenseMeta;
+    if (res.nextComboCount > 0) {
+      const mRes = recordLicenseMilestone(nextGmLicenseMeta, {
+        type: 'combo_reached',
+        combo: res.nextComboCount,
+      });
+      if (mRes.changed) {
+        nextGmLicenseMeta = mRes.meta;
+        saveMetaRetention(buildMetaRetentionFromState(state, { licenseMeta: nextGmLicenseMeta }));
+      }
+    }
+
     set({
       board: sl.board,
       orders: nextOrders,
-      bountyRefreshCount: gmErrand ? gmErrand.bountyRefreshCount : state.bountyRefreshCount,
-      usedErrandKindsToday: gmErrand ? gmErrand.usedErrandKindsToday : state.usedErrandKindsToday,
-      prngState: gmErrand ? gmErrand.prng : res.prng,
-      stageScore: state.stageScore + res.mergeScoreDelta + (gmErrand?.rewardScore ?? 0),
-      shopGold: state.shopGold + (gmErrand?.rewardGold ?? 0),
+      bountyRefreshCount: gmBountyRefreshCount,
+      usedErrandKindsToday: gmUsedKinds,
+      prngState: gmPrng,
+      stageScore: state.stageScore + res.mergeScoreDelta + gmRewardScore,
+      shopGold: state.shopGold + gmRewardGold,
       stepsLeft: nextStepsLeft,
       comboCount: res.nextComboCount,
+      cheerCupTriggeredForStreak: nextGmCheerTriggered,
+      licenseMeta: nextGmLicenseMeta,
       stepRefundsThisStage: state.stepRefundsThisStage + res.stepRefunded,
-      feverCharge: Math.min(100, state.feverCharge + res.feverDelta),
+      feverCharge: Math.min(100, state.feverCharge + res.feverDelta + gmCheerFever),
       discoveredItemIds: mergeDiscoveredItems(state.discoveredItemIds, [res.resultItemId]),
       lastMergeFx: {
         id: mergeFxSeq++,
@@ -828,7 +933,12 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
   recycleItem: (row, col) => {
     const state = get();
     if (state.showSeasonSelect || state.showSeasonSummary || state.showStarterSelect || state.iceSpreadAnim) return;
-    const res = recycleCell(state.board, row, col);
+    const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
+    const res = recycleCell(state.board, row, col, {
+      licenseId: state.licenseId,
+      licenseModifiers: mods,
+      jokers: state.jokers,
+    });
     if (!res.success) {
       set({
         draggingFrom: null,
@@ -841,7 +951,6 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
     }
 
     audioManager.playSfx('sfx_coin_cascade');
-    const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
     const recycleErrand = evaluateErrandEvent({
       orders: state.orders,
       event: { type: 'recycle_reset' },
@@ -874,7 +983,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       inspectedTarget: null,
       selectedOrderId: null,
       highlightedSpawnerId: null,
-      lastActionToast: sl.toast ?? '回收換取 +1 零用錢',
+      lastActionToast: sl.toast ?? `回收換取 +${res.goldEarned} 零用錢`,
       phase: 'IDLE',
     });
 
@@ -903,11 +1012,15 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
     if (!getUnlockedFeaturesForDay(state.day).includes('special_brew_skills')) {
       return false;
     }
+    const brewMods = resolveLicenseModifiers(state.licenseId, state.starterId);
     const res = consumeSpecialBrewSkill({
       board: state.board,
       row,
       col,
       prng: state.prngState,
+      licenseId: state.licenseId,
+      licenseModifiers: brewMods,
+      source: 'dark_cuisine_skill',
     });
     if (!res.success || !res.recipe) return false;
 
@@ -925,7 +1038,6 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
         : Math.min(100, state.feverCharge + res.bonusFever);
 
     const { maxOverdraftSteps } = getOverdraftConfig(state.jokers);
-    const brewMods = resolveLicenseModifiers(state.licenseId, state.starterId);
     const brewErrand =
       res.clearedObstacles.length > 0
         ? evaluateErrandEvent({

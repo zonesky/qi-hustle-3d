@@ -213,12 +213,32 @@ export type LicenseAxis = 'chain' | 'cross' | 'board' | 'tempo';
 export type LicenseId =
   | 'license_shaker'
   | 'license_frenzy'
+  | 'license_skip'
   | 'license_blackmarket'
   | 'license_toxic'
+  | 'license_special'
   | 'license_emptytable'
   | 'license_terrain'
+  | 'license_tidy'
   | 'license_operator'
-  | 'license_capital';
+  | 'license_capital'
+  | 'license_bounty';
+
+export type LicenseUnlockId = 'skip' | 'special' | 'tidy' | 'bounty';
+
+export interface LicenseMilestoneCounters {
+  bestComboEver: number;
+  darkDeliveriesEver: number;
+  highestDayCleared: number;
+  endlessEnteredEver: boolean;
+  bountyDeliveriesEver: number;
+}
+
+export interface LicenseMeta {
+  unlockedLicenseIds: string[];
+  milestoneCounters: LicenseMilestoneCounters;
+  pendingUnlockNotices: string[];
+}
 
 export interface LicenseModifiers {
   // 連鎖軸
@@ -227,6 +247,8 @@ export interface LicenseModifiers {
   feverDurationMs?: number;
   feverScoreMult?: number;
   feverOnlyFromComboMilestone?: boolean;
+  skipMergeMinCombo?: number;
+  skipMergeExtraLevels?: number;
   // 跨界軸
   bountyDarkFromDay1?: boolean;
   darkCuisineOrderMult?: number;
@@ -235,6 +257,7 @@ export interface LicenseModifiers {
   toxicMistSpreadIntervalTicks?: number;
   toxicMistPurifyFeverBonus?: number;
   toxicMistNormalItemDeliverMult?: number;
+  darkSkillMult?: number;
   // 盤面軸
   emptyCellGroupSize?: number;
   emptyCellMultPerStep?: number;
@@ -243,6 +266,10 @@ export interface LicenseModifiers {
   terrainCooldownDelta?: number;
   guaranteeTerrainTopping?: boolean;
   byproductChanceMultiplier?: number;
+  freeOrganizeUnlimited?: boolean;
+  recycleCoinBonus?: number;
+  crowdedEmptyThreshold?: number;
+  crowdedDeliveryMult?: number;
   // 操盤軸
   freeOrderRefreshesPerStage?: number;
   rushOrderMultOverride?: number;
@@ -251,6 +278,10 @@ export interface LicenseModifiers {
   shopRerollFree?: boolean;
   settleGoldInterestRateBonus?: number;
   stageTargetScoreMultiplier?: number;
+  bountyBonusChipsMult?: number;
+  bountyAlwaysRush?: boolean;
+  quickScoreMult?: number;
+  suppressSmallErrand?: boolean;
   // 共用相容欄位
   activeSpawners?: Array<'spawner_tea' | 'spawner_alchemy'>;
   preferredLine?: 'tea' | 'alchemy' | 'dark_cuisine' | 'any';
@@ -269,6 +300,8 @@ export interface LicenseDefinition {
   costDescription: string;
   boardSkinId: BoardSkinId;
   legacyStarterId: StarterId;
+  unlockRequired?: boolean;
+  unlockHint?: string;
   modifiers: LicenseModifiers;
 }
 
@@ -308,7 +341,15 @@ export type JokerCondition =
   | { kind: 'dark_cuisine' }
   | { kind: 'fever_active' }
   | { kind: 'probability_min_level'; minLevel: number; chance: number }
-  | { kind: 'remaining_steps_each' };
+  | { kind: 'remaining_steps_each' }
+  | { kind: 'bounty_order' }
+  | { kind: 'passive_only' };
+
+export type JokerSpecialRule =
+  | { kind: 'combo_fever_burst'; minCombo: number; feverBonus: number }
+  | { kind: 'dark_delivery_step'; bonusSteps: number; maxPerRun: number }
+  | { kind: 'recycle_empty_gold'; minEmptyCells: number; bonusGold: number }
+  | { kind: 'bounty_chips_pct'; bonusPct: number };
 
 export type ShopBoosterId = 'booster_step_insurance' | 'booster_tea_brick';
 
@@ -329,13 +370,19 @@ export interface JokerDefinition {
   effectType: JokerEffectType;
   value: number;
   condition: JokerCondition;
+  /** @deprecated 商店保底改讀 axes，僅保留相容舊存檔與舊呼叫端 */
   preferredLine: 'tea' | 'alchemy' | 'dark_cuisine' | 'any';
+  /** 法寶軸標籤（可多標籤；空陣列＝通用件） */
+  axes: LicenseAxis[];
+  /** 世界觀角色關聯說明（圖鑑顯示用） */
+  loreRelation?: string;
   characterId?: string;
   categoryTag?: string;
   overdraftLimit?: number;
   overdraftPenaltyPerStep?: number;
   overdraftInterestFlat?: number;
   comboRule?: JokerComboRule;
+  specialRule?: JokerSpecialRule;
   description: string;
   assetKey: string;
 }
@@ -397,6 +444,9 @@ export interface ScoreBreakdown {
   toppingBonusSteps?: number;
   toppingBonusGold?: number;
   toppingBonusFever?: number;
+  crowdedMult?: number;
+  quickMult?: number;
+  darkDeliveryMult?: number;
   productMult: number;
   finalMult?: number;
   finalScore: number;
@@ -473,6 +523,8 @@ export interface ActiveRunSnapshot {
   overdraftStepsUsed?: number;
   comboCount?: number;
   stepRefundsThisStage?: number;
+  darkDeliveryStepBonusesThisRun?: number;
+  cheerCupTriggeredForStreak?: boolean;
   feverFreeSpawnsLeft?: number;
   freeMovesLeft?: number;
   phase: GamePhase;

@@ -10,6 +10,7 @@ import type {
   GamePhase,
   GridCoord,
   LicenseId,
+  LicenseMeta,
   NeighborhoodErrand,
   PrngState,
   QueuedEvent,
@@ -35,13 +36,17 @@ import {
   CURRENT_RUN_SCHEMA_VERSION,
   calculateStageSettleGold,
   clampTierToBand,
+  consumePendingUnlockNotices,
   countEmptyPlayableCells,
+  createDefaultLicenseMeta,
   createInitialSeasonState,
   currentSeasonId,
   detectSoftlock,
   findValidMerges,
   getOverdraftConfig,
   migrateLegacySeason,
+  migrateLicenseMeta,
+  recordLicenseMilestone,
   recordSeasonDaySettle,
   triggerAhongFlipTable,
 } from '../engine';
@@ -87,6 +92,7 @@ export interface MetaRetentionState {
   shopRenovations: Record<string, number>;
   lastSelectedLicenseId?: LicenseId | null;
   hasCompletedFirstLicensePick?: boolean;
+  licenseMeta: LicenseMeta;
 }
 
 export function cloneDefaultLoadouts(): Record<string, CharacterLoadout> {
@@ -113,6 +119,7 @@ export function getDefaultMetaRetention(now?: Date | number): MetaRetentionState
     shopRenovations: {},
     lastSelectedLicenseId: null,
     hasCompletedFirstLicensePick: false,
+    licenseMeta: createDefaultLicenseMeta(),
   };
 }
 
@@ -175,6 +182,11 @@ export function loadMetaRetention(now?: Date | number): MetaRetentionState {
       ? parsed.lastSelectedLicenseId
       : null;
     const hasCompletedFirstLicensePick = Boolean(parsed.hasCompletedFirstLicensePick);
+    const licenseMeta = migrateLicenseMeta({
+      rawLicenseMeta: parsed.licenseMeta,
+      highestClearDay,
+      hasEndlessRecord: highestClearDay >= 8,
+    });
     return {
       unlockedDifficultyTier,
       selectedDifficultyTier,
@@ -186,6 +198,7 @@ export function loadMetaRetention(now?: Date | number): MetaRetentionState {
       shopRenovations,
       lastSelectedLicenseId,
       hasCompletedFirstLicensePick,
+      licenseMeta,
     };
   } catch {
     return fallback;
@@ -207,6 +220,7 @@ export function buildMetaRetentionFromState(
     shopRenovations: state.shopRenovations,
     lastSelectedLicenseId: state.lastSelectedLicenseId,
     hasCompletedFirstLicensePick: state.hasCompletedFirstLicensePick,
+    licenseMeta: state.licenseMeta,
     ...overrides,
   };
 }
@@ -268,6 +282,7 @@ export interface SettlementSummary {
   overdraftPenalty: number;
   overdraftInterest: number;
   totalGoldEarned: number;
+  unlockedLicenseNotices?: LicenseId[];
 }
 
 export type ScoreAnimStage = 'IDLE' | 'BASE' | 'JOKER' | 'POST_MULT' | 'FINAL';
@@ -309,6 +324,8 @@ export interface GameStoreState {
   overdraftStepsUsed: number;
   comboCount: number;
   stepRefundsThisStage: number;
+  darkDeliveryStepBonusesThisRun: number;
+  cheerCupTriggeredForStreak: boolean;
   freeMovesLeft: number;
 
   // Phase 2 Long-Term Retention Meta State
@@ -325,6 +342,7 @@ export interface GameStoreState {
   shopRenovations: Record<string, number>;
   lastSelectedLicenseId: LicenseId | null;
   hasCompletedFirstLicensePick: boolean;
+  licenseMeta: LicenseMeta;
 
   // Runtime & UI Transient State
   pendingQueue: QueuedEvent[];
@@ -346,6 +364,7 @@ export interface GameStoreState {
   activeJokerStepIndex: number | null;
   pendingStageScoreDelta: number;
   shopOfferings: string[];
+  shopGuaranteedJokerId: string | null;
   shopRerollCount: number;
   settlement: SettlementSummary | null;
   showSeasonSelect: boolean;
@@ -509,6 +528,8 @@ export function writeAtomicSnapshot(state: GameStoreState): void {
       overdraftStepsUsed: state.overdraftStepsUsed,
       comboCount: state.comboCount,
       stepRefundsThisStage: state.stepRefundsThisStage,
+      darkDeliveryStepBonusesThisRun: state.darkDeliveryStepBonusesThisRun,
+      cheerCupTriggeredForStreak: state.cheerCupTriggeredForStreak,
       feverFreeSpawnsLeft: state.feverFreeSpawnsLeft,
       freeMovesLeft: state.freeMovesLeft,
       phase: 'IDLE',
@@ -641,12 +662,24 @@ export function buildSettlementPatch(cur: GameStoreState, won: boolean): Partial
     }
   }
 
+  // Record day clear milestone (Day 3+ unlocks 整理執照) and flush any pending unlock notices to this settlement screen
+  let nextLicenseMeta = cur.licenseMeta;
+  if (won) {
+    nextLicenseMeta = recordLicenseMilestone(nextLicenseMeta, {
+      type: 'day_cleared',
+      day: cur.day,
+    }).meta;
+  }
+  const noticeFlush = consumePendingUnlockNotices(nextLicenseMeta);
+  nextLicenseMeta = noticeFlush.meta;
+
   saveMetaRetention(
     buildMetaRetentionFromState(cur, {
       unlockedDifficultyTier: nextUnlockedTier,
       highestClearDay: nextHighestClearDay,
       season: nextSeason,
       gachaTickets: nextGachaTickets,
+      licenseMeta: nextLicenseMeta,
     })
   );
 
@@ -670,6 +703,7 @@ export function buildSettlementPatch(cur: GameStoreState, won: boolean): Partial
     highestClearDay: nextHighestClearDay,
     season: nextSeason,
     gachaTickets: nextGachaTickets,
+    licenseMeta: nextLicenseMeta,
     feverRemainingMs: 0,
     feverFreeSpawnsLeft: 0,
     iceSpreadAnim: null,
@@ -686,6 +720,7 @@ export function buildSettlementPatch(cur: GameStoreState, won: boolean): Partial
       overdraftPenalty: settle.overdraftPenalty,
       overdraftInterest: settle.overdraftInterest,
       totalGoldEarned: earned,
+      ...(noticeFlush.notices.length > 0 ? { unlockedLicenseNotices: noticeFlush.notices } : {}),
     },
   };
 }

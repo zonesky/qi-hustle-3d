@@ -4,6 +4,8 @@ import {
   LICENSES,
   LICENSES_BY_ID,
   LICENSE_TUNING,
+  PHASE1_LICENSE_IDS,
+  PHASE2_LICENSE_IDS,
   SEASON_TUNING,
   isLicenseId,
   mapLegacyStarterToLicenseId,
@@ -11,25 +13,335 @@ import {
 } from '../data';
 import type {
   ActiveRunSnapshot,
+  LicenseAxis,
+  LicenseDefinition,
   LicenseId,
+  LicenseMeta,
   LicenseModifiers,
   PrngState,
 } from '../types/board';
-import { pickOne, shuffleArray } from './prng';
-import { clampTierToBand, currentSeasonId, isDifficultyBand } from './season';
+import type { DifficultyBand } from '../types/season';
+import { shuffleArray } from './prng';
+import { clampTierToBand, currentSeasonId, featureGate, isDifficultyBand } from './season';
 
-export const CURRENT_RUN_SCHEMA_VERSION = 3;
+export const CURRENT_RUN_SCHEMA_VERSION = 4;
+
+const PHASE1_SET = new Set<string>(PHASE1_LICENSE_IDS);
+const PHASE2_SET = new Set<string>(PHASE2_LICENSE_IDS);
 
 export interface DrawLicenseOffersResult {
   offeredLicenseIds: LicenseId[];
   prng: PrngState;
+  relaxedConstraint?: 'none' | 'exclude_last_run' | 'distinct_axis';
+}
+
+export function createDefaultLicenseMeta(): LicenseMeta {
+  return {
+    unlockedLicenseIds: [],
+    milestoneCounters: {
+      bestComboEver: 0,
+      darkDeliveriesEver: 0,
+      highestDayCleared: 0,
+      endlessEnteredEver: false,
+      bountyDeliveriesEver: 0,
+    },
+    pendingUnlockNotices: [],
+  };
 }
 
 /**
- * Stratified PRNG draw of 3 licenses from 3 distinct axes.
+ * Normalize & retroactively migrate LicenseMeta from older saves (§3.2, §4.6 + 2026-12-14 Spec rev):
+ * - Unknown license IDs (e.g. downgraded save from future version) are safely ignored without wiping.
+ * - Retroactive unlocks from verifiable legacy fields ONLY:
+ *   - highestClearDay >= milestoneTidyDayCleared (3) -> unlock license_tidy
+ *   - verifiable bounty delivery record (bountyDeliveriesEver >= 1 or hasBountyRecord) -> unlock license_bounty
+ * - Unverifiable counters (bestComboEver, darkDeliveriesEver, bountyDeliveriesEver if absent) start at 0 (no free grant).
+ * - Idempotent: running twice produces identical output.
+ */
+export function migrateLicenseMeta(params: {
+  rawLicenseMeta?: unknown;
+  highestClearDay?: number;
+  hasEndlessRecord?: boolean;
+  hasBountyRecord?: boolean;
+}): LicenseMeta {
+  const base = createDefaultLicenseMeta();
+  const highestClearDayInput =
+    typeof params.highestClearDay === 'number' && Number.isFinite(params.highestClearDay)
+      ? Math.max(0, Math.floor(params.highestClearDay))
+      : 0;
+  const hasEndlessInput = Boolean(params.hasEndlessRecord) || highestClearDayInput >= 8;
+  const minBountyFromLegacy = params.hasBountyRecord ? 1 : 0;
+
+  if (params.rawLicenseMeta && typeof params.rawLicenseMeta === 'object') {
+    const raw = params.rawLicenseMeta as Partial<LicenseMeta>;
+    const rawUnlocked = Array.isArray(raw.unlockedLicenseIds)
+      ? raw.unlockedLicenseIds.filter((id): id is string => typeof id === 'string' && PHASE2_SET.has(id))
+      : [];
+    const rawNotices = Array.isArray(raw.pendingUnlockNotices)
+      ? raw.pendingUnlockNotices.filter((id): id is string => typeof id === 'string' && PHASE2_SET.has(id))
+      : [];
+    const c = raw.milestoneCounters;
+    const bestComboEver =
+      typeof c?.bestComboEver === 'number' && Number.isFinite(c.bestComboEver)
+        ? Math.max(0, Math.floor(c.bestComboEver))
+        : 0;
+    const darkDeliveriesEver =
+      typeof c?.darkDeliveriesEver === 'number' && Number.isFinite(c.darkDeliveriesEver)
+        ? Math.max(0, Math.floor(c.darkDeliveriesEver))
+        : 0;
+    const highestDayCleared = Math.max(
+      highestClearDayInput,
+      typeof c?.highestDayCleared === 'number' && Number.isFinite(c.highestDayCleared)
+        ? Math.max(0, Math.floor(c.highestDayCleared))
+        : 0
+    );
+    const endlessEnteredEver = Boolean(c?.endlessEnteredEver) || hasEndlessInput;
+    const bountyDeliveriesEver = Math.max(
+      minBountyFromLegacy,
+      typeof c?.bountyDeliveriesEver === 'number' && Number.isFinite(c.bountyDeliveriesEver)
+        ? Math.max(0, Math.floor(c.bountyDeliveriesEver))
+        : 0
+    );
+
+    const unlockedSet = new Set<string>(rawUnlocked);
+    if (highestDayCleared >= LICENSE_TUNING.milestones.tidyDayCleared) {
+      unlockedSet.add('license_tidy');
+    }
+    if (bountyDeliveriesEver >= 1) {
+      unlockedSet.add('license_bounty');
+    }
+
+    return {
+      unlockedLicenseIds: PHASE2_LICENSE_IDS.filter((id) => unlockedSet.has(id)),
+      milestoneCounters: {
+        bestComboEver,
+        darkDeliveriesEver,
+        highestDayCleared,
+        endlessEnteredEver,
+        bountyDeliveriesEver,
+      },
+      pendingUnlockNotices: Array.from(new Set(rawNotices)),
+    };
+  }
+
+  // Fresh migration from pre-Phase-2 save (no licenseMeta field)
+  const unlockedSet = new Set<string>();
+  if (highestClearDayInput >= LICENSE_TUNING.milestones.tidyDayCleared) {
+    unlockedSet.add('license_tidy');
+  }
+  if (minBountyFromLegacy >= 1) {
+    unlockedSet.add('license_bounty');
+  }
+
+  return {
+    unlockedLicenseIds: PHASE2_LICENSE_IDS.filter((id) => unlockedSet.has(id)),
+    milestoneCounters: {
+      ...base.milestoneCounters,
+      highestDayCleared: highestClearDayInput,
+      endlessEnteredEver: hasEndlessInput,
+      bountyDeliveriesEver: minBountyFromLegacy,
+    },
+    pendingUnlockNotices: [],
+  };
+}
+
+export type LicenseMilestoneEvent =
+  | { type: 'combo_reached'; combo: number }
+  | { type: 'dark_delivery' }
+  | { type: 'day_cleared'; day: number }
+  | { type: 'endless_entered' }
+  | { type: 'bounty_delivery' };
+
+export interface RecordMilestoneResult {
+  meta: LicenseMeta;
+  newlyUnlockedIds: LicenseId[];
+  changed: boolean;
+}
+
+/**
+ * Evaluate and persist milestone progress into LicenseMeta (§4.6).
+ * Duplicate milestone completions never re-unlock or re-enqueue notices.
+ */
+export function recordLicenseMilestone(
+  meta: LicenseMeta,
+  event: LicenseMilestoneEvent
+): RecordMilestoneResult {
+  const counters = { ...meta.milestoneCounters };
+  const unlockedSet = new Set<string>(meta.unlockedLicenseIds.filter((id) => PHASE2_SET.has(id)));
+  const pendingSet = new Set<string>(meta.pendingUnlockNotices.filter((id) => PHASE2_SET.has(id)));
+  const newlyUnlockedIds: LicenseId[] = [];
+  let counterChanged = false;
+
+  const tryUnlock = (id: LicenseId) => {
+    if (!unlockedSet.has(id)) {
+      unlockedSet.add(id);
+      pendingSet.add(id);
+      newlyUnlockedIds.push(id);
+    }
+  };
+
+  switch (event.type) {
+    case 'combo_reached': {
+      const nextBest = Math.max(counters.bestComboEver, Math.max(0, Math.floor(event.combo)));
+      if (nextBest !== counters.bestComboEver) {
+        counters.bestComboEver = nextBest;
+        counterChanged = true;
+      }
+      if (counters.bestComboEver >= LICENSE_TUNING.milestones.comboTarget) {
+        tryUnlock('license_skip');
+      }
+      break;
+    }
+    case 'dark_delivery': {
+      counters.darkDeliveriesEver += 1;
+      counterChanged = true;
+      if (counters.darkDeliveriesEver >= 1) {
+        tryUnlock('license_special');
+      }
+      break;
+    }
+    case 'day_cleared': {
+      const nextDay = Math.max(counters.highestDayCleared, Math.max(0, Math.floor(event.day)));
+      if (nextDay !== counters.highestDayCleared) {
+        counters.highestDayCleared = nextDay;
+        counterChanged = true;
+      }
+      if (counters.highestDayCleared >= LICENSE_TUNING.milestones.tidyDayCleared) {
+        tryUnlock('license_tidy');
+      }
+      break;
+    }
+    case 'endless_entered': {
+      if (!counters.endlessEnteredEver) {
+        counters.endlessEnteredEver = true;
+        counterChanged = true;
+      }
+      break;
+    }
+    case 'bounty_delivery': {
+      counters.bountyDeliveriesEver += 1;
+      counterChanged = true;
+      // 2026-12-14 Spec revision: bounty delivery (>= 1) unlocks license_bounty
+      if (counters.bountyDeliveriesEver >= 1) {
+        tryUnlock('license_bounty');
+      }
+      break;
+    }
+  }
+
+  const changed = counterChanged || newlyUnlockedIds.length > 0;
+  if (!changed) {
+    return { meta, newlyUnlockedIds: [], changed: false };
+  }
+
+  return {
+    meta: {
+      unlockedLicenseIds: PHASE2_LICENSE_IDS.filter((id) => unlockedSet.has(id)),
+      milestoneCounters: counters,
+      pendingUnlockNotices: Array.from(pendingSet),
+    },
+    newlyUnlockedIds,
+    changed: true,
+  };
+}
+
+export function consumePendingUnlockNotices(meta: LicenseMeta): {
+  meta: LicenseMeta;
+  notices: LicenseId[];
+} {
+  const notices = meta.pendingUnlockNotices.filter((id): id is LicenseId =>
+    PHASE2_SET.has(id)
+  );
+  if (notices.length === 0) {
+    return { meta, notices: [] };
+  }
+  return {
+    meta: {
+      ...meta,
+      pendingUnlockNotices: [],
+    },
+    notices,
+  };
+}
+
+/**
+ * Return all licenses eligible for drafting:
+ * always includes the 8 Phase 1 licenses + any valid unlocked Phase 2 licenses.
+ * Unknown IDs in `unlockedLicenseIds` are safely ignored (§4.7).
+ */
+export function getEligibleLicensePool(
+  unlockedLicenseIds?: readonly string[]
+): LicenseDefinition[] {
+  const unlockedSet = new Set<string>(
+    (unlockedLicenseIds ?? []).filter((id) => PHASE2_SET.has(id))
+  );
+  return LICENSES.filter((l) => PHASE1_SET.has(l.id) || unlockedSet.has(l.id));
+}
+
+function findStratifiedHand(params: {
+  prng: PrngState;
+  pool: readonly LicenseDefinition[];
+  excludedIds: ReadonlySet<string>;
+}): { picked: LicenseId[] | null; prng: PrngState } {
+  const { prng, pool, excludedIds } = params;
+  const byAxis = new Map<LicenseAxis, LicenseDefinition[]>();
+  for (const axis of ALL_LICENSE_AXES) {
+    const candidates = pool.filter((l) => l.axis === axis && !excludedIds.has(l.id));
+    if (candidates.length > 0) {
+      byAxis.set(axis, candidates);
+    }
+  }
+
+  const eligibleAxes = ALL_LICENSE_AXES.filter((a) => byAxis.has(a));
+  if (eligibleAxes.length < 3) {
+    return { picked: null, prng };
+  }
+
+  const shuffledAxes = shuffleArray(prng, eligibleAxes);
+  let currentPrng = shuffledAxes.nextPrng;
+  const orderedAxes = shuffledAxes.items;
+
+  // Deterministic backtracking over shuffled axes & shuffled per-axis candidates
+  const shuffledByAxis = new Map<LicenseAxis, LicenseDefinition[]>();
+  for (const axis of orderedAxes) {
+    const shuf = shuffleArray(currentPrng, byAxis.get(axis)!);
+    currentPrng = shuf.nextPrng;
+    shuffledByAxis.set(axis, shuf.items);
+  }
+
+  const picked: LicenseId[] = [];
+  const dfs = (axisIdx: number): boolean => {
+    if (picked.length === 3) return true;
+    if (orderedAxes.length - axisIdx < 3 - picked.length) return false;
+
+    for (let i = axisIdx; i < orderedAxes.length; i++) {
+      const axis = orderedAxes[i];
+      const candidates = shuffledByAxis.get(axis)!;
+      for (const cand of candidates) {
+        picked.push(cand.id);
+        if (dfs(i + 1)) return true;
+        picked.pop();
+      }
+    }
+    return false;
+  };
+
+  if (dfs(0)) {
+    return { picked, prng: currentPrng };
+  }
+  return { picked: null, prng: currentPrng };
+}
+
+/**
+ * Stratified PRNG draw of 3 licenses from 3 distinct axes (Phase 2: 8..12 pool).
+ * - Checks `featureGate(band, 'licenseDraft')` when band is supplied.
  * - First run (non-reroll): fixed tutorial trio (雪克／黑市／空桌), deterministic, no PRNG draw.
- * - Normal run: excludes `excludeLicenseId` (previous run's picked license).
- * - Reroll: guarantees zero overlap with `previousOfferIds` AND still excludes `excludeLicenseId`.
+ * - Constraints (hard priority order):
+ *   1. Three distinct axes
+ *   2. Zero overlap with `previousOfferIds` on reroll
+ *   3. Exclude `excludeLicenseId` (previous run's picked license, including on reroll)
+ * - Deterministic backtracking guarantees termination and exact reproducibility for same seed.
+ * - Abnormal pool relaxation order: relax ③ first -> NEVER relax ② -> relax ① last (with warning).
  */
 export function drawLicenseOffers(params: {
   prng: PrngState;
@@ -37,6 +349,9 @@ export function drawLicenseOffers(params: {
   excludeLicenseId?: LicenseId | null;
   isReroll?: boolean;
   previousOfferIds?: readonly LicenseId[];
+  unlockedLicenseIds?: readonly string[];
+  band?: DifficultyBand | null;
+  customPoolOverride?: readonly LicenseDefinition[];
 }): DrawLicenseOffersResult {
   const {
     prng,
@@ -44,52 +359,75 @@ export function drawLicenseOffers(params: {
     excludeLicenseId = null,
     isReroll = false,
     previousOfferIds = [],
+    unlockedLicenseIds,
+    band,
+    customPoolOverride,
   } = params;
+
+  if (band !== undefined && !featureGate(band, 'licenseDraft')) {
+    return {
+      offeredLicenseIds: [...FIRST_RUN_TUTORIAL_LICENSE_IDS],
+      prng,
+      relaxedConstraint: 'none',
+    };
+  }
 
   if (isFirstRun && !isReroll) {
     return {
       offeredLicenseIds: [...FIRST_RUN_TUTORIAL_LICENSE_IDS],
       prng,
+      relaxedConstraint: 'none',
     };
   }
 
-  const excludedSet = new Set<LicenseId>();
+  const pool = customPoolOverride
+    ? [...customPoolOverride]
+    : getEligibleLicensePool(unlockedLicenseIds);
+
+  const prevSet = new Set<string>(isReroll ? previousOfferIds : []);
+  const strictExcluded = new Set<string>(prevSet);
   if (excludeLicenseId) {
-    excludedSet.add(excludeLicenseId);
-  }
-  if (isReroll) {
-    for (const id of previousOfferIds) {
-      excludedSet.add(id);
-    }
+    strictExcluded.add(excludeLicenseId);
   }
 
-  const eligibleAxes = ALL_LICENSE_AXES.filter((axis) =>
-    LICENSES.some((l) => l.axis === axis && !excludedSet.has(l.id))
-  );
-  const axisCandidates = eligibleAxes.length >= 3 ? eligibleAxes : ALL_LICENSE_AXES;
-
-  const shuffledAxes = shuffleArray(prng, axisCandidates);
-  let currentPrng = shuffledAxes.nextPrng;
-  const chosenAxes = shuffledAxes.items.slice(0, 3);
-  const picked: LicenseId[] = [];
-
-  for (const axis of chosenAxes) {
-    const axisPool = LICENSES.filter((l) => l.axis === axis);
-    const filtered = axisPool.filter((l) => !excludedSet.has(l.id));
-    const pool = filtered.length > 0 ? filtered : axisPool;
-    const res = pickOne(currentPrng, pool);
-    currentPrng = res.nextPrng;
-    picked.push(res.item.id);
+  // Pass 0: satisfy all 3 constraints (① distinct axes, ② zero reroll overlap, ③ exclude last run)
+  const strictRes = findStratifiedHand({ prng, pool, excludedIds: strictExcluded });
+  if (strictRes.picked) {
+    return {
+      offeredLicenseIds: strictRes.picked,
+      prng: strictRes.prng,
+      relaxedConstraint: 'none',
+    };
   }
 
-  return { offeredLicenseIds: picked, prng: currentPrng };
+  // Pass 1 (abnormal pool only): relax ③ (excludeLicenseId), keep ① and ②
+  const relaxLastRunRes = findStratifiedHand({ prng: strictRes.prng, pool, excludedIds: prevSet });
+  if (relaxLastRunRes.picked) {
+    console.warn('[licenses] drawLicenseOffers relaxed constraint ③ (excludeLicenseId) due to constrained pool');
+    return {
+      offeredLicenseIds: relaxLastRunRes.picked,
+      prng: relaxLastRunRes.prng,
+      relaxedConstraint: 'exclude_last_run',
+    };
+  }
+
+  // Pass 2 (abnormal pool only): NEVER relax ② (zero reroll overlap); relax ① (distinct axis)
+  const nonOverlapping = pool.filter((l) => !prevSet.has(l.id));
+  const shufFallback = shuffleArray(relaxLastRunRes.prng, nonOverlapping);
+  console.warn('[licenses] drawLicenseOffers relaxed constraint ① (distinct axis) while preserving zero reroll overlap');
+  return {
+    offeredLicenseIds: shufFallback.items.slice(0, 3).map((l) => l.id),
+    prng: shufFallback.nextPrng,
+    relaxedConstraint: 'distinct_axis',
+  };
 }
 
 /**
- * Migrate v1/v2 snapshots to v3 (adding licenseId, offeredLicenseIds, and
- * tierAtDayStart / bandAtDayStart / seasonIdAtDayStart).
+ * Migrate v1/v2/v3 snapshots to v4 (adding Phase 2 run counters while preserving
+ * v3 season/tier/license fields).
  * - Legacy v1/v2 runs receive `bandAtDayStart: null` so the in-progress day finishes
- *   under legacy rules without mid-day disruption (§3.3).
+ *   under legacy rules without mid-day disruption.
+ * - Legacy `starter_chill_mart` continues mapping to `license_emptytable` (no retroactive change to `license_tidy`).
  * - Idempotent: migrating the same snapshot twice yields identical output.
  */
 export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRunSnapshot | null {
@@ -99,7 +437,7 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
 
   const fallbackSeasonId = currentSeasonId(now);
 
-  if (snap.schemaVersion === CURRENT_RUN_SCHEMA_VERSION) {
+  if (snap.schemaVersion === CURRENT_RUN_SCHEMA_VERSION || snap.schemaVersion === 3) {
     const licenseId = isLicenseId(snap.licenseId)
       ? snap.licenseId
       : mapLegacyStarterToLicenseId(snap.starterId);
@@ -127,6 +465,12 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
       bandAtDayStart,
       tierAtDayStart,
       seasonIdAtDayStart,
+      darkDeliveryStepBonusesThisRun:
+        typeof snap.darkDeliveryStepBonusesThisRun === 'number' &&
+        Number.isFinite(snap.darkDeliveryStepBonusesThisRun)
+          ? Math.max(0, Math.floor(snap.darkDeliveryStepBonusesThisRun))
+          : 0,
+      cheerCupTriggeredForStreak: Boolean(snap.cheerCupTriggeredForStreak),
     };
   }
 
@@ -150,6 +494,8 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
       bandAtDayStart: null,
       tierAtDayStart: rawTier,
       seasonIdAtDayStart: fallbackSeasonId,
+      darkDeliveryStepBonusesThisRun: 0,
+      cheerCupTriggeredForStreak: false,
     };
   }
 
@@ -165,6 +511,8 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
       tierAtDayStart: SEASON_TUNING.defaultTierByBand.normal,
       seasonIdAtDayStart: fallbackSeasonId,
       orderRefreshesLeft: snap.orderRefreshesLeft ?? mods.freeOrderRefreshesPerStage ?? 0,
+      darkDeliveryStepBonusesThisRun: 0,
+      cheerCupTriggeredForStreak: false,
     };
   }
 
@@ -172,9 +520,9 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
 }
 
 /**
- * Interface hook for future bounty mini-quest rotation:
- * When holding Black Market license (`bountyDarkFromDay1`), bounty slot is ALWAYS
- * a dark cuisine bounty from Day 1 and never rotates to mini-quests.
+ * Black Market license check: when holding Black Market (`bountyDarkFromDay1`),
+ * bounty slot is ALWAYS a dark cuisine bounty from Day 1.
+ * Semantics preserved unchanged for backward compatibility (§4.5).
  */
 export function shouldForceDarkBounty(
   licenseId?: LicenseId | null,
@@ -182,6 +530,19 @@ export function shouldForceDarkBounty(
 ): boolean {
   const mods = modifiers ?? (licenseId ? LICENSES_BY_ID[licenseId]?.modifiers : undefined);
   return Boolean(mods?.bountyDarkFromDay1);
+}
+
+/**
+ * Small errand suppression check (§4.5):
+ * True when holding a license with `suppressSmallErrand` (懸賞) or `bountyDarkFromDay1` (黑市).
+ * Never hardcodes license IDs; always reads modifiers flags.
+ */
+export function shouldSuppressSmallErrand(
+  licenseId?: LicenseId | null,
+  modifiers?: LicenseModifiers
+): boolean {
+  const mods = modifiers ?? (licenseId ? LICENSES_BY_ID[licenseId]?.modifiers : undefined);
+  return Boolean(mods?.suppressSmallErrand || mods?.bountyDarkFromDay1);
 }
 
 export function getEffectiveJokerPrice(baseCost: number, modifiers?: LicenseModifiers): number {

@@ -1,6 +1,9 @@
+import { FlaskConical, LayoutGrid, Sparkles, TrendingUp, Zap } from 'lucide-react';
 import { audioManager } from '../../audio';
 import {
   JOKERS_BY_ID,
+  LICENSES_BY_ID,
+  LICENSE_AXIS_LABELS,
   MAX_JOKER_SLOTS_CAP,
   SHOP_BOOSTERS,
   SLOT_UNLOCK_COST,
@@ -11,6 +14,28 @@ import {
 } from '../../data';
 import { getEffectiveJokerPrice, getEffectiveShopRerollCost } from '../../engine';
 import { useGameStore } from '../../store/useGameStore';
+import type { LicenseAxis } from '../../types/board';
+
+const AXIS_CHIP_BG: Record<LicenseAxis, string> = {
+  chain: 'bg-[#FFE0B5]',
+  cross: 'bg-[#E5D4F0]',
+  board: 'bg-[#D6EAD0]',
+  tempo: 'bg-[#CBE6F2]',
+};
+
+function AxisTinyIcon({ axis }: { axis: LicenseAxis }) {
+  const cls = 'h-3 w-3 shrink-0';
+  switch (axis) {
+    case 'chain':
+      return <Zap className={cls} />;
+    case 'cross':
+      return <FlaskConical className={cls} />;
+    case 'board':
+      return <LayoutGrid className={cls} />;
+    case 'tempo':
+      return <TrendingUp className={cls} />;
+  }
+}
 
 export function ShopModal() {
   const phase = useGameStore((s) => s.phase);
@@ -19,6 +44,7 @@ export function ShopModal() {
   const licenseId = useGameStore((s) => s.licenseId);
   const shopGold = useGameStore((s) => s.shopGold);
   const shopOfferings = useGameStore((s) => s.shopOfferings);
+  const shopGuaranteedJokerId = useGameStore((s) => s.shopGuaranteedJokerId);
   const shopRerollCount = useGameStore((s) => s.shopRerollCount);
   const jokers = useGameStore((s) => s.jokers);
   const maxJokerSlots = useGameStore((s) => s.maxJokerSlots);
@@ -36,6 +62,7 @@ export function ShopModal() {
   if (phase !== 'SHOP_PHASE') return null;
 
   const mods = resolveLicenseModifiers(licenseId, starterId);
+  const activeLicenseAxis = licenseId ? (LICENSES_BY_ID[licenseId]?.axis ?? null) : null;
   const rerollCost = getEffectiveShopRerollCost(shopRerollCount, mods);
   const teaCost = getRecipeUpgradeCost('tea', recipeLevels.tea ?? 1);
   const alchemyCost = getRecipeUpgradeCost('alchemy', recipeLevels.alchemy ?? 1);
@@ -98,24 +125,62 @@ export function ShopModal() {
                   const entry = getAssetEntry(jDef.assetKey);
                   const effectivePrice = getEffectiveJokerPrice(jDef.costGold, mods);
                   const canAfford = shopGold >= effectivePrice && jokers.length < maxJokerSlots;
+                  const isAxisMatch =
+                    shopGuaranteedJokerId === jId ||
+                    Boolean(activeLicenseAxis && jDef.axes.includes(activeLicenseAxis));
                   return (
                     <div
                       key={jId}
+                      data-testid={`shop-joker-card-${jId}`}
                       className="flex flex-col justify-between gap-2 rounded-2xl border-2 border-[#4A3525] bg-[#F5E6D3] p-3"
                     >
-                      <div className="flex items-start gap-2">
-                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#4A3525]/35 bg-[#FFF8EE]">
-                          {shouldRenderRealAsset(entry) ? (
-                            <img src={entry.path} alt={jDef.name} className="h-9 w-9 object-contain" />
-                          ) : (
-                            <span className="text-xl">{entry.fallbackEmoji}</span>
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="truncate text-sm font-black">{jDef.name}</div>
-                          <div className="text-xs font-bold text-[#8C5E35]">
-                            {jDef.rarity === 'rare' ? '稀有' : '常見'}
+                      <div className="space-y-1.5">
+                        {isAxisMatch && (
+                          <div className="flex items-center">
+                            <span
+                              data-testid="shop-axis-match-badge"
+                              className="inline-flex items-center gap-1 rounded-full border border-[#4A3525] bg-[#FFF3C4] px-2 py-0.5 text-xs font-black text-[#4A3525] shadow-[0_1px_0_#4A3525]"
+                            >
+                              <Sparkles className="h-3 w-3 shrink-0 text-[#B86A1E]" />
+                              <span>合你的執照</span>
+                            </span>
                           </div>
+                        )}
+                        <div className="flex items-start gap-2">
+                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#4A3525]/35 bg-[#FFF8EE]">
+                            {shouldRenderRealAsset(entry) ? (
+                              <img src={entry.path} alt={jDef.name} className="h-9 w-9 object-contain" />
+                            ) : (
+                              <span className="text-xl">{entry.fallbackEmoji}</span>
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="truncate text-sm font-black">{jDef.name}</div>
+                            <div className="text-xs font-bold text-[#8C5E35]">
+                              {jDef.rarity === 'rare' ? '稀有' : '常見'}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {jDef.axes.length === 0 ? (
+                            <span
+                              data-testid="joker-axis-badge"
+                              className="inline-flex items-center rounded-full border border-[#4A3525] bg-[#FFF8EE] px-2 py-0.5 text-xs font-black text-[#4A3525]"
+                            >
+                              通用
+                            </span>
+                          ) : (
+                            jDef.axes.map((ax) => (
+                              <span
+                                key={ax}
+                                data-testid="joker-axis-badge"
+                                className={`inline-flex items-center gap-0.5 rounded-full border border-[#4A3525] px-2 py-0.5 text-xs font-black text-[#4A3525] ${AXIS_CHIP_BG[ax]}`}
+                              >
+                                <AxisTinyIcon axis={ax} />
+                                <span>{LICENSE_AXIS_LABELS[ax]}</span>
+                              </span>
+                            ))
+                          )}
                         </div>
                       </div>
                       <p className="text-xs leading-snug text-[#4A3525]/90">{jDef.description}</p>

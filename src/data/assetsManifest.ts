@@ -94,6 +94,10 @@ export const ASSET_MANIFEST: Record<string, AssetManifestEntry> = {
   joker_thunder_insurance: { key: 'joker_thunder_insurance', path: '/assets/jokers/joker_thunder_insurance.webp', fallbackEmoji: '📜', fallbackColor: '#F4B942', status: 'approved', category: 'joker' },
   joker_overdraft_tab: { key: 'joker_overdraft_tab', path: '/assets/jokers/joker_overdraft_tab.webp', fallbackEmoji: '📒', fallbackColor: '#F7A072', status: 'approved', category: 'joker' },
   joker_loan_shark_abacus: { key: 'joker_loan_shark_abacus', path: '/assets/jokers/joker_loan_shark_abacus.webp', fallbackEmoji: '💰', fallbackColor: '#F4B942', status: 'placeholder', category: 'joker' },
+  joker_dandan_cheercup: { key: 'joker_dandan_cheercup', path: '/assets/jokers/joker_dandan_cheercup.webp', fallbackEmoji: '🧋', fallbackColor: '#FFE0B5', status: 'placeholder', category: 'joker' },
+  joker_mimi_silver_needle: { key: 'joker_mimi_silver_needle', path: '/assets/jokers/joker_mimi_silver_needle.webp', fallbackEmoji: '🪡', fallbackColor: '#E5D4F0', status: 'placeholder', category: 'joker' },
+  joker_ahong_old_broom: { key: 'joker_ahong_old_broom', path: '/assets/jokers/joker_ahong_old_broom.webp', fallbackEmoji: '🧹', fallbackColor: '#D6EAD0', status: 'placeholder', category: 'joker' },
+  joker_danny_blackcard_sub: { key: 'joker_danny_blackcard_sub', path: '/assets/jokers/joker_danny_blackcard_sub.webp', fallbackEmoji: '💳', fallbackColor: '#CBE6F2', status: 'placeholder', category: 'joker' },
 
   // 紙娃娃扭蛋配件 & 專屬套裝（8 件）
   mount_blue_white_slipper: { key: 'mount_blue_white_slipper', path: '/assets/cosmetics/mount_slipper.svg', fallbackEmoji: '🩴', fallbackColor: '#A8D8EA', status: 'approved', category: 'cosmetic' },

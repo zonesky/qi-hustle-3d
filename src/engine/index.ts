@@ -103,13 +103,21 @@ export {
 
 export {
   CURRENT_RUN_SCHEMA_VERSION,
+  createDefaultLicenseMeta,
+  migrateLicenseMeta,
+  recordLicenseMilestone,
+  consumePendingUnlockNotices,
+  getEligibleLicensePool,
   drawLicenseOffers,
   migrateRunSnapshot,
   shouldForceDarkBounty,
+  shouldSuppressSmallErrand,
   getEffectiveJokerPrice,
   getEffectiveShopRerollCost,
   getEffectiveTerrainCooldown,
   type DrawLicenseOffersResult,
+  type LicenseMilestoneEvent,
+  type RecordMilestoneResult,
 } from './licenses';
 
 export {
