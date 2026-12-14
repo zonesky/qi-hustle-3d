@@ -89,6 +89,8 @@ export const useGameStore = create<GameStoreState>((...args) => ({
   overdraftStepsUsed: 0,
   comboCount: 0,
   stepRefundsThisStage: 0,
+  darkDeliveryStepBonusesThisRun: 0,
+  cheerCupTriggeredForStreak: false,
   freeMovesLeft: 3,
 
   unlockedDifficultyTier: initMeta.unlockedDifficultyTier,
@@ -104,6 +106,7 @@ export const useGameStore = create<GameStoreState>((...args) => ({
   shopRenovations: initMeta.shopRenovations,
   lastSelectedLicenseId: initMeta.lastSelectedLicenseId ?? null,
   hasCompletedFirstLicensePick: Boolean(initMeta.hasCompletedFirstLicensePick),
+  licenseMeta: initMeta.licenseMeta,
 
   pendingQueue: [],
   pendingStreetRewards: [],
@@ -124,6 +127,7 @@ export const useGameStore = create<GameStoreState>((...args) => ({
   activeJokerStepIndex: null,
   pendingStageScoreDelta: 0,
   shopOfferings: [],
+  shopGuaranteedJokerId: null,
   shopRerollCount: 0,
   settlement: null,
   showSeasonSelect: false,

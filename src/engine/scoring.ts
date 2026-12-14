@@ -233,12 +233,13 @@ export function getItemRecipeStats(
 function evaluateJokerCondition(params: {
   condition: JokerCondition;
   orderItems: ItemDefinition[];
+  orderSlotType: CustomerOrder['slotType'];
   emptyCells: number;
   stepsLeft: number;
   isFeverActive: boolean;
   prng: PrngState;
 }): { triggered: boolean; multiplierCount: number; nextPrng: PrngState } {
-  const { condition, orderItems, emptyCells, stepsLeft, isFeverActive, prng } = params;
+  const { condition, orderItems, orderSlotType, emptyCells, stepsLeft, isFeverActive, prng } = params;
   const maxLevel = orderItems.reduce((m, it) => Math.max(m, it.level), 0);
 
   switch (condition.kind) {
@@ -281,6 +282,18 @@ function evaluateJokerCondition(params: {
       return {
         triggered: stepsLeft > 0,
         multiplierCount: stepsLeft,
+        nextPrng: prng,
+      };
+    case 'bounty_order':
+      return {
+        triggered: orderSlotType === 'bounty',
+        multiplierCount: 1,
+        nextPrng: prng,
+      };
+    case 'passive_only':
+      return {
+        triggered: false,
+        multiplierCount: 1,
         nextPrng: prng,
       };
   }
@@ -375,12 +388,21 @@ export function calculateOrderScore(params: CalculateScoreParams): CalculateScor
 
   const hasDarkCuisine = orderItems.some((it) => it.line === 'dark_cuisine');
   const darkOrderMult = mods.darkCuisineOrderMult ?? 1.0;
-  if (hasDarkCuisine && darkOrderMult > 1) {
-    terrainMult *= darkOrderMult;
+  const darkDeliveryMult = hasDarkCuisine && darkOrderMult !== 1 ? darkOrderMult : 1.0;
+  if (darkDeliveryMult !== 1) {
+    terrainMult *= darkDeliveryMult;
   }
 
   // Left-to-right Joker pipeline (Slot 0 -> 4)
   const emptyCells = countEmptyPlayableCells(board);
+  const crowdedMult =
+    mods.crowdedEmptyThreshold &&
+    mods.crowdedDeliveryMult &&
+    emptyCells < mods.crowdedEmptyThreshold
+      ? mods.crowdedDeliveryMult
+      : 1.0;
+  const quickMult =
+    order.slotType === 'quick' && mods.quickScoreMult ? mods.quickScoreMult : 1.0;
   let addedChips = 0;
   let addedMult = 0;
   let jokerMulMult = 1.0;
@@ -407,6 +429,7 @@ export function calculateOrderScore(params: CalculateScoreParams): CalculateScor
     const evalRes = evaluateJokerCondition({
       condition: joker.condition,
       orderItems,
+      orderSlotType: order.slotType,
       emptyCells,
       stepsLeft,
       isFeverActive,
@@ -416,7 +439,10 @@ export function calculateOrderScore(params: CalculateScoreParams): CalculateScor
 
     let deltaValue = 0;
     if (evalRes.triggered) {
-      if (joker.effectType === 'add_chips') {
+      if (joker.specialRule?.kind === 'bounty_chips_pct') {
+        deltaValue = Math.round(order.bonusChips * joker.specialRule.bonusPct);
+        addedChips += deltaValue;
+      } else if (joker.effectType === 'add_chips') {
         deltaValue = joker.value * evalRes.multiplierCount;
         addedChips += deltaValue;
       } else if (joker.effectType === 'add_mult') {
@@ -459,7 +485,9 @@ export function calculateOrderScore(params: CalculateScoreParams): CalculateScor
     coopResonanceMult *
     effectiveComboMult *
     toppingMult *
-    preferredToppingMult;
+    preferredToppingMult *
+    crowdedMult *
+    quickMult;
   const productMult = postMult * jokerMulMult;
   const finalMult = Number((currentMult * postMult).toFixed(2));
   const rawFinal = (baseChips + addedChips) * currentMult * postMult;
@@ -479,6 +507,9 @@ export function calculateOrderScore(params: CalculateScoreParams): CalculateScor
       ...(toppingBonusSteps > 0 ? { toppingBonusSteps } : {}),
       ...(toppingBonusGold > 0 ? { toppingBonusGold } : {}),
       ...(toppingBonusFever > 0 ? { toppingBonusFever } : {}),
+      ...(crowdedMult !== 1 ? { crowdedMult } : {}),
+      ...(quickMult !== 1 ? { quickMult } : {}),
+      ...(darkDeliveryMult !== 1 ? { darkDeliveryMult } : {}),
       productMult: Number(productMult.toFixed(2)),
       finalMult,
       finalScore,
@@ -523,6 +554,9 @@ export interface OrderScoreEstimate {
   toppingBonusSteps: number;
   toppingBonusGold: number;
   toppingBonusFever: number;
+  crowdedMult: number;
+  quickMult: number;
+  darkDeliveryMult: number;
 }
 
 /**
@@ -613,10 +647,19 @@ export function estimateOrderScore(
 
   const hasDarkCuisine = orderItems.some((it) => it.line === 'dark_cuisine');
   const darkOrderMult = mods.darkCuisineOrderMult ?? 1.0;
-  const starterMult = hasDarkCuisine && darkOrderMult > 1 ? darkOrderMult : 1.0;
+  const darkDeliveryMult = hasDarkCuisine && darkOrderMult !== 1 ? darkOrderMult : 1.0;
+  const starterMult = darkDeliveryMult;
   const terrainMult = cellTerrainMult * starterMult;
 
   const emptyCells = countEmptyPlayableCells(board);
+  const crowdedMult =
+    mods.crowdedEmptyThreshold &&
+    mods.crowdedDeliveryMult &&
+    emptyCells < mods.crowdedEmptyThreshold
+      ? mods.crowdedDeliveryMult
+      : 1.0;
+  const quickMult =
+    order.slotType === 'quick' && mods.quickScoreMult ? mods.quickScoreMult : 1.0;
   const maxLevel = orderItems.reduce((m, it) => Math.max(m, it.level), 0);
 
   let minAddedChips = 0;
@@ -671,6 +714,7 @@ export function estimateOrderScore(
     const evalRes = evaluateJokerCondition({
       condition: joker.condition,
       orderItems,
+      orderSlotType: order.slotType,
       emptyCells,
       stepsLeft,
       isFeverActive,
@@ -678,7 +722,11 @@ export function estimateOrderScore(
     });
 
     if (evalRes.triggered) {
-      if (joker.effectType === 'add_chips') {
+      if (joker.specialRule?.kind === 'bounty_chips_pct') {
+        const d = Math.round(order.bonusChips * joker.specialRule.bonusPct);
+        minAddedChips += d;
+        maxAddedChips += d;
+      } else if (joker.effectType === 'add_chips') {
         const d = joker.value * evalRes.multiplierCount;
         minAddedChips += d;
         maxAddedChips += d;
@@ -717,7 +765,9 @@ export function estimateOrderScore(
     coopResonanceMult *
     effectiveComboMult *
     toppingMult *
-    preferredToppingMult;
+    preferredToppingMult *
+    crowdedMult *
+    quickMult;
 
   const minChips = Math.round(baseChips + minAddedChips);
   const maxChips = Math.round(baseChips + maxAddedChips);
@@ -759,6 +809,9 @@ export function estimateOrderScore(
     toppingBonusSteps,
     toppingBonusGold,
     toppingBonusFever,
+    crowdedMult,
+    quickMult,
+    darkDeliveryMult: Number(darkDeliveryMult.toFixed(2)),
   };
 }
 

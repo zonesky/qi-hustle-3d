@@ -16,6 +16,7 @@ import type {
   ItemLine,
   ItemTopping,
   JokerDefinition,
+  LicenseAxis,
   LicenseId,
   LicenseModifiers,
   NeighborhoodErrand,
@@ -27,7 +28,11 @@ import type {
 } from '../types/board';
 import type { DifficultyBand } from '../types/season';
 import { cloneBoard, getPlayableCells } from './board';
-import { getEffectiveTerrainCooldown, shouldForceDarkBounty } from './licenses';
+import {
+  getEffectiveTerrainCooldown,
+  shouldForceDarkBounty,
+  shouldSuppressSmallErrand,
+} from './licenses';
 import { nextFloat, pickOne, shuffleArray } from './prng';
 import { featureGate } from './season';
 import { calculateOrderScore } from './scoring';
@@ -141,7 +146,7 @@ export function shouldGenerateBountyErrand(params: {
 }): boolean {
   if (!featureGate(params.band ?? 'normal', 'smallErrand')) return false;
   if (params.day < ERRAND_TUNING.startDay) return false;
-  if (shouldForceDarkBounty(params.licenseId, params.licenseModifiers)) return false;
+  if (shouldSuppressSmallErrand(params.licenseId, params.licenseModifiers)) return false;
   return params.bountyRefreshCount % 2 === 1;
 }
 
@@ -276,6 +281,9 @@ export function generateOrderForSlot(params: {
       }
       bonusChips = 50 + day * 10;
     }
+    if (mods?.bountyBonusChipsMult) {
+      bonusChips = Math.round(bonusChips * mods.bountyBonusChipsMult);
+    }
   }
 
   let rushStepsLeft: number | undefined;
@@ -295,6 +303,9 @@ export function generateOrderForSlot(params: {
       rushStepsLeft = 6;
       rushMult = effectiveRushMult;
     }
+  } else if (slotType === 'bounty' && mods?.bountyAlwaysRush) {
+    rushStepsLeft = LICENSE_TUNING.bounty.rushSteps;
+    rushMult = mods.rushOrderMultOverride ?? LICENSE_TUNING.bounty.rushMult;
   }
 
   let preferredTopping: ItemTopping | undefined;
@@ -799,28 +810,36 @@ export function evaluateErrandEvent(params: {
 }
 
 /**
- * Roll shop Jokers with rarity weighting by day and PRD guarantee:
+ * Roll shop Jokers with rarity weighting by day and axis-based PRD guarantee (§4.8):
  * - Day 1–2: 25% rare, Day 3–4: 40% rare, Day 5+: 55% rare.
- * - If 2 consecutive rolls had no Joker matching preferredLine, the 3rd roll guarantees at least 1.
+ * - After (shopAxisGuaranteeEvery - 1) consecutive misses without a Joker matching the player's
+ *   license axis (or universal `axes: []`), the next roll guarantees at least 1 matching Joker.
+ * - `preferredLine` is deprecated and NEVER participates in pity matching.
+ * - When `licenseAxis` is null/undefined (tutorial/abnormal), falls back to universal Jokers (`axes: []`).
  */
 export function rollShopJokers(params: {
   prng: PrngState;
-  preferredLine: 'tea' | 'alchemy' | 'dark_cuisine' | 'any';
+  licenseAxis?: LicenseAxis | null;
+  /** @deprecated Kept for call-site compatibility only; no longer used for pity matching. */
+  preferredLine?: 'tea' | 'alchemy' | 'dark_cuisine' | 'any';
   ownedJokers: string[];
   prdShopRerollMisses: number;
   day?: number;
   count?: number;
+  jokerPoolOverride?: readonly JokerDefinition[];
 }): {
   offers: JokerDefinition[];
   prdShopRerollMisses: number;
+  guaranteedJokerId: string | null;
   prng: PrngState;
 } {
   const count = params.count ?? 3;
   const day = params.day ?? 1;
   const rareChance = day <= 2 ? 0.25 : day <= 4 ? 0.4 : 0.55;
+  const sourceJokers = params.jokerPoolOverride ?? JOKERS;
 
-  const available = JOKERS.filter((j) => !params.ownedJokers.includes(j.id));
-  const pool = available.length >= count ? available : [...JOKERS];
+  const available = sourceJokers.filter((j) => !params.ownedJokers.includes(j.id));
+  const pool = available.length >= count ? available : [...sourceJokers];
 
   let currentPrng = params.prng;
   let remaining = [...pool];
@@ -846,27 +865,33 @@ export function rollShopJokers(params: {
     remaining = remaining.filter((j) => j.id !== picked.id);
   }
 
-  const isPreferred = (j: JokerDefinition) =>
-    params.preferredLine === 'any' || j.preferredLine === params.preferredLine;
+  const isAxisMatch = (j: JokerDefinition) =>
+    params.licenseAxis
+      ? j.axes.includes(params.licenseAxis) || j.axes.length === 0
+      : j.axes.length === 0;
 
-  let hasPreferred = offers.some(isPreferred);
+  let hasAxisMatch = offers.some(isAxisMatch);
+  let guaranteedJokerId: string | null = null;
+  const missThreshold = Math.max(1, LICENSE_TUNING.shopAxisGuaranteeEvery - 1);
 
-  if (!hasPreferred && params.prdShopRerollMisses >= 2) {
-    const preferredPool = pool.filter(
-      (j) => isPreferred(j) && !offers.some((o) => o.id === j.id)
+  if (!hasAxisMatch && params.prdShopRerollMisses >= missThreshold) {
+    const matchPool = pool.filter(
+      (j) => isAxisMatch(j) && !offers.some((o) => o.id === j.id)
     );
-    const fallbackPreferred = preferredPool.length > 0 ? preferredPool : pool.filter(isPreferred);
-    if (fallbackPreferred.length > 0) {
-      const { items: shuffledPref, nextPrng: afterPref } = shuffleArray(currentPrng, fallbackPreferred);
+    const fallbackMatch = matchPool.length > 0 ? matchPool : pool.filter(isAxisMatch);
+    if (fallbackMatch.length > 0) {
+      const { items: shuffledPref, nextPrng: afterPref } = shuffleArray(currentPrng, fallbackMatch);
       currentPrng = afterPref;
       offers[0] = shuffledPref[0];
-      hasPreferred = true;
+      guaranteedJokerId = shuffledPref[0].id;
+      hasAxisMatch = true;
     }
   }
 
   return {
     offers,
-    prdShopRerollMisses: hasPreferred ? 0 : params.prdShopRerollMisses + 1,
+    prdShopRerollMisses: hasAxisMatch ? 0 : params.prdShopRerollMisses + 1,
+    guaranteedJokerId,
     prng: currentPrng,
   };
 }

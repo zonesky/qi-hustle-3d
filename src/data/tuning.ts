@@ -148,6 +148,45 @@ export const LICENSE_TUNING = {
     settleGoldInterestRateBonus: 0.1,
     stageTargetScoreMultiplier: 1.1,
   },
+  // Phase 2 new licenses
+  skip: {
+    minCombo: 4,
+    extraLevels: 1,
+    mergeScoreMult: 0.5,
+  },
+  special: {
+    darkSkillMult: 2,
+    darkDeliveryScoreMult: 0.6,
+  },
+  tidy: {
+    recycleCoinBonus: 1,
+    crowdedEmptyThreshold: 4,
+    crowdedDeliveryMult: 0.7,
+  },
+  bounty: {
+    bonusChipsMult: 3,
+    rushSteps: 6,
+    rushMult: 1.5,
+    quickScoreMult: 0.7,
+  },
+  milestones: {
+    comboTarget: 10,
+    tidyDayCleared: 3,
+  },
+  shopAxisGuaranteeEvery: 3,
+  jokersPhase2: {
+    cheerCupMinCombo: 6,
+    cheerCupFeverBonus: 10,
+    cheerCupCostGold: 5,
+    silverNeedleBonusSteps: 1,
+    silverNeedleMaxPerRun: 3,
+    silverNeedleCostGold: 6,
+    oldBroomMinEmptyCells: 6,
+    oldBroomBonusGold: 1,
+    oldBroomCostGold: 5,
+    blackcardSubBountyChipsPct: 0.2,
+    blackcardSubCostGold: 7,
+  },
 } as const;
 
 export const ICE_TUNING = {

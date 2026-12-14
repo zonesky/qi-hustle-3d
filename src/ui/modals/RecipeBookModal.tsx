@@ -1,4 +1,12 @@
-import { DARK_RECIPES, ITEMS, ITEMS_BY_ID, getAssetEntry, shouldRenderRealAsset } from '../../data';
+import {
+  DARK_RECIPES,
+  ITEMS,
+  ITEMS_BY_ID,
+  JOKERS,
+  LICENSE_AXIS_LABELS,
+  getAssetEntry,
+  shouldRenderRealAsset,
+} from '../../data';
 import { useGameStore } from '../../store/useGameStore';
 
 export function RecipeBookModal() {
@@ -90,6 +98,52 @@ export function RecipeBookModal() {
                     <span className="rounded-lg border border-[#4A3525]/40 bg-[#FFF8EE] px-2 py-0.5 font-bold">
                       技能：{rec.skillLabel}
                     </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-1.5 text-xs font-black text-[#8C5E35]">🧧 鎮店法寶圖鑑（軸別與角色出處）</div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {JOKERS.map((joker) => {
+                const entry = getAssetEntry(joker.assetKey);
+                return (
+                  <div
+                    key={joker.id}
+                    data-testid={`recipe-joker-${joker.id}`}
+                    className="flex items-start gap-2 rounded-2xl border border-[#4A3525] bg-[#F5E6D3] p-2.5 text-xs"
+                  >
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#4A3525]/35 bg-[#FFF8EE]">
+                      {shouldRenderRealAsset(entry) ? (
+                        <img src={entry.path} alt={joker.name} className="h-7 w-7 object-contain" />
+                      ) : (
+                        <span className="text-base">{entry.fallbackEmoji}</span>
+                      )}
+                    </div>
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="font-black">{joker.name}</span>
+                        {joker.axes.length === 0 ? (
+                          <span className="rounded-full border border-[#4A3525] bg-[#FFF8EE] px-1.5 py-0.5 text-xs font-bold">
+                            通用
+                          </span>
+                        ) : (
+                          joker.axes.map((ax) => (
+                            <span
+                              key={ax}
+                              className="rounded-full border border-[#4A3525] bg-[#FFF3C4] px-1.5 py-0.5 text-xs font-bold"
+                            >
+                              {LICENSE_AXIS_LABELS[ax]}
+                            </span>
+                          ))
+                        )}
+                      </div>
+                      {joker.loreRelation && (
+                        <p className="leading-snug text-[#4A3525]/85">{joker.loreRelation}</p>
+                      )}
+                    </div>
                   </div>
                 );
               })}

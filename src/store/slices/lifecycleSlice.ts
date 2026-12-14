@@ -119,6 +119,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       shopRenovations: meta.shopRenovations,
       lastSelectedLicenseId: meta.lastSelectedLicenseId ?? null,
       hasCompletedFirstLicensePick: Boolean(meta.hasCompletedFirstLicensePick),
+      licenseMeta: meta.licenseMeta,
       showSeasonSummary: Boolean(rollover.settledSummary),
     });
 
@@ -181,6 +182,8 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       overdraftStepsUsed: parsedSnap.overdraftStepsUsed ?? 0,
       comboCount: parsedSnap.comboCount ?? 0,
       stepRefundsThisStage: parsedSnap.stepRefundsThisStage ?? 0,
+      darkDeliveryStepBonusesThisRun: parsedSnap.darkDeliveryStepBonusesThisRun ?? 0,
+      cheerCupTriggeredForStreak: Boolean(parsedSnap.cheerCupTriggeredForStreak),
       feverRemainingMs: 0,
       feverFreeSpawnsLeft: 0,
       freeMovesLeft: parsedSnap.freeMovesLeft ?? 3,
@@ -259,6 +262,8 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       prng: drawSeedPrng,
       isFirstRun,
       excludeLicenseId: latest.lastSelectedLicenseId,
+      unlockedLicenseIds: latest.licenseMeta.unlockedLicenseIds,
+      band: latest.season.band,
     });
     set({
       phase: 'IDLE',
@@ -386,6 +391,8 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       overdraftStepsUsed: 0,
       comboCount: 0,
       stepRefundsThisStage: 0,
+      darkDeliveryStepBonusesThisRun: 0,
+      cheerCupTriggeredForStreak: false,
       lastMergeFx: null,
       pendingQueue: [],
       pendingStreetRewards: [],
@@ -439,6 +446,8 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       excludeLicenseId: state.lastSelectedLicenseId,
       isReroll: true,
       previousOfferIds: state.offeredLicenseIds,
+      unlockedLicenseIds: state.licenseMeta.unlockedLicenseIds,
+      band: state.season.band,
     });
     set({
       offeredLicenseIds: drawRes.offeredLicenseIds,
@@ -548,6 +557,8 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       prng: createPrng(`qi-hustle-restart-${Date.now()}`),
       isFirstRun: false,
       excludeLicenseId: state.lastSelectedLicenseId,
+      unlockedLicenseIds: state.licenseMeta.unlockedLicenseIds,
+      band: state.season.band,
     });
     set({
       phase: 'IDLE',
@@ -743,6 +754,8 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       prng: drawSeedPrng,
       isFirstRun,
       excludeLicenseId: state.lastSelectedLicenseId,
+      unlockedLicenseIds: state.licenseMeta.unlockedLicenseIds,
+      band: nextSeason.band,
     });
     set({
       phase: 'IDLE',

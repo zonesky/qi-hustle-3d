@@ -1,10 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Coins, Gem, LayoutGrid, RefreshCw, ShieldCheck, Sparkles, Zap } from 'lucide-react';
+import {
+  AlertTriangle,
+  Coins,
+  Gem,
+  LayoutGrid,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Zap,
+} from 'lucide-react';
 import {
   DARK_RECIPES_BY_RESULT_ID,
   ICE_TUNING,
   ITEMS_BY_ID,
   JOKERS_BY_ID,
+  LICENSE_AXIS_LABELS,
   OBSTACLE_GUIDE_BY_ID,
   SPAWNERS_BY_ID,
   TERRAIN_GUIDE_BY_ID,
@@ -15,6 +25,7 @@ import {
 } from '../data';
 import {
   canFulfillOrder,
+  countEmptyPlayableCells,
   estimateOrderScore,
   featureGate,
   findMergeGroupClusters,
@@ -484,31 +495,80 @@ export function WorldAnchorsOverlay({
           });
         })()}
 
-      {/* 2. 3D Recycle Bin Floating Tag (cleanly below trash can base, clamped inside viewport) */}
-      {isBoardPlayable && anchors.recycleBin.visible && (
-        <div
-          data-testid="recycle-bin-label"
-          style={{
-            left: `${Math.max(
-              46,
-              Math.min(
-                anchors.recycleBin.x,
-                (typeof window !== 'undefined' ? window.innerWidth : 1280) - 46
-              )
-            )}px`,
-            top: `${Math.min(
-              anchors.recycleBin.y,
-              (typeof window !== 'undefined' ? window.innerHeight : 844) - 28
-            )}px`,
-            transform: 'translate(-50%, 2px) scale(var(--ui-scale))',
-            transformOrigin: 'top center',
-          }}
-          className="absolute flex items-center gap-1 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#FFF8EE]/95 px-2 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-sm"
-        >
-          <span>回收 +1</span>
-          <Coins className="h-3 w-3 text-[#C27832]" />
-        </div>
-      )}
+      {/* 2. 3D Recycle Bin Floating Tag + Phase 2 License Edge Wooden Tags (non-blocking, outside board center) */}
+      {isBoardPlayable && anchors.recycleBin.visible && (() => {
+        const activeMods = resolveLicenseModifiers(licenseId, starterId);
+        const recycleGoldLabel = 1 + (activeMods.recycleCoinBonus ?? 0);
+        const emptyCellCount = countEmptyPlayableCells(board);
+        const isSkipActive = Boolean(
+          activeMods.skipMergeMinCombo !== undefined && comboCount >= activeMods.skipMergeMinCombo
+        );
+        const isTidyCrowded = Boolean(
+          activeMods.crowdedEmptyThreshold !== undefined &&
+            activeMods.crowdedDeliveryMult !== undefined &&
+            emptyCellCount < activeMods.crowdedEmptyThreshold
+        );
+        const clampedX = Math.max(
+          54,
+          Math.min(
+            anchors.recycleBin.x,
+            (typeof window !== 'undefined' ? window.innerWidth : 1280) - 54
+          )
+        );
+        const clampedY = Math.min(
+          anchors.recycleBin.y,
+          (typeof window !== 'undefined' ? window.innerHeight : 844) - 28
+        );
+        return (
+          <>
+            {isSkipActive && (
+              <div
+                data-testid="skip-active-badge"
+                style={{
+                  left: `${clampedX}px`,
+                  top: `${Math.max(76, clampedY - 46)}px`,
+                  transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
+                  transformOrigin: 'bottom center',
+                }}
+                className="pointer-events-none absolute z-20 flex items-center gap-1 whitespace-nowrap rounded-xl border-2 border-[#4A3525] bg-[#FFE0B5] px-2.5 py-0.5 text-xs font-black text-[#4A3525] shadow-[0_2px_0_#4A3525]"
+              >
+                <Zap className="h-3.5 w-3.5 shrink-0 text-[#B86A1E]" />
+                <span>跳階中 +2 階</span>
+              </div>
+            )}
+
+            {isTidyCrowded && (
+              <div
+                data-testid="tidy-crowded-badge"
+                style={{
+                  left: `${clampedX}px`,
+                  top: `${Math.max(76, clampedY - 46)}px`,
+                  transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
+                  transformOrigin: 'bottom center',
+                }}
+                className="pointer-events-none absolute z-20 flex items-center gap-1 whitespace-nowrap rounded-xl border-2 border-[#4A3525] bg-[#FCEAE2] px-2.5 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525]"
+              >
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#A63A2B]" />
+                <span>盤面太擠 ×{activeMods.crowdedDeliveryMult}</span>
+              </div>
+            )}
+
+            <div
+              data-testid="recycle-bin-label"
+              style={{
+                left: `${clampedX}px`,
+                top: `${clampedY}px`,
+                transform: 'translate(-50%, 2px) scale(var(--ui-scale))',
+                transformOrigin: 'top center',
+              }}
+              className="absolute flex items-center gap-1 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#FFF8EE]/95 px-2 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-sm"
+            >
+              <span>回收 +{recycleGoldLabel}</span>
+              <Coins className="h-3 w-3 text-[#C27832]" />
+            </div>
+          </>
+        );
+      })()}
 
       {/* 2b. Blocked Corridor Floating Pill */}
       {isBoardPlayable && anchors.blockedHint && anchors.blockedHint.visible && (
@@ -836,10 +896,31 @@ export function WorldAnchorsOverlay({
               }}
               className="absolute z-30 w-52 rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE] p-2.5 text-xs text-[#4A3525] shadow-[0_4px_0_#4A3525]"
             >
-              <div className="font-black">{jDef.name}</div>
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="font-black">{jDef.name}</span>
+                {jDef.axes.length === 0 ? (
+                  <span className="rounded-full border border-[#4A3525] bg-[#F5E6D3] px-1.5 py-0.5 text-xs font-bold">
+                    通用
+                  </span>
+                ) : (
+                  jDef.axes.map((ax) => (
+                    <span
+                      key={ax}
+                      className="rounded-full border border-[#4A3525] bg-[#FFF3C4] px-1.5 py-0.5 text-xs font-bold"
+                    >
+                      {LICENSE_AXIS_LABELS[ax]}
+                    </span>
+                  ))
+                )}
+              </div>
               <div className="mt-0.5 text-xs leading-snug text-[#4A3525]/85">
                 {jDef.description}
               </div>
+              {jDef.loreRelation && (
+                <div className="mt-1 text-xs leading-snug text-[#8C5E35]">
+                  {jDef.loreRelation}
+                </div>
+              )}
               <div className="mt-1 text-xs font-bold text-[#8C5E35]">左右拖曳可調整順序</div>
             </div>
           );
@@ -960,6 +1041,35 @@ export function WorldAnchorsOverlay({
                   >
                     連擊 ×{estimate.effectiveComboMult}
                   </span>
+                  {estimate.crowdedMult < 1 && (
+                    <span
+                      data-testid="preview-crowded-mult"
+                      className="inline-flex items-center gap-0.5 rounded-full border border-[#4A3525] bg-[#FCEAE2] px-2 py-0.5 font-black text-[#A63A2B]"
+                    >
+                      <AlertTriangle className="h-3 w-3 shrink-0" />
+                      <span>盤面太擠 ×{estimate.crowdedMult}</span>
+                    </span>
+                  )}
+                  {estimate.quickMult < 1 && (
+                    <span
+                      data-testid="preview-quick-mult"
+                      className="rounded-full border border-[#4A3525] bg-[#FCEAE2] px-2 py-0.5 font-black text-[#A63A2B]"
+                    >
+                      快單 ×{estimate.quickMult}
+                    </span>
+                  )}
+                  {estimate.darkDeliveryMult !== 1 && (
+                    <span
+                      data-testid="preview-dark-mult"
+                      className={`rounded-full border border-[#4A3525] px-2 py-0.5 font-black ${
+                        estimate.darkDeliveryMult < 1
+                          ? 'bg-[#FCEAE2] text-[#A63A2B]'
+                          : 'bg-[#E5D4F0] text-[#4A3525]'
+                      }`}
+                    >
+                      {estimate.darkDeliveryMult < 1 ? '特調' : '黑市'} ×{estimate.darkDeliveryMult}
+                    </span>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2">

@@ -74,8 +74,8 @@ async function runTests() {
   console.log('🧪 Running License Deck Phase 1 unit & scenario tests...');
 
   // 1. Catalog & copy rules
-  test('8 initial licenses exist across 4 axes with copy <= 35 chars per sentence', () => {
-    assert.equal(LICENSES.length, 8);
+  test('12 licenses (8 Phase 1 + 4 Phase 2) exist across 4 axes with copy <= 35 chars per sentence', () => {
+    assert.equal(LICENSES.length, 12);
     const axes = new Set(LICENSES.map((l) => l.axis));
     assert.equal(axes.size, 4);
     for (const lic of LICENSES) {
