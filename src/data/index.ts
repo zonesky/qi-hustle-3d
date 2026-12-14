@@ -18,3 +18,4 @@ export * from './difficultyTiers';
 export * from './renovations';
 export * from './raceMilestones';
 export * from './raceOpponents';
+export * from './leaderboard';

@@ -2,15 +2,20 @@ import {
   EPISODES_BY_ID,
   FIRST_RUN_TUTORIAL_LICENSE_IDS,
   ICE_TUNING,
+  LEADERBOARD_TUNING,
   getUnlockedFeaturesForDay,
   hasGuidesForDay,
 } from '../../data';
 import {
+  buildBoardSnapshotFromState,
   cloneBoard,
+  createDefaultLeaderboardSaveState,
   createInitialSeasonState,
   getNow,
   getPlayableCells,
   lockSeasonBand,
+  recordRunInLeaderboardState,
+  resolveSeasonIdForTimestamp,
 } from '../../engine';
 import {
   META_RETENTION_KEY,
@@ -29,6 +34,8 @@ const CLEAR_TRANSIENT_OVERLAYS = {
   showStarterSelect: false,
   showRecipeBook: false,
   showGachaDressing: false,
+  showLeaderboardModal: false,
+  showLeaderboardSettleModal: false,
   activeEpisode: null,
   activeDayGuideDay: null,
   settlement: null,
@@ -162,10 +169,53 @@ export const createDebugSlice: GameSliceCreator<DebugSlice> = (set, get) => ({
           won && s.targetScore > 0 && stageScore > s.targetScore
             ? Math.min(5, Math.floor(((stageScore - s.targetScore) / s.targetScore) / 0.25))
             : 0;
+        const activeBand = s.bandAtDayStart ?? s.season.band ?? 'normal';
+        const now = getNow();
+        const settleSeasonId = resolveSeasonIdForTimestamp(now);
+        const beforeSnap = buildBoardSnapshotFromState({
+          state: s.leaderboard,
+          seasonId: settleSeasonId,
+          band: activeBand,
+          boardKind: 'season',
+          now,
+        });
+        const debugRunId = `debug-settle-${s.day}-${won ? 'win' : 'lose'}-${Date.now()}`;
+        const recRes = recordRunInLeaderboardState({
+          state: s.leaderboard,
+          record: {
+            runId: debugRunId,
+            seasonId: settleSeasonId,
+            band: activeBand,
+            tierLevel: s.tierAtDayStart,
+            dayIndex: s.day,
+            licenseId: s.licenseId,
+            rawScore: stageScore,
+            targetScore: s.targetScore,
+            cleared: won,
+            ordersDelivered: Math.max(s.ordersDeliveredThisStage, won ? 6 : 2),
+            stepsUsed: Math.max(s.stepTickCount, 12),
+            seed: s.prngState.seed,
+            finishedAt: now.toISOString(),
+            appVersion: LEADERBOARD_TUNING.appVersion,
+            pointsVersion: LEADERBOARD_TUNING.pointsVersion,
+          },
+          keepInOutbox: false,
+        });
+        const afterSnap = buildBoardSnapshotFromState({
+          state: recRes.nextState,
+          seasonId: settleSeasonId,
+          band: activeBand,
+          boardKind: 'season',
+          now,
+        });
+        const rankBefore = beforeSnap.selfRow?.rank ?? null;
+        const rankAfter = afterSnap.selfRow?.rank ?? null;
+        const rankDelta = rankBefore !== null && rankAfter !== null ? rankBefore - rankAfter : 0;
         set({
           ...CLEAR_TRANSIENT_OVERLAYS,
           phase: 'STAGE_SETTLE',
           stageScore,
+          leaderboard: recRes.nextState,
           unlockedUiFeatures: getUnlockedFeaturesForDay(Math.max(7, s.day)),
           settlement: {
             won,
@@ -180,6 +230,19 @@ export const createDebugSlice: GameSliceCreator<DebugSlice> = (set, get) => ({
             overdraftPenalty: 0,
             overdraftInterest: 0,
             totalGoldEarned: baseSalary + stepBonus + interestBonus + overTargetBonus,
+            leaderboardSummary: {
+              runId: debugRunId,
+              seasonId: settleSeasonId,
+              band: activeBand,
+              runPoints: recRes.runPoints,
+              enteredBest12: recRes.enteredBest12,
+              countedRuns: recRes.entry.countedRunIds.length,
+              bestRunsCap: LEADERBOARD_TUNING.bestRunsCount,
+              totalPointsAfter: recRes.entry.totalPoints,
+              rankBefore,
+              rankAfter,
+              rankDelta,
+            },
           },
           lastActionToast: won ? 'Debug 跳轉：日結算通關' : 'Debug 跳轉：日結算失敗',
         });
@@ -432,6 +495,10 @@ export const createDebugSlice: GameSliceCreator<DebugSlice> = (set, get) => ({
       showSeasonSelect: false,
       showSeasonSummary: false,
       showStarterSelect: false,
+      leaderboard: createDefaultLeaderboardSaveState(),
+      showLeaderboardModal: false,
+      showLeaderboardSettleModal: false,
+      pendingLeaderboardClaimSeasonId: null,
     });
   },
 

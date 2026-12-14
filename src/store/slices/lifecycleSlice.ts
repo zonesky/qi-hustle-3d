@@ -27,6 +27,7 @@ import {
   migrateRunSnapshot,
   normalizeBoardIceCountdowns,
   recordSeasonRunStart,
+  settleLeaderboardSeasonsIfNeeded,
   settleRaceState,
   softResetRaceSeason,
 } from '../../engine';
@@ -40,6 +41,7 @@ import {
   buildMetaRetentionFromState,
   checkImmediateSettlement,
   extractBoardItemIds,
+  generateRunId,
   getEffectiveSpawners,
   isMidDayInProgress,
   loadMetaRetention,
@@ -150,6 +152,17 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
     // P1-9: If reloading during licensePick, reopen RaceModal immediately so resume/abandon is never stranded
     const shouldReopenRaceModal = hydratedRacePhase === 'licensePick';
 
+    // Leaderboard monthly settlement check on boot (§5.5, idempotent)
+    const lbSettle = settleLeaderboardSeasonsIfNeeded({
+      state: meta.leaderboard,
+    });
+    const hydratedLeaderboard = lbSettle.nextState;
+    const newlySettledLbClaim =
+      lbSettle.newlySettledClaims.length > 0
+        ? lbSettle.newlySettledClaims[lbSettle.newlySettledClaims.length - 1]
+        : null;
+    const lbHydrateChanged = hydratedLeaderboard !== meta.leaderboard;
+
     set({
       unlockedDifficultyTier: meta.unlockedDifficultyTier,
       selectedDifficultyTier: effectiveSelectedTier,
@@ -169,6 +182,13 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       race: hydratedRace,
       racePhase: hydratedRacePhase,
       showRaceModal: shouldReopenRaceModal,
+      leaderboard: hydratedLeaderboard,
+      ...(newlySettledLbClaim
+        ? {
+            pendingLeaderboardClaimSeasonId: newlySettledLbClaim.seasonId,
+            showLeaderboardSettleModal: !rollover.settledSummary,
+          }
+        : {}),
       ...(timedAbandonedResult
         ? {
             raceLastResult: timedAbandonedResult,
@@ -182,11 +202,12 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       showSeasonSummary: Boolean(rollover.settledSummary),
     });
 
-    if (rollover.changed || raceHydrateChanged) {
+    if (rollover.changed || raceHydrateChanged || lbHydrateChanged) {
       saveMetaRetention(
         buildMetaRetentionFromState(get(), {
           season: activeSeason,
           race: hydratedRace,
+          leaderboard: hydratedLeaderboard,
           selectedDifficultyTier: effectiveSelectedTier,
         })
       );
@@ -247,6 +268,9 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       feverRemainingMs: 0,
       feverFreeSpawnsLeft: 0,
       freeMovesLeft: parsedSnap.freeMovesLeft ?? 3,
+      currentRunId: parsedSnap.currentRunId ?? generateRunId(),
+      ordersDeliveredThisStage: parsedSnap.ordersDeliveredThisStage ?? 0,
+      stepTickCount: parsedSnap.stepTickCount ?? 0,
       lastMergeFx: null,
       iceSpreadAnim: null,
     });
@@ -434,6 +458,8 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       coachCurrentStep: 0,
       coachDismissedForRun: false,
       stepTickCount: 0,
+      currentRunId: generateRunId(),
+      ordersDeliveredThisStage: 0,
       flipTableUsed: false,
       prdByproductMisses: 0,
       prdShopRerollMisses: 0,
@@ -790,6 +816,9 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
         race: nextRace,
       })
     );
+    if (res.settledSummary) {
+      get().settleLeaderboardIfNeeded(now);
+    }
     return Boolean(res.settledSummary);
   },
 
@@ -845,9 +874,11 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
 
   dismissSeasonSummary: () => {
     const state = get();
+    const hasPendingLbSettle = Boolean(state.pendingLeaderboardClaimSeasonId);
     set({
       showSeasonSummary: false,
-      showSeasonSelect: state.season.band === null,
+      showLeaderboardSettleModal: hasPendingLbSettle,
+      showSeasonSelect: !hasPendingLbSettle && state.season.band === null,
     });
   },
 

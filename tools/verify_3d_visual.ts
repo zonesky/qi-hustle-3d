@@ -1119,6 +1119,107 @@ async function main() {
       const desktopRaceCheck = await runRaceE2E(1920, 1080, 'desktop');
       const mobileRaceCheck = await runRaceE2E(390, 844, 'mobile');
 
+      // ===== Leaderboard E2E (Issue #17: Notice Board, 3 Bands, Settle Slip, Monthly Claim) =====
+      const runLeaderboardE2E = async (width: number, height: number, label: string) => {
+        const ctx = await browser.newContext({
+          viewport: { width, height },
+          hasTouch: width < 640,
+          isMobile: width < 640,
+        });
+        const page = await ctx.newPage();
+        page.on('console', (msg) => {
+          if (msg.type() === 'error') consoleErrors.push(`[lb-${label}] ${msg.text()}`);
+        });
+        page.on('pageerror', (err) => pageErrors.push(`[lb-${label}] ${err.message}`));
+
+        await page.goto(`${BASE_URL}/?debug=1&jump=day_1`, { waitUntil: 'networkidle' });
+        await page.waitForSelector('[data-testid="leaderboard-board-anchor"]', { timeout: 25000 });
+        await page.locator('[data-testid="leaderboard-board-anchor"]').click({ timeout: 25000 });
+        await page.waitForSelector('[data-testid="leaderboard-modal"]', { timeout: 25000 });
+        await page.waitForSelector('[data-testid="lb-self-pinned-slip"]', { timeout: 25000 });
+
+        // Switch through all 3 wooden band plaques
+        await page.locator('[data-testid="lb-band-tab-novice"]').click();
+        await page.waitForTimeout(120);
+        await page.locator('[data-testid="lb-band-tab-expert"]').click();
+        await page.waitForTimeout(120);
+        await page.locator('[data-testid="lb-band-tab-normal"]').click();
+        await page.waitForTimeout(120);
+
+        const boardCheck = await page.evaluate(() => {
+          const modal = document.querySelector('[data-testid="leaderboard-modal"]');
+          const npcTags = document.querySelectorAll('[data-testid="lb-npc-tag"]').length;
+          const honestText =
+            document.querySelector('[data-testid="lb-honest-local-notice"]')?.textContent ?? '';
+          const pinnedVisible = Boolean(
+            document.querySelector('[data-testid="lb-self-pinned-slip"]')
+          );
+          let minFontPx = 999;
+          let hasPureBlack = false;
+          if (modal) {
+            modal.querySelectorAll('span, div, p, button, h2').forEach((el) => {
+              const txt = (el.textContent ?? '').trim();
+              if (!txt) return;
+              const cs = window.getComputedStyle(el);
+              const fs = parseFloat(cs.fontSize);
+              if (Number.isFinite(fs) && fs > 0 && fs < minFontPx) minFontPx = fs;
+              if (cs.color === 'rgb(0, 0, 0)') hasPureBlack = true;
+            });
+          }
+          return {
+            npcTags,
+            honestNoticeOk: honestText.includes('街坊榜') && honestText.includes('籌備中'),
+            pinnedVisible,
+            minFontPx,
+            hasPureBlack,
+            noOverflow: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+          };
+        });
+
+        await page.locator('[data-testid="leaderboard-close-btn"]').click();
+        await page.waitForTimeout(150);
+
+        // Daily settlement slip check
+        await page.evaluate(() => {
+          window.__qiGame?.jumpSection('stage_settle_win');
+        });
+        await page.waitForSelector('[data-testid="leaderboard-settle-slip"]', { timeout: 25000 });
+        const settleSlipText =
+          (await page.locator('[data-testid="leaderboard-settle-slip"]').textContent()) ?? '';
+        const settleSlipOk =
+          settleSlipText.includes('本局榜分 +') &&
+          (settleSlipText.includes('已入最佳') || settleSlipText.includes('未進本季最佳'));
+
+        // Monthly settlement modal & idempotent reward claim check
+        await page.evaluate(() => {
+          window.__qiGame?.store.getState().debugInjectPreviousSeasonLeaderboard();
+        });
+        await page.waitForSelector('[data-testid="leaderboard-settle-modal"]', { timeout: 25000 });
+        const settleModalOverflow = await page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth
+        );
+        await page.locator('[data-testid="lb-claim-reward-btn"]').click({ timeout: 25000 });
+        await page.waitForSelector('[data-testid="lb-claimed-badge"]', { timeout: 25000 });
+        const ownedLbCosmetic = await page.evaluate(() => {
+          const ids = window.__qiGame?.store.getState().ownedCosmeticIds ?? [];
+          return ids.some((id: string) => id.startsWith('lb_'));
+        });
+        await page.locator('[data-testid="lb-settle-close-btn"]').click();
+        await page.waitForTimeout(120);
+
+        await ctx.close();
+        return {
+          ...boardCheck,
+          settleSlipOk,
+          settleModalNoOverflow: settleModalOverflow,
+          ownedLbCosmetic,
+        };
+      };
+
+      const desktopLeaderboardCheck = await runLeaderboardE2E(1920, 1080, 'desktop');
+      const mobileLeaderboardCheck = await runLeaderboardE2E(390, 844, 'mobile');
+      const mobile360LeaderboardCheck = await runLeaderboardE2E(360, 800, 'mobile360');
+
       const report = {
         consoleErrors,
         pageErrors,
@@ -1141,6 +1242,9 @@ async function main() {
         mobileErrandPreviewCheck,
         desktopRaceCheck,
         mobileRaceCheck,
+        desktopLeaderboardCheck,
+        mobileLeaderboardCheck,
+        mobile360LeaderboardCheck,
       };
       console.log(JSON.stringify(report, null, 2));
 
@@ -1227,7 +1331,34 @@ async function main() {
         !mobileRaceCheck.resumeLabelVisible ||
         !mobileRaceCheck.weekendTimedEntered ||
         !mobileRaceCheck.noOverflow ||
-        !mobileRaceCheck.mainIsolated
+        !mobileRaceCheck.mainIsolated ||
+        desktopLeaderboardCheck.npcTags < 10 ||
+        !desktopLeaderboardCheck.honestNoticeOk ||
+        !desktopLeaderboardCheck.pinnedVisible ||
+        desktopLeaderboardCheck.minFontPx < 12 ||
+        desktopLeaderboardCheck.hasPureBlack ||
+        !desktopLeaderboardCheck.noOverflow ||
+        !desktopLeaderboardCheck.settleSlipOk ||
+        !desktopLeaderboardCheck.settleModalNoOverflow ||
+        !desktopLeaderboardCheck.ownedLbCosmetic ||
+        mobileLeaderboardCheck.npcTags < 10 ||
+        !mobileLeaderboardCheck.honestNoticeOk ||
+        !mobileLeaderboardCheck.pinnedVisible ||
+        mobileLeaderboardCheck.minFontPx < 12 ||
+        mobileLeaderboardCheck.hasPureBlack ||
+        !mobileLeaderboardCheck.noOverflow ||
+        !mobileLeaderboardCheck.settleSlipOk ||
+        !mobileLeaderboardCheck.settleModalNoOverflow ||
+        !mobileLeaderboardCheck.ownedLbCosmetic ||
+        mobile360LeaderboardCheck.npcTags < 10 ||
+        !mobile360LeaderboardCheck.honestNoticeOk ||
+        !mobile360LeaderboardCheck.pinnedVisible ||
+        mobile360LeaderboardCheck.minFontPx < 12 ||
+        mobile360LeaderboardCheck.hasPureBlack ||
+        !mobile360LeaderboardCheck.noOverflow ||
+        !mobile360LeaderboardCheck.settleSlipOk ||
+        !mobile360LeaderboardCheck.settleModalNoOverflow ||
+        !mobile360LeaderboardCheck.ownedLbCosmetic
       ) {
         process.exitCode = 1;
       }

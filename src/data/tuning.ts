@@ -440,3 +440,131 @@ export const RACE_TUNING = {
     { minRating: 1350, title: '巷口翻桌王', badge: '茶王' },
   ],
 } as const;
+
+export interface LeaderboardRewardTierTuning {
+  readonly id: 'top1' | 'top3' | 'top10pct' | 'top30pct' | 'participation';
+  readonly label: string;
+  readonly conditionText: string;
+  readonly maxRank?: number;
+  readonly minPercentile?: number;
+  readonly minRuns?: number;
+  readonly rewardIdsByBand: Record<DifficultyBand, readonly string[]>;
+}
+
+export interface LeaderboardTuningConfig {
+  readonly appVersion: string;
+  readonly pointsVersion: number;
+  readonly baseScale: number;
+  readonly ratioCap: number;
+  readonly clearBonus: number;
+  readonly orderPointEach: number;
+  readonly orderCap: number;
+  readonly bestRunsCount: number;
+  readonly boardTopK: number;
+  readonly npcCountPerBand: number;
+  readonly minPlayersForPercentile: number;
+  readonly participationMinRuns: number;
+  readonly keepSeasons: number;
+  readonly clockRollbackWarnDays: number;
+  readonly outboxRetryBackoffMs: number;
+  readonly bandMultiplier: Record<DifficultyBand, number>;
+  readonly npcRevealStartRatio: number;
+  readonly npcRevealEndRatio: number;
+  readonly npcScoreBoundsByBand: Record<
+    DifficultyBand,
+    {
+      readonly minTotal: number;
+      readonly maxTotal: number;
+      readonly bestRunMinRatio: number;
+      readonly bestRunMaxRatio: number;
+    }
+  >;
+  readonly rewardTiers: readonly LeaderboardRewardTierTuning[];
+}
+
+export const LEADERBOARD_TUNING: LeaderboardTuningConfig = {
+  appVersion: '2.0.0',
+  pointsVersion: 1,
+  baseScale: 1000,
+  ratioCap: 2.5,
+  clearBonus: 200,
+  orderPointEach: 10,
+  orderCap: 15,
+  bestRunsCount: 12,
+  boardTopK: 50,
+  npcCountPerBand: 30,
+  minPlayersForPercentile: 20,
+  participationMinRuns: 3,
+  keepSeasons: 2,
+  clockRollbackWarnDays: 1,
+  outboxRetryBackoffMs: 15000,
+  bandMultiplier: {
+    novice: 1.0,
+    normal: 1.0,
+    expert: 1.0,
+  },
+  npcRevealStartRatio: 0.16,
+  npcRevealEndRatio: 1.0,
+  npcScoreBoundsByBand: {
+    novice: { minTotal: 3200, maxTotal: 25500, bestRunMinRatio: 0.11, bestRunMaxRatio: 0.17 },
+    normal: { minTotal: 4200, maxTotal: 28200, bestRunMinRatio: 0.11, bestRunMaxRatio: 0.16 },
+    expert: { minTotal: 5200, maxTotal: 30600, bestRunMinRatio: 0.1, bestRunMaxRatio: 0.15 },
+  },
+  rewardTiers: [
+    {
+      id: 'top1',
+      label: '魁首',
+      conditionText: '本檔第 1 名',
+      maxRank: 1,
+      rewardIdsByBand: {
+        novice: ['lb_title_novice_top1', 'lb_frame_novice_gold', 'lb_headgear_novice_crown'],
+        normal: ['lb_title_normal_top1', 'lb_frame_normal_gold', 'lb_headgear_normal_crown'],
+        expert: ['lb_title_expert_top1', 'lb_frame_expert_gold', 'lb_headgear_expert_crown'],
+      },
+    },
+    {
+      id: 'top3',
+      label: '前三',
+      conditionText: '名次 ≤ 3',
+      maxRank: 3,
+      rewardIdsByBand: {
+        novice: ['lb_title_novice_top3', 'lb_frame_novice_silver'],
+        normal: ['lb_title_normal_top3', 'lb_frame_normal_silver'],
+        expert: ['lb_title_expert_top3', 'lb_frame_expert_silver'],
+      },
+    },
+    {
+      id: 'top10pct',
+      label: '前 10%',
+      conditionText: '百分位 ≥ 90%',
+      minPercentile: 90,
+      rewardIdsByBand: {
+        novice: ['lb_title_novice_top10', 'lb_frame_novice_bronze'],
+        normal: ['lb_title_normal_top10', 'lb_frame_normal_bronze'],
+        expert: ['lb_title_expert_top10', 'lb_frame_expert_bronze'],
+      },
+    },
+    {
+      id: 'top30pct',
+      label: '前 30%',
+      conditionText: '百分位 ≥ 70%',
+      minPercentile: 70,
+      rewardIdsByBand: {
+        novice: ['lb_prop_novice_shaker'],
+        normal: ['lb_prop_normal_shaker'],
+        expert: ['lb_prop_expert_shaker'],
+      },
+    },
+    {
+      id: 'participation',
+      label: '參與紀念',
+      conditionText: '本季至少完成 3 局',
+      minRuns: 3,
+      rewardIdsByBand: {
+        novice: ['lb_slip_novice_memorial'],
+        normal: ['lb_slip_normal_memorial'],
+        expert: ['lb_slip_expert_memorial'],
+      },
+    },
+  ],
+};

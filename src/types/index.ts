@@ -6,3 +6,4 @@ export * from './audio';
 export * from './database';
 export * from './debug';
 export * from './race';
+export * from './leaderboard';

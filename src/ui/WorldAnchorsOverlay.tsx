@@ -94,10 +94,12 @@ export function WorldAnchorsOverlay({
   const dragHoveredOrderId = useGameStore((s) => s.dragHoveredOrderId);
   const selectedOrderId = useGameStore((s) => s.selectedOrderId);
   const gachaTickets = useGameStore((s) => s.gachaTickets);
+  const leaderboardClaims = useGameStore((s) => s.leaderboard.claims);
 
   const submitOrder = useGameStore((s) => s.submitOrder);
   const raceSubmitOrder = useGameStore((s) => s.raceSubmitOrder);
   const openRaceLobby = useGameStore((s) => s.openRaceLobby);
+  const openLeaderboardModal = useGameStore((s) => s.openLeaderboardModal);
   const setShowGachaDressing = useGameStore((s) => s.setShowGachaDressing);
   const refreshOrderSlot = useGameStore((s) => s.refreshOrderSlot);
   const triggerGroupMerge = useGameStore((s) => s.triggerGroupMerge);
@@ -578,6 +580,19 @@ export function WorldAnchorsOverlay({
             >
               <Swords className="h-3.5 w-3.5 shrink-0 text-[#B84A39]" />
               <span>{hasActiveResume ? '續打檢定' : isCompactMobile ? '檢定' : '檢定公告欄'}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="leaderboard-board-anchor"
+              onClick={() => openLeaderboardModal('season')}
+              className="relative flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#FFF3C4]/95 px-2.5 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525] transition-transform hover:scale-105"
+              title="查看巷口宗門打工檢定榜"
+            >
+              <Trophy className="h-3.5 w-3.5 shrink-0 text-[#B86A1E]" />
+              <span>{isCompactMobile ? '檢定榜' : '打工檢定榜'}</span>
+              {leaderboardClaims.some((c) => c.claimedAt === null) && (
+                <span className="h-2 w-2 rounded-full bg-[#E85D4A]" aria-label="有未領月結獎勵" />
+              )}
             </button>
             <button
               type="button"

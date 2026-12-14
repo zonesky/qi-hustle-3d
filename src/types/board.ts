@@ -527,6 +527,9 @@ export interface ActiveRunSnapshot {
   cheerCupTriggeredForStreak?: boolean;
   feverFreeSpawnsLeft?: number;
   freeMovesLeft?: number;
+  currentRunId?: string;
+  ordersDeliveredThisStage?: number;
+  stepTickCount?: number;
   phase: GamePhase;
   updatedAt: number;
 }

@@ -35,10 +35,18 @@ import type {
   RaceSaveState,
   RaceSessionState,
 } from '../types/race';
+import type {
+  LeaderboardRunSettlementSummary,
+  LeaderboardSaveState,
+  RunRecord,
+  SeasonId,
+  SeasonRewardClaim,
+} from '../types/leaderboard';
 import {
   DEFAULT_LOADOUTS,
   EPISODES_BY_ID,
   GACHA_TUNING,
+  LEADERBOARD_TUNING,
   SPAWNERS_BY_ID,
   getStageForDay,
   isLicenseId,
@@ -46,25 +54,31 @@ import {
 } from '../data';
 import {
   CURRENT_RUN_SCHEMA_VERSION,
+  buildBoardSnapshotFromState,
   calculateStageSettleGold,
   clampTierToBand,
   consumePendingUnlockNotices,
   countEmptyPlayableCells,
   createDefaultGachaSaveState,
+  createDefaultLeaderboardSaveState,
   createDefaultLicenseMeta,
   createDefaultRaceSaveState,
   createInitialSeasonState,
   currentSeasonId,
   detectSoftlock,
   findValidMerges,
+  getNow,
   getOverdraftConfig,
   grantGachaTokens,
   migrateGachaSaveState,
+  migrateLeaderboardSaveState,
   migrateLegacySeason,
   migrateLicenseMeta,
   migrateRaceSaveState,
   recordLicenseMilestone,
+  recordRunInLeaderboardState,
   recordSeasonDaySettle,
+  resolveSeasonIdForTimestamp,
   triggerAhongFlipTable,
   type ExecuteGachaPullResult,
 } from '../engine';
@@ -99,7 +113,14 @@ export function saveCoachCompletedDays(days: number[]): void {
 export const DEFAULT_DISCOVERED_ITEMS: string[] = ['tea_1', 'alchemy_1'];
 export const MAX_DAILY_STREET_EVENTS = 2;
 
-export const META_SCHEMA_VERSION = 3;
+export const META_SCHEMA_VERSION = 4;
+
+export function generateRunId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
 
 export interface MetaRetentionState {
   metaSchemaVersion?: number;
@@ -116,6 +137,7 @@ export interface MetaRetentionState {
   hasCompletedFirstLicensePick?: boolean;
   licenseMeta: LicenseMeta;
   race: RaceSaveState;
+  leaderboard: LeaderboardSaveState;
 }
 
 export function cloneDefaultLoadouts(): Record<string, CharacterLoadout> {
@@ -147,6 +169,7 @@ export function getDefaultMetaRetention(now?: Date | number): MetaRetentionState
     hasCompletedFirstLicensePick: false,
     licenseMeta: createDefaultLicenseMeta(),
     race: createDefaultRaceSaveState(now),
+    leaderboard: createDefaultLeaderboardSaveState(),
   };
 }
 
@@ -205,6 +228,7 @@ export function loadMetaRetention(now?: Date | number): MetaRetentionState {
       hasEndlessRecord: highestClearDay >= 8,
     });
     const race = migrateRaceSaveState(parsed.race, now);
+    const leaderboard = migrateLeaderboardSaveState(parsed.leaderboard);
     return {
       metaSchemaVersion: META_SCHEMA_VERSION,
       unlockedDifficultyTier,
@@ -220,6 +244,7 @@ export function loadMetaRetention(now?: Date | number): MetaRetentionState {
       hasCompletedFirstLicensePick,
       licenseMeta,
       race,
+      leaderboard,
     };
   } catch {
     return fallback;
@@ -248,6 +273,7 @@ export function buildMetaRetentionFromState(
     hasCompletedFirstLicensePick: state.hasCompletedFirstLicensePick,
     licenseMeta: state.licenseMeta,
     race: state.race,
+    leaderboard: state.leaderboard,
     ...overrides,
   };
 }
@@ -310,6 +336,7 @@ export interface SettlementSummary {
   overdraftInterest: number;
   totalGoldEarned: number;
   unlockedLicenseNotices?: LicenseId[];
+  leaderboardSummary?: LeaderboardRunSettlementSummary;
 }
 
 export type ScoreAnimStage = 'IDLE' | 'BASE' | 'JOKER' | 'POST_MULT' | 'FINAL';
@@ -405,6 +432,8 @@ export interface GameStoreState {
   feverRemainingMs: number;
   feverFreeSpawnsLeft: number;
   stepTickCount: number;
+  currentRunId: string;
+  ordersDeliveredThisStage: number;
   lastActionToast: string | null;
   lastMergeFx: {
     id: number;
@@ -555,6 +584,23 @@ export interface GameStoreState {
   settleActiveRaceNow: () => RaceResult | null;
   abandonActiveRace: () => RaceResult | null;
   dismissRaceResult: () => void;
+
+  // Leaderboard State & Actions (Monthly Partitioned Local-First Service)
+  leaderboard: LeaderboardSaveState;
+  showLeaderboardModal: boolean;
+  leaderboardDefaultTab: 'season' | 'bestrun' | 'honor';
+  showLeaderboardSettleModal: boolean;
+  pendingLeaderboardClaimSeasonId: SeasonId | null;
+  openLeaderboardModal: (defaultTab?: 'season' | 'bestrun' | 'honor') => void;
+  closeLeaderboardModal: () => void;
+  setLeaderboardDisplayName: (displayName: string) => boolean;
+  equipLeaderboardTitle: (titleId: string | null) => boolean;
+  equipLeaderboardFrame: (frameId: string | null) => boolean;
+  settleLeaderboardIfNeeded: (now?: Date | number) => SeasonRewardClaim[];
+  claimLeaderboardReward: (seasonId: SeasonId) => SeasonRewardClaim | null;
+  dismissLeaderboardSettleModal: () => void;
+  flushLeaderboardOutbox: () => Promise<{ flushed: number; remaining: number }>;
+  debugInjectPreviousSeasonLeaderboard: () => SeasonRewardClaim | null;
 }
 
 export type GameSliceCreator<T> = StateCreator<GameStoreState, [], [], T>;
@@ -605,6 +651,9 @@ export function writeAtomicSnapshot(state: GameStoreState): void {
       cheerCupTriggeredForStreak: state.cheerCupTriggeredForStreak,
       feverFreeSpawnsLeft: state.feverFreeSpawnsLeft,
       freeMovesLeft: state.freeMovesLeft,
+      currentRunId: state.currentRunId,
+      ordersDeliveredThisStage: state.ordersDeliveredThisStage,
+      stepTickCount: state.stepTickCount,
       phase: 'IDLE',
       updatedAt: Date.now(),
     };
@@ -760,6 +809,70 @@ export function buildSettlementPatch(cur: GameStoreState, won: boolean): Partial
   const noticeFlush = consumePendingUnlockNotices(nextLicenseMeta);
   nextLicenseMeta = noticeFlush.meta;
 
+  // Leaderboard: record RunRecord atomically BEFORE displaying settlement UI (§5.7 crash-safe + idempotent)
+  let nextLeaderboard = cur.leaderboard;
+  let leaderboardSummary: LeaderboardRunSettlementSummary | undefined;
+  if (activeBand) {
+    const settleNow = getNow();
+    const settleSeasonId = resolveSeasonIdForTimestamp(settleNow);
+    const beforeSnap = buildBoardSnapshotFromState({
+      state: cur.leaderboard,
+      seasonId: settleSeasonId,
+      band: activeBand,
+      boardKind: 'season',
+      now: settleNow,
+    });
+    const runRecord: RunRecord = {
+      runId: cur.currentRunId || generateRunId(),
+      seasonId: settleSeasonId,
+      band: activeBand,
+      tierLevel: cur.tierAtDayStart,
+      dayIndex: cur.day,
+      licenseId: cur.licenseId,
+      rawScore: cur.stageScore,
+      targetScore: cur.targetScore,
+      cleared: won,
+      ordersDelivered: cur.ordersDeliveredThisStage,
+      stepsUsed: cur.stepTickCount,
+      seed: cur.prngState.seed,
+      finishedAt: settleNow.toISOString(),
+      appVersion: LEADERBOARD_TUNING.appVersion,
+      pointsVersion: LEADERBOARD_TUNING.pointsVersion,
+    };
+    const recRes = recordRunInLeaderboardState({
+      state: cur.leaderboard,
+      record: runRecord,
+      keepInOutbox: false,
+    });
+    nextLeaderboard = recRes.nextState;
+    const afterSnap = buildBoardSnapshotFromState({
+      state: nextLeaderboard,
+      seasonId: settleSeasonId,
+      band: activeBand,
+      boardKind: 'season',
+      now: settleNow,
+    });
+    const rankBefore = beforeSnap.selfRow?.rank ?? null;
+    const rankAfter = afterSnap.selfRow?.rank ?? null;
+    const rankDelta =
+      rankBefore !== null && rankAfter !== null ? rankBefore - rankAfter : 0;
+
+    leaderboardSummary = {
+      runId: runRecord.runId,
+      seasonId: settleSeasonId,
+      band: activeBand,
+      runPoints: recRes.runPoints,
+      enteredBest12: recRes.enteredBest12,
+      countedRuns: recRes.entry.countedRunIds.length,
+      bestRunsCap: LEADERBOARD_TUNING.bestRunsCount,
+      totalPointsAfter: recRes.entry.totalPoints,
+      rankBefore,
+      rankAfter,
+      rankDelta,
+      ...(recRes.accepted ? {} : { suspicious: true }),
+    };
+  }
+
   saveMetaRetention(
     buildMetaRetentionFromState(cur, {
       unlockedDifficultyTier: nextUnlockedTier,
@@ -768,6 +881,7 @@ export function buildSettlementPatch(cur: GameStoreState, won: boolean): Partial
       gacha: nextGacha,
       gachaTickets: nextGachaTickets,
       licenseMeta: nextLicenseMeta,
+      leaderboard: nextLeaderboard,
     })
   );
 
@@ -795,6 +909,7 @@ export function buildSettlementPatch(cur: GameStoreState, won: boolean): Partial
     ownedCosmeticIds: nextGacha.ownedCosmeticIds,
     characterLoadouts: nextGacha.loadouts,
     licenseMeta: nextLicenseMeta,
+    leaderboard: nextLeaderboard,
     feverRemainingMs: 0,
     feverFreeSpawnsLeft: 0,
     iceSpreadAnim: null,
@@ -812,6 +927,7 @@ export function buildSettlementPatch(cur: GameStoreState, won: boolean): Partial
       overdraftInterest: settle.overdraftInterest,
       totalGoldEarned: earned,
       ...(noticeFlush.notices.length > 0 ? { unlockedLicenseNotices: noticeFlush.notices } : {}),
+      ...(leaderboardSummary ? { leaderboardSummary } : {}),
     },
   };
 }
