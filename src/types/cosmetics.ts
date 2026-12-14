@@ -65,6 +65,19 @@ export interface CharacterLoadout {
   equipped: Partial<Record<CosmeticSlot, string>>;
 }
 
+export interface SeasonPoolSchedule {
+  /** First premiere season in YYYY-MM format (e.g. '2026-12'). */
+  premiereSeasonId: string;
+  /** Number of consecutive initial launch months (default 1). */
+  premiereMonths?: number;
+  /** Rerun cycle length in months (e.g. 3 => open 1 month, rest at most 2 seasons; Spec §4.6). */
+  rerunCycleMonths: number;
+  /** Slot index within rerunCycleMonths (0 .. rerunCycleMonths - 1). */
+  rerunSlot?: number;
+  /** When true and no newer season pool supersedes it, stays open in rerun mode after premiere. */
+  keepOpenWhenSoleSeasonPool?: boolean;
+}
+
 export interface GachaPool {
   id: string;
   name: string;
@@ -73,6 +86,7 @@ export interface GachaPool {
   featuredItemIds: string[];
   itemIds: string[];
   openSeasonIds?: string[];
+  seasonSchedule?: SeasonPoolSchedule;
   weekendOnly?: boolean;
 }
 

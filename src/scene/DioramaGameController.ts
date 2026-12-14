@@ -203,6 +203,21 @@ export class DioramaGameController {
       recycleBinGroup: this.recycleBinGroup,
       recycleBinWorldPos: this.recycleBinWorldPos,
     });
+    if (this.gachaMachineGroup) {
+      if (this.isPortraitLayout) {
+        // Mobile portrait: tuck machine inward & scale slightly so full 3D cabinet stays unclipped
+        // inside 390px viewport, and anchor tag floats cleanly above the 3rd customer's order bubble.
+        this.gachaMachineGroup.position.set(2.66, 0.0, -3.48);
+        this.gachaMachineGroup.scale.setScalar(0.74);
+        this.gachaMachineGroup.rotation.y = -0.28;
+        this.gachaMachineWorldPos.set(2.66, 2.62, -3.48);
+      } else {
+        this.gachaMachineGroup.position.set(2.96, 0.0, -3.52);
+        this.gachaMachineGroup.scale.setScalar(1.0);
+        this.gachaMachineGroup.rotation.y = -0.24;
+        this.gachaMachineWorldPos.set(2.96, 2.25, -3.52);
+      }
+    }
     this.anchorsDirty = true;
   }
 

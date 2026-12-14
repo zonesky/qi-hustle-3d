@@ -232,7 +232,7 @@ export function GachaDressingModal() {
   const srPityMax = activeBand ? GACHA_TUNING.srPityByBand[activeBand] : GACHA_TUNING.srPityByBand.normal;
   const ssrPityMax = activeBand ? GACHA_TUNING.ssrPityByBand[activeBand] : GACHA_TUNING.ssrPityByBand.normal;
 
-  const poolOpenStatus = isPoolOpen(selectedPool, season.seasonId);
+  const poolOpenStatus = isPoolOpen(selectedPool, season.seasonId, undefined, GACHA_POOLS);
   const nextWeekendLabel = getNextWeekendDateLabel();
 
   const canPullSingle =
@@ -337,7 +337,7 @@ export function GachaDressingModal() {
               {/* Pool Switcher */}
               <div className="flex flex-wrap gap-1.5">
                 {GACHA_POOLS.map((pool) => {
-                  const status = isPoolOpen(pool, season.seasonId);
+                  const status = isPoolOpen(pool, season.seasonId, undefined, GACHA_POOLS);
                   const active = pool.id === selectedPool.id;
                   return (
                     <button
@@ -352,6 +352,11 @@ export function GachaDressingModal() {
                       }`}
                     >
                       <span>{pool.name}</span>
+                      {status.mode === 'rerun' && (
+                        <span className="ml-1 rounded bg-[#FFE2B5] px-1 text-xs font-bold text-[#8C4A1C]">
+                          復刻
+                        </span>
+                      )}
                       {!status.open && (
                         <span className="ml-1 rounded bg-[#E8D5BE] px-1 text-xs font-bold text-[#8C5E35]">
                           公休

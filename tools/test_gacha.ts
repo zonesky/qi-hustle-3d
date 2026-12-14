@@ -17,7 +17,9 @@ import {
   exchangeCosmeticWithShards,
   executeGachaPull,
   getDisclosureTable,
+  getExchangeableCosmeticIds,
   grantGachaTokens,
+  isPoolOpen,
   migrateGachaSaveState,
   validateEquipCosmetic,
   validateGachaRates,
@@ -690,6 +692,70 @@ test('13. 內容與世界觀檢核：常駐池 ≥24 件、全槽位 ≥2、全�
     now: saturday,
   });
   assert.equal(openRes.ok, true);
+});
+
+// Test 14: Season pool derivable rotation & rerun schedule (never permanently closed after 2027-03)
+test('14. 賽季池輪替與復刻推導：2027-03 以後不永久關閉，且多池輪替最遲隔 2 季復刻', () => {
+  const seasonPool = getGachaPoolById('season_nightmarket');
+
+  // Premiere window (2026-12 ~ 2027-02)
+  for (const sId of ['2026-12', '2027-01', '2027-02']) {
+    const status = isPoolOpen(seasonPool, sId, undefined, GACHA_POOLS);
+    assert.equal(status.open, true, `Expected ${sId} to be open`);
+    assert.equal(status.mode, 'premiere', `Expected ${sId} mode to be premiere`);
+  }
+
+  // Post-premiere (2027-03 onward): sole season pool stays open in rerun mode (no dead-end tab)
+  for (const sId of ['2027-03', '2027-04', '2027-08', '2028-05']) {
+    const status = isPoolOpen(seasonPool, sId, undefined, GACHA_POOLS);
+    assert.equal(status.open, true, `Expected ${sId} to remain open in rerun mode`);
+    assert.equal(status.mode, 'rerun', `Expected ${sId} mode to be rerun`);
+
+    const sPost = makeStateWithTokens('normal', 10);
+    const pullRes = executeGachaPull({
+      pullId: `post-premiere-${sId}`,
+      count: 1,
+      seasonId: sId,
+      band: 'normal',
+      pool: seasonPool,
+      saveState: sPost,
+    });
+    assert.equal(pullRes.ok, true, `Pull on ${sId} should succeed`);
+  }
+
+  // Post-premiere featured items become shard-exchangeable
+  const exchangeablePost = getExchangeableCosmeticIds(GACHA_POOLS, '2027-03');
+  for (const featId of seasonPool.featuredItemIds) {
+    assert.ok(
+      exchangeablePost.includes(featId),
+      `Post-premiere featured item ${featId} should be shard-exchangeable in 2027-03`
+    );
+  }
+
+  // Multi-pool cyclic rotation: with 2+ season pools, rerunCycleMonths=3 opens at least once every 3 seasons (最遲隔 2 季)
+  const dummySecondSeasonPool: GachaPool = {
+    ...seasonPool,
+    id: 'season_lantern',
+    seasonSchedule: {
+      premiereSeasonId: '2027-03',
+      premiereMonths: 1,
+      rerunCycleMonths: 3,
+      rerunSlot: 1,
+      keepOpenWhenSoleSeasonPool: false,
+    },
+  };
+  const multiPools = [...GACHA_POOLS, dummySecondSeasonPool];
+  const cyclicMonths = ['2027-03', '2027-04', '2027-05', '2027-06', '2027-07', '2027-08'];
+  const statuses = cyclicMonths.map((sId) => isPoolOpen(seasonPool, sId, undefined, multiPools));
+  assert.equal(statuses[0].open, true);
+  assert.equal(statuses[0].mode, 'rerun');
+  assert.equal(statuses[1].open, false);
+  assert.equal(statuses[1].mode, 'resting');
+  assert.equal(statuses[1].nextOpenSeasonId, '2027-06');
+  assert.equal(statuses[2].open, false);
+  assert.equal(statuses[2].nextOpenSeasonId, '2027-06');
+  assert.equal(statuses[3].open, true);
+  assert.equal(statuses[3].mode, 'rerun');
 });
 
 console.log(`\n📊 Gacha Unit Tests Summary: ${passed} passed, ${failed} failed`);

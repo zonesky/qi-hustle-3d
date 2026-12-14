@@ -498,35 +498,35 @@ export function WorldAnchorsOverlay({
         })()}
 
       {/* 1b. 3D Physical Gacha Machine Anchor Tag (click to open 機緣販賣機) */}
-      {isBoardPlayable && anchors.gachaMachine?.visible && (
-        <button
-          type="button"
-          data-testid="gacha-machine-anchor"
-          onClick={() => setShowGachaDressing(true, 'gacha')}
-          style={{
-            left: `${Math.max(
-              58,
-              Math.min(
-                anchors.gachaMachine.x,
-                (typeof window !== 'undefined' ? window.innerWidth : 1280) - 58
-              )
-            )}px`,
-            top: `${Math.max(58, anchors.gachaMachine.y)}px`,
-            transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
-            transformOrigin: 'bottom center',
-          }}
-          className="pointer-events-auto absolute flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#FFF3C4]/95 px-2 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525] transition-transform hover:scale-105"
-          title="點擊機緣販賣機抽取造型"
-        >
-          <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#C84B31]" />
-          <span>機緣販賣機</span>
-          {gachaTickets > 0 && (
-            <span className="rounded-full bg-[#E85D4A] px-1.5 text-xs font-black text-[#FFF8EE]">
-              {gachaTickets}
-            </span>
-          )}
-        </button>
-      )}
+      {isBoardPlayable && anchors.gachaMachine?.visible && (() => {
+        const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+        const isCompactMobile = anchors.isPortrait || vw < 640;
+        const edgePad = isCompactMobile ? 54 : 58;
+        const clampedX = Math.max(edgePad, Math.min(anchors.gachaMachine.x, vw - edgePad));
+        return (
+          <button
+            type="button"
+            data-testid="gacha-machine-anchor"
+            onClick={() => setShowGachaDressing(true, 'gacha')}
+            style={{
+              left: `${clampedX}px`,
+              top: `${Math.max(58, anchors.gachaMachine.y)}px`,
+              transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
+              transformOrigin: 'bottom center',
+            }}
+            className="pointer-events-auto absolute flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#FFF3C4]/95 px-2 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525] transition-transform hover:scale-105"
+            title="點擊機緣販賣機抽取造型"
+          >
+            <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#C84B31]" />
+            <span>{isCompactMobile ? '扭蛋' : '機緣販賣機'}</span>
+            {gachaTickets > 0 && (
+              <span className="rounded-full bg-[#E85D4A] px-1.5 text-xs font-black text-[#FFF8EE]">
+                {gachaTickets}
+              </span>
+            )}
+          </button>
+        );
+      })()}
 
       {/* 2. 3D Recycle Bin Floating Tag + Phase 2 License Edge Wooden Tags (non-blocking, outside board center) */}
       {isBoardPlayable && anchors.recycleBin.visible && (() => {

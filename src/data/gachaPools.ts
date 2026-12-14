@@ -32,7 +32,13 @@ export const GACHA_POOLS: GachaPool[] = [
     kind: 'season',
     featuredItemIds: SEASON_FEATURED_IDS,
     itemIds: Array.from(new Set([...STANDARD_ITEM_IDS, ...SEASON_FEATURED_IDS])),
-    openSeasonIds: ['2026-12', '2027-01', '2027-02'],
+    seasonSchedule: {
+      premiereSeasonId: '2026-12',
+      premiereMonths: 3,
+      rerunCycleMonths: 3,
+      rerunSlot: 0,
+      keepOpenWhenSoleSeasonPool: true,
+    },
   },
   {
     id: 'weekend',

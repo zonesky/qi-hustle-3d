@@ -344,23 +344,97 @@ export function getDisclosureTable(
   };
 }
 
+export interface PoolAvailability {
+  open: boolean;
+  mode?: 'standard' | 'premiere' | 'rerun' | 'weekend' | 'resting' | 'upcoming';
+  nextOpenSeasonId?: string;
+  reason?: string;
+}
+
+function parseSeasonMonthIndex(seasonId: string): number | null {
+  const m = /^(\d{4})-(\d{2})$/.exec(seasonId.trim());
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
+    return null;
+  }
+  return year * 12 + (month - 1);
+}
+
+function formatSeasonMonthIndex(monthIndex: number): string {
+  const year = Math.floor(monthIndex / 12);
+  const month = (monthIndex % 12) + 1;
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`;
+}
+
 export function isPoolOpen(
   pool: GachaPool,
   seasonId: string,
-  now?: Date | number
-): { open: boolean; reason?: string } {
+  now?: Date | number,
+  allPools?: readonly GachaPool[]
+): PoolAvailability {
   if (pool.weekendOnly) {
     if (!isWeekend(now)) {
-      return { open: false, reason: '公休中，週六開張' };
+      return { open: false, mode: 'resting', reason: '公休中，週六開張' };
     }
-    return { open: true };
+    return { open: true, mode: 'weekend' };
+  }
+  if (pool.seasonSchedule) {
+    const sched = pool.seasonSchedule;
+    const currentIdx = parseSeasonMonthIndex(seasonId);
+    const premiereIdx = parseSeasonMonthIndex(sched.premiereSeasonId);
+    const premiereMonths = Math.max(1, Math.floor(sched.premiereMonths ?? 1));
+    const cycleMonths = Math.max(1, Math.floor(sched.rerunCycleMonths));
+    const slot = ((Math.floor(sched.rerunSlot ?? 0) % cycleMonths) + cycleMonths) % cycleMonths;
+
+    if (currentIdx !== null && premiereIdx !== null) {
+      const offset = currentIdx - premiereIdx;
+      if (offset < 0) {
+        return {
+          open: false,
+          mode: 'upcoming',
+          nextOpenSeasonId: sched.premiereSeasonId,
+          reason: `將於 ${sched.premiereSeasonId} 首波開放`,
+        };
+      }
+      if (offset < premiereMonths) {
+        return { open: true, mode: 'premiere' };
+      }
+
+      // Post-premiere: if this is the sole active season pool and fallback is enabled, keep open in rerun mode
+      const seasonPoolCount = allPools
+        ? allPools.filter((p) => p.kind === 'season').length
+        : 1;
+      if (sched.keepOpenWhenSoleSeasonPool && seasonPoolCount <= 1) {
+        return { open: true, mode: 'rerun' };
+      }
+
+      // Cyclic rerun window: guaranteed to reopen within <= cycleMonths - 1 seasons (Spec §4.6: 最遲隔 2 季復刻)
+      const rerunOffset = offset - premiereMonths;
+      const mod = rerunOffset % cycleMonths;
+      if (mod === slot) {
+        return { open: true, mode: 'rerun' };
+      }
+      const deltaToNext = (slot - mod + cycleMonths) % cycleMonths || cycleMonths;
+      const nextOpenSeasonId = formatSeasonMonthIndex(currentIdx + deltaToNext);
+      return {
+        open: false,
+        mode: 'resting',
+        nextOpenSeasonId,
+        reason: `本賽季輪休，將於 ${nextOpenSeasonId} 復刻回歸`,
+      };
+    }
+    // Unparseable custom seasonId fallback: keep open in rerun mode rather than permanently locking
+    return { open: true, mode: 'rerun' };
   }
   if (pool.openSeasonIds && pool.openSeasonIds.length > 0) {
     if (!pool.openSeasonIds.includes(seasonId)) {
-      return { open: false, reason: '本賽季尚未開放，將於後續復刻回歸' };
+      return { open: false, mode: 'resting', reason: '本賽季尚未開放，將於後續復刻回歸' };
     }
+    return { open: true, mode: 'premiere' };
   }
-  return { open: true };
+  return { open: true, mode: pool.kind === 'season' ? 'premiere' : 'standard' };
 }
 
 export function getNextWeekendDateLabel(now?: Date | number): string {
@@ -699,11 +773,14 @@ export function getExchangeableCosmeticIds(
   const eligible = new Set<string>();
   for (const pool of pools) {
     const isStandard = pool.kind === 'standard';
+    const seasonStatus = pool.kind === 'season' ? isPoolOpen(pool, currentSeasonId, undefined, pools) : null;
     const isEndedSeason =
       pool.kind === 'season' &&
-      Array.isArray(pool.openSeasonIds) &&
-      pool.openSeasonIds.length > 0 &&
-      !pool.openSeasonIds.includes(currentSeasonId);
+      (seasonStatus?.mode === 'rerun' ||
+        seasonStatus?.mode === 'resting' ||
+        (Array.isArray(pool.openSeasonIds) &&
+          pool.openSeasonIds.length > 0 &&
+          !pool.openSeasonIds.includes(currentSeasonId)));
     if (isStandard || isEndedSeason) {
       for (const id of pool.itemIds) {
         const item = itemsById[id];
