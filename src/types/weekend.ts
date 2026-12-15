@@ -6,7 +6,7 @@ export type WeekendId = string;
 
 export type CupMilestoneKind = 'score' | 'tier' | 'orders' | 'clearObstacles';
 
-export type ActiveRunMode = 'main' | 'weekend_practice' | 'weekend_cup';
+export type ActiveRunMode = 'main' | 'weekend_practice' | 'weekend_advance' | 'weekend_cup';
 
 export interface CalendarState {
   nowTaipei: string; // ISO 8601 +08:00
@@ -100,6 +100,12 @@ export interface PracticeDailyLedger {
   runsRewarded: number;
 }
 
+export interface WeekendMainlineAdvanceRecord {
+  day: number;
+  runId: string;
+  completedAt: number;
+}
+
 export interface WeekendProgress {
   schema: 1;
   participated: Record<WeekendId, WeekendParticipationRecord>;
@@ -112,6 +118,8 @@ export interface WeekendProgress {
   limitedOrderMilestonesClaimed: string[];
   /** Daily cap ledger for weekend practice runs. */
   practiceDaily: PracticeDailyLedger | null;
+  /** Idempotent per-date (Asia/Taipei YYYY-MM-DD) record of weekend mainline Day advances (1 per weekend day). */
+  weekendMainlineAdvance: Record<string, WeekendMainlineAdvanceRecord>;
   /** Owned weekend keepsake / title reward IDs. */
   ownedRewardIds: string[];
 }

@@ -465,7 +465,9 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
         ? snap.seasonIdAtDayStart
         : fallbackSeasonId;
     const runMode =
-      snap.runMode === 'weekend_practice' || snap.runMode === 'weekend_cup'
+      snap.runMode === 'weekend_practice' ||
+      snap.runMode === 'weekend_advance' ||
+      snap.runMode === 'weekend_cup'
         ? snap.runMode
         : 'main';
     const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -479,9 +481,13 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
       typeof snap.practiceStartDateTaipei === 'string' && DATE_RE.test(snap.practiceStartDateTaipei)
         ? snap.practiceStartDateTaipei
         : null;
+    const advanceStartDateTaipei =
+      typeof snap.advanceStartDateTaipei === 'string' && DATE_RE.test(snap.advanceStartDateTaipei)
+        ? snap.advanceStartDateTaipei
+        : null;
 
-    // B9: Strictly validate weekend_cup & weekend_practice snapshots so corrupted sessions
-    // NEVER fall through into main-mode settlement.
+    // B9 / R4: Strictly validate weekend_cup, weekend_practice, and weekend_advance snapshots so
+    // corrupted or inconsistent sessions NEVER fall through into main-mode settlement or bypass daily caps.
     let validatedCupSession = null;
     if (runMode === 'weekend_cup') {
       const s = snap.activeCupSession as Record<string, unknown> | null | undefined;
@@ -513,7 +519,12 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
         !Number.isFinite(s.stepLimit) ||
         s.stepLimit <= 0 ||
         typeof s.startedAtMs !== 'number' ||
-        !Number.isFinite(s.startedAtMs)
+        !Number.isFinite(s.startedAtMs) ||
+        // R4(d): Verify cup session matches snapshot body (weekendId, eventId, licenseId, band)
+        (weekendId !== null && weekendId !== s.weekendId) ||
+        (weekendEventId !== null && weekendEventId !== s.eventId) ||
+        licenseId !== s.licenseId ||
+        (bandAtDayStart !== null && bandAtDayStart !== s.band)
       ) {
         return null;
       }
@@ -551,7 +562,10 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
             : 0,
         isPracticeAttempt: Boolean(s.isPracticeAttempt),
       };
-    } else if (runMode === 'weekend_practice' && !weekendId) {
+    } else if (runMode === 'weekend_practice' && (!weekendId || !practiceStartDateTaipei)) {
+      // R4(c): Missing practiceStartDateTaipei voids the practice snapshot (never fall back to settlement date)
+      return null;
+    } else if (runMode === 'weekend_advance' && (!weekendId || !advanceStartDateTaipei)) {
       return null;
     }
 
@@ -586,6 +600,7 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
       weekendId,
       weekendEventId,
       practiceStartDateTaipei,
+      advanceStartDateTaipei,
       activeCupSession: validatedCupSession,
     };
   }
@@ -619,6 +634,7 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
       weekendId: null,
       weekendEventId: null,
       practiceStartDateTaipei: null,
+      advanceStartDateTaipei: null,
       activeCupSession: null,
     };
   }
@@ -644,6 +660,7 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
       weekendId: null,
       weekendEventId: null,
       practiceStartDateTaipei: null,
+      advanceStartDateTaipei: null,
       activeCupSession: null,
     };
   }

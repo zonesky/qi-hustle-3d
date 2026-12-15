@@ -35,10 +35,7 @@
         "text": "哈哈，不過我昨晚在夜市看到妳師父買鹽酥雞，下次幫妳盯緊！",
         "cameraFocus": "counter"
       }
-    ],
-    "rewards": {
-      "achievementPoints": 20
-    }
+    ]
   },
   {
     "id": "ep_wk_dandan_02",
@@ -112,10 +109,7 @@
         "text": "嘿嘿別生氣，聽說高冷劍仙的假髮其實也在這夜市買的喔！",
         "cameraFocus": "counter"
       }
-    ],
-    "rewards": {
-      "achievementPoints": 20
-    }
+    ]
   },
   {
     "id": "ep_wk_mimi_02",
@@ -152,10 +146,7 @@
         "text": "哈哈還是米米陪逛街最開心，下次公休再一起吃甜湯！",
         "cameraFocus": "counter"
       }
-    ],
-    "rewards": {
-      "achievementPoints": 20
-    }
+    ]
   },
   {
     "id": "ep_wk_danny_01",
@@ -230,10 +221,7 @@
         "text": "算了別想那麼多，週末還是摸貓喝靈茶比較實際啦！",
         "cameraFocus": "counter"
       }
-    ],
-    "rewards": {
-      "achievementPoints": 20
-    }
+    ]
   },
   {
     "id": "ep_wk_ahong_01",
@@ -307,9 +295,6 @@
         "text": "沒關係，等茶舖越做越旺，我們總有一天去把師父抓回來！",
         "cameraFocus": "counter"
       }
-    ],
-    "rewards": {
-      "achievementPoints": 20
-    }
+    ]
   }
 ]

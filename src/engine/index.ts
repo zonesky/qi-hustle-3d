@@ -262,6 +262,9 @@ export {
   recordGossipEpisodeSeen,
   computeCappedPracticeReward,
   getAffinityTierLabel,
+  getWeekendMainlineAdvanceStatus,
+  recordWeekendMainlineAdvance,
   type LimitedOrderCompletionResult,
   type GossipSeenResult,
+  type WeekendMainlineAdvanceStatus,
 } from './weekend';

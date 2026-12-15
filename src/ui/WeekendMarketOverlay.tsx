@@ -23,6 +23,7 @@ import {
   formatWeekendRangeLabel,
   getAffinityTierLabel,
   getCalendarState,
+  getWeekendMainlineAdvanceStatus,
   resolveCupLicenseId,
   resolveWeekendSchedule,
 } from '../engine';
@@ -39,11 +40,13 @@ export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
   const showWeekendMarket = useGameStore((s) => s.showWeekendMarket);
   const phase = useGameStore((s) => s.phase);
   const seasonBand = useGameStore((s) => s.season.band);
+  const highestClearDay = useGameStore((s) => s.highestClearDay);
   const weekend = useGameStore((s) => s.weekend);
   const clockRevision = useGameStore((s) => s.clockRevision);
 
   const startWeekendCupRun = useGameStore((s) => s.startWeekendCupRun);
   const startWeekendPracticeRun = useGameStore((s) => s.startWeekendPracticeRun);
+  const startWeekendAdvanceRun = useGameStore((s) => s.startWeekendAdvanceRun);
   const openWeekendGacha = useGameStore((s) => s.openWeekendGacha);
   const watchWeekendGossip = useGameStore((s) => s.watchWeekendGossip);
   const openEventCodex = useGameStore((s) => s.openEventCodex);
@@ -89,6 +92,12 @@ export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
   const orderCount = eventDef
     ? weekend.limitedOrdersCompletedByEvent[eventDef.eventId] ?? 0
     : 0;
+  const advanceStatus = getWeekendMainlineAdvanceStatus(
+    weekend,
+    cal.dateTaipei,
+    highestClearDay
+  );
+  const practiceReviewDay = Math.max(1, highestClearDay);
   const featuredCharId = eventDef?.featuredCharacterId ?? 'bobo';
   const featuredCharName = CHARACTER_DISPLAY_NAMES[featuredCharId] ?? featuredCharId;
   const charAffinity = weekend.affinity[featuredCharId] ?? 0;
@@ -256,8 +265,14 @@ export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
           <Utensils className="h-3.5 w-3.5 text-[#4A6B38]" />
         </span>
         <span className="flex flex-col items-start leading-tight">
-          <span>限定訂單攤</span>
-          <span className="text-xs font-bold text-[#5B7A4A]">累計 {orderCount}/10 單</span>
+          <span>補班與限定單</span>
+          <span className="text-xs font-bold text-[#5B7A4A]">
+            {advanceStatus.canAdvance
+              ? `推D${advanceStatus.nextDay} · ${orderCount}/10單`
+              : advanceStatus.allMainlineCleared
+                ? `全通 · ${orderCount}/10單`
+                : `已推 · ${orderCount}/10單`}
+          </span>
         </span>
       </button>
 
@@ -339,34 +354,78 @@ export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
 
             {activeStall === 'orders' && (
               <div className="mt-3 space-y-3 text-xs">
+                {/* 1. Weekend Mainline Advance Quota Card (1 Day per weekend date, no main leaderboard) */}
+                <div
+                  data-testid="weekend-advance-card"
+                  className="rounded-2xl border-2 border-[#4A3525]/45 bg-[#FFF3C4] p-3 font-bold tabular-nums"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-black text-[#4A3525]">週末主線推進（每日 1 次）</span>
+                    <span
+                      data-testid="weekend-advance-quota-badge"
+                      className={`shrink-0 whitespace-nowrap rounded-full border border-[#4A3525] px-2 py-0.5 text-xs font-black ${
+                        advanceStatus.canAdvance
+                          ? 'bg-[#D8E8C8] text-[#4A6B38]'
+                          : 'bg-[#EDE2D0] text-[#8C522B]'
+                      }`}
+                    >
+                      {advanceStatus.allMainlineCleared
+                        ? '主線已全通關'
+                        : advanceStatus.alreadyUsedToday
+                          ? '今日主線額度已用完'
+                          : `可推 Day ${advanceStatus.nextDay} (1/1)`}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[#6E4C32]">
+                    週六、週日各可推進 1 個主線 Day（含劇情與獎勵），本局不計入賽季主榜；通關才消耗額度。
+                  </p>
+                  <button
+                    type="button"
+                    data-testid="weekend-start-advance-btn"
+                    disabled={!advanceStatus.canAdvance}
+                    onClick={() => {
+                      setActiveStall(null);
+                      startWeekendAdvanceRun();
+                    }}
+                    className="mt-2 w-full cursor-pointer rounded-xl border-2 border-[#4A3525] bg-[#F4B942] py-2 text-sm font-black text-[#4A3525] shadow-[0_3px_0_#4A3525] hover:brightness-105 disabled:cursor-not-allowed disabled:bg-[#E5D8C5] disabled:text-[#8C7055] disabled:shadow-none"
+                  >
+                    {advanceStatus.allMainlineCleared
+                      ? '主線已全通關（請改打補班練習）'
+                      : advanceStatus.alreadyUsedToday
+                        ? '今日主線額度已用完'
+                        : `推進主線 Day ${advanceStatus.nextDay}（不計賽季主榜）`}
+                  </button>
+                </div>
+
+                {/* 2. Practice Review Card (Replay cleared Day + Limited Orders) */}
                 <div className="rounded-2xl border-2 border-[#4A3525]/35 bg-[#F5E6D3] p-3 font-bold tabular-nums">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-black">街坊補班練習</span>
-                    <span className="rounded-full border border-[#4A3525] bg-[#D8E8C8] px-2 py-0.5 text-xs font-black text-[#4A6B38]">
-                      累計 {orderCount} / 10 單
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-black">街坊補班練習（複習局）</span>
+                    <span className="shrink-0 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#D8E8C8] px-2 py-0.5 text-xs font-black text-[#4A6B38]">
+                      限定單 {orderCount} / 10
                     </span>
                   </div>
                   <div className="mt-1.5 space-y-1 text-[#6E4C32]">
                     <div>懸賞槽換上活動限定單，跨屆累計永不歸零！</div>
                     <div className="flex items-center gap-1">
-                      <Coins className="h-3.5 w-3.5 text-[#C27832]" />
+                      <Coins className="h-3.5 w-3.5 shrink-0 text-[#C27832]" />
                       <span>階梯獎勵：3 單金幣 / 6 單機緣券 / 10 單紀念木牌</span>
                     </div>
                   </div>
+                  <p className="mt-1.5 text-[#6E4C32]">{WEEKEND_WORLDVIEW_COPY.practiceNotice}</p>
+                  <button
+                    type="button"
+                    data-testid="weekend-start-practice-btn"
+                    disabled={!WEEKEND_TUNING.practiceEnabled}
+                    onClick={() => {
+                      setActiveStall(null);
+                      startWeekendPracticeRun();
+                    }}
+                    className="mt-2 w-full cursor-pointer rounded-xl border-2 border-[#4A3525] bg-[#C9E4A6] py-2 text-sm font-black text-[#4A3525] shadow-[0_3px_0_#4A3525] hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    開張補班練習（複習 Day {practiceReviewDay}）
+                  </button>
                 </div>
-                <p className="font-bold text-[#6E4C32]">{WEEKEND_WORLDVIEW_COPY.practiceNotice}</p>
-                <button
-                  type="button"
-                  data-testid="weekend-start-practice-btn"
-                  disabled={!WEEKEND_TUNING.practiceEnabled}
-                  onClick={() => {
-                    setActiveStall(null);
-                    startWeekendPracticeRun();
-                  }}
-                  className="w-full cursor-pointer rounded-2xl border-2 border-[#4A3525] bg-[#C9E4A6] py-2.5 text-sm font-black text-[#4A3525] shadow-[0_3px_0_#4A3525] hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  開張補班練習
-                </button>
               </div>
             )}
 

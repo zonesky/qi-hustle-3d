@@ -269,8 +269,8 @@ export function WorldAnchorsOverlay({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
-      {/* 1. Customer Head-Mounted Order Bubbles */}
-      {isBoardPlayable &&
+      {/* 1. Customer Head-Mounted Order Bubbles (hidden during Weekend Market closure, R5b) */}
+      {isBoardPlayable && !showWeekendMarket &&
         (() => {
           const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
           const isMobileViewport = vw < 640;
@@ -700,7 +700,7 @@ export function WorldAnchorsOverlay({
         );
         const clampedY = Math.min(
           anchors.recycleBin.y,
-          (typeof window !== 'undefined' ? window.innerHeight : 844) - 28
+          (typeof window !== 'undefined' ? window.innerHeight : 844) - (isCompactMobile ? 32 : 44)
         );
         return (
           <>

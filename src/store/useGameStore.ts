@@ -130,6 +130,7 @@ export const useGameStore = create<GameStoreState>((...args) => ({
   activeWeekendId: null,
   activeWeekendEventId: null,
   practiceStartDateTaipei: null,
+  advanceStartDateTaipei: null,
   activeCupSession: null,
   pendingWeekendGossipReward: null,
   showWeekendMarket: false,

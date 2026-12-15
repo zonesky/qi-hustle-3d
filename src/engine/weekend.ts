@@ -17,6 +17,7 @@ import type {
   WeekendEventDef,
   WeekendId,
   WeekendLimitedOrderTemplate,
+  WeekendMainlineAdvanceRecord,
   WeekendParticipationRecord,
   WeekendProgress,
 } from '../types/weekend';
@@ -41,6 +42,7 @@ export function createDefaultWeekendProgress(): WeekendProgress {
     limitedOrdersCompletedByEvent: {},
     limitedOrderMilestonesClaimed: [],
     practiceDaily: null,
+    weekendMainlineAdvance: {},
     ownedRewardIds: [],
   };
 }
@@ -197,6 +199,29 @@ export function migrateWeekendProgress(
     }
   }
 
+  const weekendMainlineAdvance: Record<string, WeekendMainlineAdvanceRecord> = {};
+  if (obj.weekendMainlineAdvance && typeof obj.weekendMainlineAdvance === 'object') {
+    for (const [dateKey, rec] of Object.entries(obj.weekendMainlineAdvance)) {
+      if (!WEEKEND_ID_REGEX.test(dateKey) || !rec || typeof rec !== 'object') continue;
+      const r = rec as Partial<WeekendMainlineAdvanceRecord>;
+      if (
+        typeof r.day === 'number' &&
+        Number.isFinite(r.day) &&
+        r.day >= 1 &&
+        typeof r.runId === 'string' &&
+        r.runId.length > 0 &&
+        typeof r.completedAt === 'number' &&
+        Number.isFinite(r.completedAt)
+      ) {
+        weekendMainlineAdvance[dateKey] = {
+          day: Math.floor(r.day),
+          runId: r.runId,
+          completedAt: Math.floor(r.completedAt),
+        };
+      }
+    }
+  }
+
   const ownedRewardIds = Array.isArray(obj.ownedRewardIds)
     ? Array.from(new Set(obj.ownedRewardIds.filter((s): s is string => typeof s === 'string' && s.length > 0)))
     : [];
@@ -210,6 +235,7 @@ export function migrateWeekendProgress(
     limitedOrdersCompletedByEvent,
     limitedOrderMilestonesClaimed,
     practiceDaily,
+    weekendMainlineAdvance,
     ownedRewardIds,
   };
 }
@@ -796,4 +822,67 @@ export function getAffinityTierLabel(points: number): { level: number; title: st
   if (points >= t2) return { level: 2, title: '常客摯友' };
   if (points >= t1) return { level: 1, title: '點頭熟客' };
   return { level: 0, title: '街坊新識' };
+}
+
+export interface WeekendMainlineAdvanceStatus {
+  canAdvance: boolean;
+  nextDay: number;
+  alreadyUsedToday: boolean;
+  allMainlineCleared: boolean;
+  record: WeekendMainlineAdvanceRecord | null;
+}
+
+/**
+ * Evaluate whether the player can advance 1 mainline Day on the given Asia/Taipei weekend date
+ * (User-approved compromise in Issue #18 comment 7724257881: 1 mainline Day advance per weekend date).
+ */
+export function getWeekendMainlineAdvanceStatus(
+  progress: WeekendProgress,
+  dateTaipei: string,
+  highestClearDay: number,
+  maxMainlineDay = 7
+): WeekendMainlineAdvanceStatus {
+  const record = progress.weekendMainlineAdvance[dateTaipei] ?? null;
+  const alreadyUsedToday = Boolean(record);
+  const safeHighest = Math.max(0, Math.floor(highestClearDay));
+  const allMainlineCleared = safeHighest >= maxMainlineDay;
+  const nextDay = Math.min(maxMainlineDay, safeHighest + 1);
+  return {
+    canAdvance: !alreadyUsedToday && !allMainlineCleared,
+    nextDay,
+    alreadyUsedToday,
+    allMainlineCleared,
+    record,
+  };
+}
+
+/**
+ * Idempotently record a weekend mainline Day advance for `dateTaipei` (YYYY-MM-DD).
+ * Once recorded for a date, re-entering or turning clock back to that date can never advance a second time.
+ */
+export function recordWeekendMainlineAdvance(
+  progress: WeekendProgress,
+  dateTaipei: string,
+  entry: WeekendMainlineAdvanceRecord
+): { progress: WeekendProgress; recorded: boolean } {
+  if (!WEEKEND_ID_REGEX.test(dateTaipei)) {
+    return { progress, recorded: false };
+  }
+  if (progress.weekendMainlineAdvance[dateTaipei]) {
+    return { progress, recorded: false };
+  }
+  return {
+    recorded: true,
+    progress: {
+      ...progress,
+      weekendMainlineAdvance: {
+        ...progress.weekendMainlineAdvance,
+        [dateTaipei]: {
+          day: Math.max(1, Math.floor(entry.day)),
+          runId: entry.runId,
+          completedAt: Math.floor(entry.completedAt),
+        },
+      },
+    },
+  };
 }

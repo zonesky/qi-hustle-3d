@@ -62,6 +62,7 @@ import {
 } from '../data';
 import {
   CURRENT_RUN_SCHEMA_VERSION,
+  LocalLeaderboardService,
   buildBoardSnapshotFromState,
   buildCupBoardSnapshot,
   calculateStageSettleGold,
@@ -91,10 +92,10 @@ import {
   migrateRunSnapshot,
   migrateWeekendProgress,
   recordCupAttemptResult,
-  recordCupInLeaderboardState,
   recordLicenseMilestone,
   recordRunInLeaderboardState,
   recordSeasonDaySettle,
+  recordWeekendMainlineAdvance,
   resolveSeasonIdForTimestamp,
   settleCupRewardsIfNeeded,
   triggerAhongFlipTable,
@@ -364,6 +365,8 @@ export interface SettlementSummary {
   leaderboardSummary?: LeaderboardRunSettlementSummary;
   isWeekendPractice?: boolean;
   practiceCapReached?: boolean;
+  isWeekendAdvance?: boolean;
+  weekendAdvanceQuotaConsumed?: boolean;
 }
 
 export type ScoreAnimStage = 'IDLE' | 'BASE' | 'JOKER' | 'POST_MULT' | 'FINAL';
@@ -635,6 +638,7 @@ export interface GameStoreState {
   activeWeekendId: WeekendId | null;
   activeWeekendEventId: string | null;
   practiceStartDateTaipei: string | null;
+  advanceStartDateTaipei: string | null;
   activeCupSession: ActiveCupSession | null;
   pendingWeekendGossipReward: {
     weekendId: WeekendId;
@@ -662,6 +666,8 @@ export interface GameStoreState {
   dismissCupSettlement: () => void;
   dismissPracticeSettlement: () => void;
   startWeekendPracticeRun: (practiceDay?: number, now?: Date | number) => boolean;
+  startWeekendAdvanceRun: (now?: Date | number) => boolean;
+  tickCupPlayTime: () => void;
   watchWeekendGossip: (
     episodeId: string,
     options?: { fromArchive?: boolean; now?: Date | number }
@@ -723,6 +729,7 @@ export function buildRunSnapshotFromState(state: GameStoreState): ActiveRunSnaps
     weekendId: state.activeWeekendId,
     weekendEventId: state.activeWeekendEventId,
     practiceStartDateTaipei: state.practiceStartDateTaipei,
+    advanceStartDateTaipei: state.advanceStartDateTaipei,
     activeCupSession: state.activeCupSession,
     phase: 'IDLE',
     updatedAt: Date.now(),
@@ -741,99 +748,226 @@ export function writeAtomicSnapshot(state: GameStoreState): void {
   }
 }
 
+type ParkedMainPayload =
+  | {
+      kind: 'starter_select';
+      day: number;
+      offeredLicenseIds: LicenseId[];
+      licenseRerollUsed: boolean;
+      prngState: PrngState;
+    }
+  | {
+      kind: 'shop_or_settle';
+      phase: 'SHOP_PHASE' | 'STAGE_SETTLE';
+      snapshot: ActiveRunSnapshot;
+      settlement: SettlementSummary | null;
+      shopOfferings: string[];
+      shopGuaranteedJokerId: string | null;
+      shopRerollCount: number;
+    }
+  | {
+      kind: 'board';
+      snapshot: ActiveRunSnapshot;
+    };
+
 /**
- * B2: Park an in-progress main run into a separate storage slot before entering
- * Weekend Cup or Weekend Practice so Friday cross-boundary runs are never overwritten.
+ * B2 / R2: Park an in-progress main run (including license draft & post-settle shop phase)
+ * into a separate storage slot before entering a weekend mode so Friday/main state is never lost.
+ * Returns true if a main state was parked.
  */
-export function parkMainRunIfActive(state: GameStoreState): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
-  if (state.activeRunMode !== 'main') return;
-  if (
-    state.board.length === 0 ||
-    state.phase === 'TITLE_LOCKED' ||
-    state.phase === 'STAGE_SETTLE' ||
-    state.settlement !== null ||
-    !state.licenseId
-  ) {
-    return;
-  }
+export function parkMainRunIfActive(state: GameStoreState): boolean {
+  if (typeof window === 'undefined' || !window.localStorage) return false;
+  if (state.activeRunMode !== 'main') return false;
+  if (state.phase === 'TITLE_LOCKED') return false;
+
   try {
-    const snapshot = buildRunSnapshotFromState(state);
-    snapshot.runMode = 'main';
-    snapshot.weekendId = null;
-    snapshot.weekendEventId = null;
-    snapshot.practiceStartDateTaipei = null;
-    snapshot.activeCupSession = null;
-    window.localStorage.setItem(PARKED_MAIN_RUN_KEY, JSON.stringify(snapshot));
+    // Case 1: License draft in progress (showStarterSelect)
+    if (state.showStarterSelect && state.offeredLicenseIds.length > 0) {
+      const payload: ParkedMainPayload = {
+        kind: 'starter_select',
+        day: state.day,
+        offeredLicenseIds: [...state.offeredLicenseIds],
+        licenseRerollUsed: state.licenseRerollUsed,
+        prngState: state.prngState,
+      };
+      window.localStorage.setItem(PARKED_MAIN_RUN_KEY, JSON.stringify(payload));
+      return true;
+    }
+
+    // Case 2: Main stage settlement or post-settle shop phase
+    const isMainSettleOrShop =
+      (state.phase === 'SHOP_PHASE' ||
+        (state.phase === 'STAGE_SETTLE' &&
+          state.settlement !== null &&
+          !state.settlement.isWeekendPractice &&
+          !state.settlement.isWeekendAdvance)) &&
+      Boolean(state.licenseId);
+    if (isMainSettleOrShop) {
+      const snapshot = buildRunSnapshotFromState(state);
+      snapshot.runMode = 'main';
+      snapshot.weekendId = null;
+      snapshot.weekendEventId = null;
+      snapshot.practiceStartDateTaipei = null;
+      snapshot.advanceStartDateTaipei = null;
+      snapshot.activeCupSession = null;
+      const payload: ParkedMainPayload = {
+        kind: 'shop_or_settle',
+        phase: state.phase === 'SHOP_PHASE' ? 'SHOP_PHASE' : 'STAGE_SETTLE',
+        snapshot,
+        settlement: state.phase === 'STAGE_SETTLE' ? state.settlement : null,
+        shopOfferings: [...state.shopOfferings],
+        shopGuaranteedJokerId: state.shopGuaranteedJokerId,
+        shopRerollCount: state.shopRerollCount,
+      };
+      window.localStorage.setItem(PARKED_MAIN_RUN_KEY, JSON.stringify(payload));
+      return true;
+    }
+
+    // Case 3: Active main board
+    if (state.board.length > 0 && state.licenseId && state.settlement === null) {
+      const snapshot = buildRunSnapshotFromState(state);
+      snapshot.runMode = 'main';
+      snapshot.weekendId = null;
+      snapshot.weekendEventId = null;
+      snapshot.practiceStartDateTaipei = null;
+      snapshot.advanceStartDateTaipei = null;
+      snapshot.activeCupSession = null;
+      const payload: ParkedMainPayload = {
+        kind: 'board',
+        snapshot,
+      };
+      window.localStorage.setItem(PARKED_MAIN_RUN_KEY, JSON.stringify(payload));
+      return true;
+    }
   } catch {
     // Ignore storage quota errors
   }
+  return false;
+}
+
+function buildRestoredSnapshotFields(parsed: ActiveRunSnapshot): Partial<GameStoreState> {
+  return {
+    activeRunMode: 'main',
+    activeWeekendId: null,
+    activeWeekendEventId: null,
+    practiceStartDateTaipei: null,
+    advanceStartDateTaipei: null,
+    activeCupSession: null,
+    prngState: parsed.prngState,
+    day: parsed.day,
+    starterId: parsed.starterId,
+    licenseId: parsed.licenseId ?? null,
+    offeredLicenseIds: parsed.offeredLicenseIds ?? [],
+    tierAtDayStart: parsed.tierAtDayStart ?? 2,
+    bandAtDayStart: parsed.bandAtDayStart ?? null,
+    seasonIdAtDayStart: parsed.seasonIdAtDayStart ?? currentSeasonId(),
+    orderRefreshesLeft: parsed.orderRefreshesLeft ?? 0,
+    board: parsed.board,
+    rows: parsed.rows,
+    cols: parsed.cols,
+    jokers: parsed.jokers,
+    stepsLeft: parsed.stepsLeft,
+    stageScore: parsed.stageScore,
+    targetScore: parsed.targetScore,
+    shopGold: parsed.shopGold,
+    orders: parsed.orders,
+    bountyRefreshCount: parsed.bountyRefreshCount ?? 0,
+    usedErrandKindsToday: parsed.usedErrandKindsToday ?? [],
+    recipeLevels: parsed.recipeLevels,
+    feverCharge: parsed.feverCharge,
+    flipTableUsed: parsed.flipTableUsed,
+    prdByproductMisses: parsed.prdByproductMisses,
+    prdShopRerollMisses: parsed.prdShopRerollMisses,
+    unlockedUiFeatures: parsed.unlockedUiFeatures,
+    discoveredItemIds: Array.isArray(parsed.discoveredItemIds)
+      ? parsed.discoveredItemIds
+      : DEFAULT_DISCOVERED_ITEMS,
+    seenGuideDays: Array.isArray(parsed.seenGuideDays) ? parsed.seenGuideDays : [],
+    feverFreeSpawnsLeft: parsed.feverFreeSpawnsLeft ?? 0,
+    maxJokerSlots: parsed.maxJokerSlots ?? 4,
+    pendingBoosters: parsed.pendingBoosters ?? [],
+    activeInsuranceSteps: parsed.activeInsuranceSteps ?? 0,
+    teaBrickCharges: parsed.teaBrickCharges ?? 0,
+    streetEventsTriggeredToday: parsed.streetEventsTriggeredToday ?? 0,
+    overdraftStepsUsed: parsed.overdraftStepsUsed ?? 0,
+    comboCount: parsed.comboCount ?? 0,
+    stepRefundsThisStage: parsed.stepRefundsThisStage ?? 0,
+    darkDeliveryStepBonusesThisRun: parsed.darkDeliveryStepBonusesThisRun ?? 0,
+    cheerCupTriggeredForStreak: parsed.cheerCupTriggeredForStreak ?? false,
+    freeMovesLeft: parsed.freeMovesLeft ?? 3,
+    currentRunId: parsed.currentRunId ?? generateRunId(),
+    ordersDeliveredThisStage: parsed.ordersDeliveredThisStage ?? 0,
+    stepTickCount: parsed.stepTickCount ?? 0,
+  };
 }
 
 /**
- * B1/B2: Restore a previously parked main run snapshot after a weekend mode ends,
- * or return null if no parked main run exists.
+ * B1/B2/R2: Validate parked main state FIRST, then delete PARKED_MAIN_RUN_KEY only after
+ * validation succeeds, and restore board / starter_select / shop_or_settle cleanly.
+ * Optional `bonusGold` is credited onto the restored shopGold & persisted snapshot.
  */
-export function restoreParkedMainRunPatch(): Partial<GameStoreState> | null {
+export function restoreParkedMainRunPatch(bonusGold = 0): Partial<GameStoreState> | null {
   if (typeof window === 'undefined' || !window.localStorage) return null;
   const raw = window.localStorage.getItem(PARKED_MAIN_RUN_KEY);
   if (!raw) return null;
   try {
-    const parsed = migrateRunSnapshot(JSON.parse(raw));
-    window.localStorage.removeItem(PARKED_MAIN_RUN_KEY);
+    const data = JSON.parse(raw) as Partial<ParkedMainPayload> & Partial<ActiveRunSnapshot>;
+
+    if (data && data.kind === 'starter_select') {
+      const validOffers =
+        Array.isArray(data.offeredLicenseIds) &&
+        data.offeredLicenseIds.length > 0 &&
+        data.offeredLicenseIds.every(isLicenseId);
+      if (!validOffers || !data.prngState || typeof data.prngState.state !== 'number') {
+        return null;
+      }
+      window.localStorage.removeItem(PARKED_MAIN_RUN_KEY);
+      return {
+        ...buildClearedBoardPatch(),
+        day: typeof data.day === 'number' && Number.isFinite(data.day) ? Math.max(1, Math.floor(data.day)) : 1,
+        licenseId: null,
+        offeredLicenseIds: data.offeredLicenseIds,
+        licenseRerollUsed: Boolean(data.licenseRerollUsed),
+        prngState: data.prngState,
+        showStarterSelect: true,
+        shopGold: Math.max(0, bonusGold),
+      };
+    }
+
+    if (data && data.kind === 'shop_or_settle') {
+      const parsed = migrateRunSnapshot(data.snapshot);
+      if (!parsed || (parsed.runMode ?? 'main') !== 'main') {
+        return null;
+      }
+      const nextShopGold = parsed.shopGold + Math.max(0, bonusGold);
+      const updatedSnap = { ...parsed, shopGold: nextShopGold };
+      window.localStorage.removeItem(PARKED_MAIN_RUN_KEY);
+      return {
+        ...buildRestoredSnapshotFields(updatedSnap),
+        phase: data.phase === 'SHOP_PHASE' ? 'SHOP_PHASE' : 'STAGE_SETTLE',
+        shopGold: nextShopGold,
+        settlement: data.phase === 'STAGE_SETTLE' ? (data.settlement ?? null) : null,
+        shopOfferings: Array.isArray(data.shopOfferings) ? data.shopOfferings : [],
+        shopGuaranteedJokerId: typeof data.shopGuaranteedJokerId === 'string' ? data.shopGuaranteedJokerId : null,
+        shopRerollCount:
+          typeof data.shopRerollCount === 'number' && Number.isFinite(data.shopRerollCount)
+            ? Math.max(0, Math.floor(data.shopRerollCount))
+            : 0,
+      };
+    }
+
+    // Board kind (envelope or legacy raw ActiveRunSnapshot)
+    const rawSnap = data && data.kind === 'board' ? data.snapshot : data;
+    const parsed = migrateRunSnapshot(rawSnap);
     if (!parsed || (parsed.runMode ?? 'main') !== 'main' || parsed.board.length === 0) {
       return null;
     }
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
-    return {
-      activeRunMode: 'main',
-      activeWeekendId: null,
-      activeWeekendEventId: null,
-      practiceStartDateTaipei: null,
-      activeCupSession: null,
-      prngState: parsed.prngState,
-      day: parsed.day,
-      starterId: parsed.starterId,
-      licenseId: parsed.licenseId ?? null,
-      offeredLicenseIds: parsed.offeredLicenseIds ?? [],
-      tierAtDayStart: parsed.tierAtDayStart ?? 2,
-      bandAtDayStart: parsed.bandAtDayStart ?? null,
-      seasonIdAtDayStart: parsed.seasonIdAtDayStart ?? currentSeasonId(),
-      orderRefreshesLeft: parsed.orderRefreshesLeft ?? 0,
-      board: parsed.board,
-      rows: parsed.rows,
-      cols: parsed.cols,
-      jokers: parsed.jokers,
-      stepsLeft: parsed.stepsLeft,
-      stageScore: parsed.stageScore,
-      targetScore: parsed.targetScore,
-      shopGold: parsed.shopGold,
-      orders: parsed.orders,
-      bountyRefreshCount: parsed.bountyRefreshCount ?? 0,
-      usedErrandKindsToday: parsed.usedErrandKindsToday ?? [],
-      recipeLevels: parsed.recipeLevels,
-      feverCharge: parsed.feverCharge,
-      flipTableUsed: parsed.flipTableUsed,
-      prdByproductMisses: parsed.prdByproductMisses,
-      prdShopRerollMisses: parsed.prdShopRerollMisses,
-      unlockedUiFeatures: parsed.unlockedUiFeatures,
-      maxJokerSlots: parsed.maxJokerSlots ?? 4,
-      pendingBoosters: parsed.pendingBoosters ?? [],
-      activeInsuranceSteps: parsed.activeInsuranceSteps ?? 0,
-      teaBrickCharges: parsed.teaBrickCharges ?? 0,
-      streetEventsTriggeredToday: parsed.streetEventsTriggeredToday ?? 0,
-      overdraftStepsUsed: parsed.overdraftStepsUsed ?? 0,
-      comboCount: parsed.comboCount ?? 0,
-      stepRefundsThisStage: parsed.stepRefundsThisStage ?? 0,
-      darkDeliveryStepBonusesThisRun: parsed.darkDeliveryStepBonusesThisRun ?? 0,
-      cheerCupTriggeredForStreak: parsed.cheerCupTriggeredForStreak ?? false,
-      freeMovesLeft: parsed.freeMovesLeft ?? 3,
-      currentRunId: parsed.currentRunId ?? generateRunId(),
-      ordersDeliveredThisStage: parsed.ordersDeliveredThisStage ?? 0,
-      stepTickCount: parsed.stepTickCount ?? 0,
-    };
-  } catch {
+    const nextShopGold = parsed.shopGold + Math.max(0, bonusGold);
+    const updatedSnap = { ...parsed, shopGold: nextShopGold };
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedSnap));
     window.localStorage.removeItem(PARKED_MAIN_RUN_KEY);
+    return buildRestoredSnapshotFields(updatedSnap);
+  } catch {
     return null;
   }
 }
@@ -848,6 +982,7 @@ export function buildClearedBoardPatch(): Partial<GameStoreState> {
     activeWeekendId: null,
     activeWeekendEventId: null,
     practiceStartDateTaipei: null,
+    advanceStartDateTaipei: null,
     activeCupSession: null,
     board: [],
     orders: [],
@@ -967,16 +1102,22 @@ export function buildSettlementPatch(
   won: boolean,
   options?: { abandoned?: boolean }
 ): Partial<GameStoreState> {
-  // B9 defensive guard: if mode is weekend_cup without a valid activeCupSession,
+  // B9 / R4(d) defensive guard: if mode is weekend_cup without a valid consistent activeCupSession,
   // NEVER fall through into main settlement!
-  if (cur.activeRunMode === 'weekend_cup' && !cur.activeCupSession) {
+  const cupSessionInconsistent =
+    cur.activeRunMode === 'weekend_cup' &&
+    (!cur.activeCupSession ||
+      (cur.activeWeekendId !== null && cur.activeCupSession.weekendId !== cur.activeWeekendId) ||
+      (cur.activeWeekendEventId !== null && cur.activeCupSession.eventId !== cur.activeWeekendEventId) ||
+      cur.licenseId !== cur.activeCupSession.licenseId);
+  if (cupSessionInconsistent) {
     if (typeof window !== 'undefined' && window.localStorage) {
       window.localStorage.removeItem(STORAGE_KEY);
     }
     const postPatch = restoreParkedMainRunPatch() ?? buildClearedBoardPatch();
     return {
       ...postPatch,
-      phase: 'IDLE',
+      phase: postPatch.phase ?? 'IDLE',
       showWeekendMarket: getCalendarState().isWeekend,
       lastCupSettlement: null,
       lastActionToast: '盃賽存檔異常，已安全返回市集。',
@@ -1006,7 +1147,7 @@ export function buildSettlementPatch(
         dragHoveredOrderId: null,
         selectedOrderId: null,
         feverRemainingMs: 0,
-        feverFreeSpawnsLeft: 0,
+        feverFreeSpawnsLeft: postPatch.feverFreeSpawnsLeft ?? 0,
         iceSpreadAnim: null,
         lastActionToast: '已放棄本次競速盃（本次挑戰次數已計，不計入排行榜）',
       };
@@ -1071,15 +1212,19 @@ export function buildSettlementPatch(
     let rank: number | null = null;
     let totalPlayers = 0;
     if (!cup.isPracticeAttempt) {
-      // B10: Keep cup record in cupOutbox per §6 local-first submit/outbox protocol
-      const lbRes = recordCupInLeaderboardState({
-        state: cur.leaderboard,
-        record,
-        keepInOutbox: true,
+      // B10 / R3: Route official cup submission through LocalLeaderboardService (enqueues cupOutbox for flush)
+      let serviceState = cur.leaderboard;
+      const lbService = new LocalLeaderboardService({
+        getState: () => serviceState,
+        setState: (next) => {
+          serviceState = next;
+        },
+        now: () => now,
       });
+      lbService.submitCupRecordSync(record);
       // B4: Immediately re-check Monday+ cup settlement in case this Sunday run finished on Monday
       const cupSettle = settleCupRewardsIfNeeded({
-        state: lbRes.nextState,
+        state: serviceState,
         now,
       });
       nextLeaderboard = cupSettle.nextState;
@@ -1109,7 +1254,7 @@ export function buildSettlementPatch(
 
     return {
       ...postPatch,
-      phase: 'IDLE',
+      phase: postPatch.phase ?? 'IDLE',
       weekend: nextWeekend,
       leaderboard: nextLeaderboard,
       showWeekendMarket: getCalendarState(now).isWeekend,
@@ -1129,7 +1274,7 @@ export function buildSettlementPatch(
       dragHoveredOrderId: null,
       selectedOrderId: null,
       feverRemainingMs: 0,
-      feverFreeSpawnsLeft: 0,
+      feverFreeSpawnsLeft: postPatch.feverFreeSpawnsLeft ?? 0,
       iceSpreadAnim: null,
     };
   }
@@ -1148,18 +1293,33 @@ export function buildSettlementPatch(
   });
 
   // Weekend Practice settlement: capped daily reward keyed by start date, never advances Day,
-  // never unlocks story, never writes main RunRecord (§5.1, B1, B2, B6)
+  // never unlocks story, never writes main RunRecord (§5.1, B1, B2, B6, R1, R4c)
   if (cur.activeRunMode === 'weekend_practice') {
     const now = getNow();
-    const cal = getCalendarState(now);
-    const capDateKey = cur.practiceStartDateTaipei ?? cal.dateTaipei;
+    const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+    // R4(c): Missing/corrupted practiceStartDateTaipei voids run cleanly (never falls back to settlement date)
+    if (!cur.practiceStartDateTaipei || !DATE_RE.test(cur.practiceStartDateTaipei)) {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.removeItem(STORAGE_KEY);
+      }
+      const postPatch = restoreParkedMainRunPatch() ?? buildClearedBoardPatch();
+      return {
+        ...postPatch,
+        phase: postPatch.phase ?? 'IDLE',
+        showWeekendMarket: getCalendarState(now).isWeekend,
+        settlement: null,
+        lastActionToast: '補班練習存檔異常，已安全返回市集。',
+      };
+    }
+
+    const capDateKey = cur.practiceStartDateTaipei;
     const rawGold = won ? settle.totalEarned : 0;
-    const rawScore = won ? cur.stageScore : 0;
+    // R1: Score is not a persistent meta currency, so pass 0 to avoid burning daily score quota without awarding it
     const capRes = computeCappedPracticeReward(
       cur.weekend,
       capDateKey,
       rawGold,
-      rawScore
+      0
     );
     saveMetaRetention(
       buildMetaRetentionFromState(cur, {
@@ -1169,9 +1329,16 @@ export function buildSettlementPatch(
     if (typeof window !== 'undefined' && window.localStorage) {
       window.localStorage.removeItem(STORAGE_KEY);
     }
-    const postPatch = restoreParkedMainRunPatch() ?? buildClearedBoardPatch();
+    // R1: Credit both capped practice gold and any in-run shopGold (e.g. limited order milestone gold)
+    const practiceGoldDelta = cur.shopGold + capRes.goldAwarded;
+    const restoredParked = restoreParkedMainRunPatch(practiceGoldDelta);
+    const postPatch = restoredParked ?? buildClearedBoardPatch();
+    const finalShopGold = restoredParked
+      ? (restoredParked.shopGold ?? practiceGoldDelta)
+      : practiceGoldDelta;
     return {
       ...postPatch,
+      shopGold: finalShopGold,
       phase: 'STAGE_SETTLE',
       activeEpisode: null,
       dialogueLineIndex: 0,
@@ -1185,7 +1352,7 @@ export function buildSettlementPatch(
       selectedOrderId: null,
       weekend: capRes.nextProgress,
       feverRemainingMs: 0,
-      feverFreeSpawnsLeft: 0,
+      feverFreeSpawnsLeft: postPatch.feverFreeSpawnsLeft ?? 0,
       iceSpreadAnim: null,
       settlement: {
         won,
@@ -1202,6 +1369,154 @@ export function buildSettlementPatch(
         totalGoldEarned: capRes.goldAwarded,
         isWeekendPractice: true,
         practiceCapReached: capRes.capReached,
+      },
+    };
+  }
+
+  // Weekend Mainline Advance settlement (Issue #18 comment 7724257881):
+  // - 1 mainline Day advance per weekend date (Asia/Taipei), attributed to start date.
+  // - Quota consumed ONLY on win (idempotent per date).
+  // - Grants story, feature flags, Day 7 meta/tier unlock, daily clear tokens, license milestones & gold.
+  // - NEVER writes main leaderboard RunRecord / season best-12 / percentile.
+  if (cur.activeRunMode === 'weekend_advance') {
+    const now = getNow();
+    const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+    if (!cur.advanceStartDateTaipei || !DATE_RE.test(cur.advanceStartDateTaipei)) {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.removeItem(STORAGE_KEY);
+      }
+      const postPatch = restoreParkedMainRunPatch() ?? buildClearedBoardPatch();
+      return {
+        ...postPatch,
+        phase: postPatch.phase ?? 'IDLE',
+        showWeekendMarket: getCalendarState(now).isWeekend,
+        settlement: null,
+        lastActionToast: '週末主線推進存檔異常，已安全返回市集。',
+      };
+    }
+
+    const quotaDateKey = cur.advanceStartDateTaipei;
+    let nextWeekend = cur.weekend;
+    let quotaConsumed = false;
+    let nextUnlockedTier = cur.unlockedDifficultyTier;
+    let nextGacha = cur.gacha;
+    let nextHighestClearDay = cur.highestClearDay;
+    let nextLicenseMeta = cur.licenseMeta;
+    let unlockNotices: LicenseId[] = [];
+    let earned = 0;
+
+    if (won) {
+      const advRes = recordWeekendMainlineAdvance(cur.weekend, quotaDateKey, {
+        day: cur.day,
+        runId: cur.currentRunId || generateRunId(),
+        completedAt: now.getTime(),
+      });
+      nextWeekend = advRes.progress;
+      quotaConsumed = advRes.recorded;
+
+      if (advRes.recorded) {
+        earned = settle.totalEarned;
+        nextHighestClearDay = Math.max(cur.highestClearDay, cur.day);
+        const activeBand = cur.bandAtDayStart ?? cur.season.band;
+        if (activeBand) {
+          const grantRes = grantGachaTokens(nextGacha, {
+            activeBand,
+            targetBand: activeBand,
+            amount: GACHA_TUNING.dailyClearTokens,
+            source: 'weekend_advance_clear',
+          });
+          if (grantRes.ok) {
+            nextGacha = grantRes.nextSaveState;
+          }
+        }
+        if (cur.day >= 7) {
+          saveMetaUnlocked();
+          if (cur.day === 7) {
+            nextUnlockedTier = Math.min(8, Math.max(cur.unlockedDifficultyTier, cur.tierAtDayStart + 1));
+          }
+        }
+        nextLicenseMeta = recordLicenseMilestone(nextLicenseMeta, {
+          type: 'day_cleared',
+          day: cur.day,
+        }).meta;
+        const noticeFlush = consumePendingUnlockNotices(nextLicenseMeta);
+        nextLicenseMeta = noticeFlush.meta;
+        unlockNotices = noticeFlush.notices;
+      }
+    }
+
+    const nextGachaTickets = cur.season.band
+      ? nextGacha.tokensByBand[cur.season.band] ?? 0
+      : 0;
+
+    saveMetaRetention(
+      buildMetaRetentionFromState(cur, {
+        unlockedDifficultyTier: nextUnlockedTier,
+        highestClearDay: nextHighestClearDay,
+        gacha: nextGacha,
+        gachaTickets: nextGachaTickets,
+        licenseMeta: nextLicenseMeta,
+        weekend: nextWeekend,
+      })
+    );
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(STORAGE_KEY);
+    }
+
+    const advanceGoldDelta = cur.shopGold + earned;
+    const restoredParked = restoreParkedMainRunPatch(advanceGoldDelta);
+    const postPatch = restoredParked ?? buildClearedBoardPatch();
+    const finalShopGold = restoredParked
+      ? (restoredParked.shopGold ?? advanceGoldDelta)
+      : advanceGoldDelta;
+
+    const curStage = getStageForDay(cur.day);
+    const clearEp =
+      won && quotaConsumed && curStage.clearEpisodeId
+        ? EPISODES_BY_ID[curStage.clearEpisodeId]
+        : null;
+
+    return {
+      ...postPatch,
+      shopGold: finalShopGold,
+      phase: clearEp ? 'DIALOGUE_LOCK' : 'STAGE_SETTLE',
+      activeEpisode: clearEp ?? null,
+      dialogueLineIndex: 0,
+      activeJokerHighlightIndex: null,
+      activeJokerStepIndex: null,
+      scoreAnimStage: 'IDLE',
+      pendingStageScoreDelta: 0,
+      resolvingBreakdown: null,
+      draggingFrom: null,
+      dragHoveredOrderId: null,
+      selectedOrderId: null,
+      unlockedDifficultyTier: nextUnlockedTier,
+      highestClearDay: nextHighestClearDay,
+      gacha: nextGacha,
+      gachaTickets: nextGachaTickets,
+      ownedCosmeticIds: nextGacha.ownedCosmeticIds,
+      characterLoadouts: nextGacha.loadouts,
+      licenseMeta: nextLicenseMeta,
+      weekend: nextWeekend,
+      feverRemainingMs: 0,
+      feverFreeSpawnsLeft: postPatch.feverFreeSpawnsLeft ?? 0,
+      iceSpreadAnim: null,
+      settlement: {
+        won,
+        day: cur.day,
+        stageScore: cur.stageScore,
+        targetScore: cur.targetScore,
+        baseSalary: won && quotaConsumed ? settle.basePay : 0,
+        stepBonus: won && quotaConsumed ? settle.stepsBonus : 0,
+        interestBonus: won && quotaConsumed ? settle.interest : 0,
+        overTargetBonus: won && quotaConsumed ? settle.overTargetBonus : 0,
+        overdraftStepsUsed: cur.overdraftStepsUsed,
+        overdraftPenalty: settle.overdraftPenalty,
+        overdraftInterest: settle.overdraftInterest,
+        totalGoldEarned: earned,
+        ...(unlockNotices.length > 0 ? { unlockedLicenseNotices: unlockNotices } : {}),
+        isWeekendAdvance: true,
+        weekendAdvanceQuotaConsumed: quotaConsumed,
       },
     };
   }

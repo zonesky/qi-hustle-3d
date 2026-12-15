@@ -49,6 +49,7 @@ import {
   PARKED_MAIN_RUN_KEY,
   STORAGE_KEY,
   buildSettlementPatch,
+  restoreParkedMainRunPatch,
 } from '../src/store/storeHelpers';
 import { useGameStore } from '../src/store/useGameStore';
 
@@ -684,6 +685,7 @@ async function main() {
       activeRunMode: 'weekend_cup',
       activeWeekendId: '2026-12-19',
       activeWeekendEventId: 'evt_dandan_market',
+      licenseId: 'license_shaker',
       stageScore: 4500,
       stepTickCount: 5,
       activeCupSession: {
@@ -879,6 +881,331 @@ async function main() {
     useGameStore.getState().openWeekendMarket();
     assert.equal(useGameStore.getState().showWeekendMarket, false);
     assert.equal(useGameStore.getState().showEventCodex, true);
+  });
+
+  // 18. R1 (B6): Practice settlement actually credits shopGold (exact capped value), does not burn score quota, and stops increasing after cap
+  await test('Store R1: Practice settlement credits shopGold up to daily cap and stops when cap exhausted', () => {
+    const sat = new Date('2026-12-19T14:00:00+08:00');
+    setClockForTest(() => new Date(sat.getTime()));
+    resetStoreForIntegration({ shopGold: 0, highestClearDay: 3 });
+
+    // Run 1: win with non-zero stageScore -> shopGold increases by exact goldAwarded, scoreEarned remains 0
+    assert.equal(useGameStore.getState().startWeekendPracticeRun(2, sat), true);
+    const target1 = useGameStore.getState().targetScore;
+    useGameStore.setState({ stageScore: target1 + 200, stepsLeft: 5 });
+    const p1 = buildSettlementPatch(useGameStore.getState(), true);
+    useGameStore.setState(p1);
+    const gold1 = useGameStore.getState().settlement?.totalGoldEarned ?? 0;
+    assert.ok(gold1 > 0, `Practice win must award positive gold (got ${gold1})`);
+    assert.equal(useGameStore.getState().shopGold, gold1, 'shopGold must actually increase by goldAwarded');
+    assert.equal(useGameStore.getState().weekend.practiceDaily?.scoreEarned, 0, 'Un-awarded score must not burn score quota');
+    useGameStore.getState().dismissPracticeSettlement();
+    assert.equal(useGameStore.getState().shopGold, gold1, 'dismissPracticeSettlement must preserve credited shopGold');
+
+    // Exhaust remaining daily cap (runs = 3 or gold = 120)
+    useGameStore.setState({
+      weekend: {
+        ...useGameStore.getState().weekend,
+        practiceDaily: {
+          dateTaipei: '2026-12-19',
+          goldEarned: WEEKEND_TUNING.practiceDailyRewardCap.gold,
+          scoreEarned: 0,
+          runsRewarded: WEEKEND_TUNING.practiceDailyRewardCap.runs,
+        },
+      },
+    });
+    const goldBeforeExhausted = useGameStore.getState().shopGold;
+    assert.equal(useGameStore.getState().startWeekendPracticeRun(2, sat), true);
+    useGameStore.setState({ stageScore: useGameStore.getState().targetScore + 100, stepsLeft: 4 });
+    const p2 = buildSettlementPatch(useGameStore.getState(), true);
+    useGameStore.setState(p2);
+    assert.equal(useGameStore.getState().settlement?.totalGoldEarned, 0);
+    assert.equal(useGameStore.getState().settlement?.practiceCapReached, true);
+    assert.equal(useGameStore.getState().shopGold, goldBeforeExhausted, 'shopGold must not increase after daily cap exhausted');
+  });
+
+  // 19. R2 (B2): Non-board main states (license draft & post-settle shop) parked & restored safely; validates before deleting
+  await test('Store R2: License draft & shop phase parked before weekend and restored cleanly; corrupt parked not lost pre-validation', () => {
+    const sat = new Date('2026-12-19T15:00:00+08:00');
+    setClockForTest(() => new Date(sat.getTime()));
+    resetStoreForIntegration({
+      activeRunMode: 'main',
+      phase: 'IDLE',
+      showStarterSelect: true,
+      licenseId: null,
+      offeredLicenseIds: ['license_shaker', 'license_blackmarket', 'license_emptytable'],
+      licenseRerollUsed: true,
+      board: [],
+    });
+
+    // Enter Weekend Cup while in License Draft -> draft is parked
+    assert.equal(useGameStore.getState().startWeekendCupRun(sat), true);
+    assert.ok(memStorage.has(PARKED_MAIN_RUN_KEY));
+    assert.equal(useGameStore.getState().showStarterSelect, false);
+
+    // Settle Cup -> License Draft restored intact!
+    useGameStore.getState().settleWeekendCupRun({ abandoned: false });
+    const afterDraft = useGameStore.getState();
+    assert.equal(afterDraft.activeRunMode, 'main');
+    assert.equal(afterDraft.showStarterSelect, true);
+    assert.deepEqual(afterDraft.offeredLicenseIds, [
+      'license_shaker',
+      'license_blackmarket',
+      'license_emptytable',
+    ]);
+    assert.equal(afterDraft.licenseRerollUsed, true);
+    assert.equal(memStorage.has(PARKED_MAIN_RUN_KEY), false);
+
+    // Also test SHOP_PHASE parking + discoveredItemIds / seenGuideDays / feverFreeSpawnsLeft preservation
+    resetStoreForIntegration({
+      activeRunMode: 'main',
+      phase: 'SHOP_PHASE',
+      day: 3,
+      licenseId: 'license_shaker',
+      shopGold: 42,
+      shopOfferings: ['joker_pearls'],
+      shopRerollCount: 1,
+      discoveredItemIds: ['tea_1', 'tea_2', 'tea_3', 'alchemy_1'],
+      seenGuideDays: [1, 2, 3],
+      feverFreeSpawnsLeft: 2,
+    });
+    assert.equal(useGameStore.getState().startWeekendCupRun(sat), true);
+    useGameStore.getState().settleWeekendCupRun({ abandoned: false });
+    const afterShop = useGameStore.getState();
+    assert.equal(afterShop.phase, 'SHOP_PHASE');
+    assert.equal(afterShop.shopGold, 42);
+    assert.deepEqual(afterShop.shopOfferings, ['joker_pearls']);
+    assert.equal(afterShop.shopRerollCount, 1);
+    assert.deepEqual(afterShop.seenGuideDays, [1, 2, 3]);
+    assert.ok(afterShop.discoveredItemIds.includes('tea_3'));
+    assert.equal(afterShop.feverFreeSpawnsLeft, 2);
+
+    // Validate-before-delete: corrupted JSON in PARKED_MAIN_RUN_KEY returns null without deleting key prematurely
+    memStorage.set(PARKED_MAIN_RUN_KEY, '{"kind":"starter_select","offeredLicenseIds":[]}');
+    const badRes = restoreParkedMainRunPatch();
+    assert.equal(badRes, null);
+    assert.equal(memStorage.has(PARKED_MAIN_RUN_KEY), true, 'Invalid parked payload must not be deleted pre-validation');
+    memStorage.delete(PARKED_MAIN_RUN_KEY);
+  });
+
+  // 20. R3 (B10): Official cup settlement submits via LocalLeaderboardService (enqueues cupOutbox) & flushLeaderboardOutbox clears it
+  await test('Store R3: Cup settlement enqueues cupOutbox via service and flushLeaderboardOutbox flushes it cleanly', async () => {
+    const sat = new Date('2026-12-19T16:00:00+08:00');
+    setClockForTest(() => new Date(sat.getTime()));
+    resetStoreForIntegration();
+
+    assert.equal(useGameStore.getState().startWeekendCupRun(sat), true);
+    useGameStore.setState({ stageScore: 1500, stepTickCount: 12 });
+    const rec = useGameStore.getState().settleWeekendCupRun({ abandoned: false });
+    assert.ok(rec);
+    assert.equal(useGameStore.getState().leaderboard.cupOutbox?.includes(rec!.runId), true);
+
+    const flushRes = await useGameStore.getState().flushLeaderboardOutbox();
+    assert.equal(flushRes.flushed, 1);
+    assert.equal(flushRes.remaining, 0);
+    assert.equal(useGameStore.getState().leaderboard.cupOutbox?.length, 0);
+  });
+
+  // 21. R4 (B8/B9 residuals): Unlocked band blocks practice; stale seasonId blocks cup; missing practiceStartDateTaipei & inconsistent cup session rejected; mutual exclusion
+  await test('Store R4 & Guards: Unlocked band blocks practice, stale seasonId blocks cup, corrupt practice/cup snapshots rejected, mutual exclusion', () => {
+    const sat = new Date('2026-12-19T16:30:00+08:00');
+    setClockForTest(() => new Date(sat.getTime()));
+
+    // R4(a): Unlocked band blocks practice (never falls back to novice)
+    resetStoreForIntegration({
+      season: { ...useGameStore.getState().season, band: null, seasonId: '2026-12' },
+    });
+    assert.equal(useGameStore.getState().startWeekendPracticeRun(1, sat), false);
+    assert.equal(useGameStore.getState().showSeasonSelect, true);
+
+    // R4(b): Stale seasonId ('2026-11' on '2026-12-19') blocks Cup & Practice
+    resetStoreForIntegration({
+      season: { ...useGameStore.getState().season, band: 'normal', seasonId: '2026-11' },
+    });
+    assert.equal(useGameStore.getState().startWeekendCupRun(sat), false);
+    assert.equal(useGameStore.getState().showSeasonSelect, true);
+    resetStoreForIntegration({
+      season: { ...useGameStore.getState().season, band: 'normal', seasonId: '2026-11' },
+    });
+    assert.equal(useGameStore.getState().startWeekendPracticeRun(1, sat), false);
+    assert.equal(useGameStore.getState().showSeasonSelect, true);
+
+    // R4(c): Practice snapshot missing practiceStartDateTaipei is rejected by migrateRunSnapshot & voided by buildSettlementPatch
+    const badPracSnap = {
+      schemaVersion: CURRENT_RUN_SCHEMA_VERSION,
+      prngState: createPrng('bad-prac'),
+      day: 2,
+      starterId: 'starter_boba_king',
+      licenseId: 'license_shaker',
+      board: [[]],
+      rows: 1,
+      cols: 0,
+      jokers: [],
+      stepsLeft: 5,
+      stageScore: 100,
+      targetScore: 100,
+      shopGold: 0,
+      orders: [],
+      recipeLevels: { tea: 1, alchemy: 1 },
+      feverCharge: 0,
+      flipTableUsed: false,
+      prdByproductMisses: 0,
+      prdShopRerollMisses: 0,
+      unlockedUiFeatures: [],
+      runMode: 'weekend_practice',
+      weekendId: '2026-12-19',
+      practiceStartDateTaipei: null,
+      phase: 'IDLE',
+      updatedAt: sat.getTime(),
+    };
+    assert.equal(migrateRunSnapshot(badPracSnap), null);
+
+    // R4(d): Cup snapshot with mismatched session licenseId / weekendId rejected by migrateRunSnapshot
+    const mismatchedCupSnap = {
+      ...badPracSnap,
+      runMode: 'weekend_cup',
+      weekendId: '2026-12-19',
+      weekendEventId: 'evt_dandan_market',
+      licenseId: 'license_shaker',
+      activeCupSession: {
+        runId: 'cup-mismatch',
+        weekendId: '2026-12-26', // mismatch!
+        eventId: 'evt_dandan_market',
+        band: 'normal',
+        tierLevel: 4,
+        licenseId: 'license_shaker',
+        seed: 'wkcup:2026-12-19:normal:dandan-gold-market',
+        milestoneKind: 'score',
+        milestoneTarget: 1800,
+        stepLimit: 24,
+        startedAtMs: sat.getTime(),
+        obstaclesCleared: 0,
+        maxTierReached: 1,
+        ordersDelivered: 0,
+        isPracticeAttempt: false,
+      },
+    };
+    assert.equal(migrateRunSnapshot(mismatchedCupSnap), null);
+
+    // Mutual exclusion: cannot start Practice while Cup is active
+    resetStoreForIntegration();
+    assert.equal(useGameStore.getState().startWeekendCupRun(sat), true);
+    assert.equal(useGameStore.getState().startWeekendPracticeRun(1, sat), false);
+    assert.equal(useGameStore.getState().startWeekendAdvanceRun(sat), false);
+    useGameStore.getState().settleWeekendCupRun({ abandoned: true });
+  });
+
+  // 22. Issue #18 Comment 7724257881: Weekend Mainline Advance compromise (1/day Sat & Sun, start-date attribution, idempotent, no main RunRecord, limited orders)
+  await test('Store Compromise: Weekend Mainline Advance (1/day Sat & Sun, lose keeps quota, cross-midnight attribution, clock-back idempotency, no main RunRecord)', () => {
+    const sat = new Date('2026-12-19T14:00:00+08:00');
+    setClockForTest(() => new Date(sat.getTime()));
+    resetStoreForIntegration({ highestClearDay: 2, shopGold: 0 });
+    const mainRunsBefore = useGameStore.getState().leaderboard.runs.length;
+    const tokensBefore = useGameStore.getState().gacha.tokensByBand.normal ?? 0;
+
+    // 1. Start Saturday advance -> targets Day 3 (next uncleared Day), bounty slot has weekend limited order
+    assert.equal(useGameStore.getState().startWeekendAdvanceRun(sat), true);
+    assert.equal(useGameStore.getState().activeRunMode, 'weekend_advance');
+    assert.equal(useGameStore.getState().day, 3);
+    assert.equal(useGameStore.getState().advanceStartDateTaipei, '2026-12-19');
+    const bountyOrder = useGameStore.getState().orders.find((o) => o.slotType === 'bounty');
+    assert.ok(bountyOrder?.limitedOrder, 'Weekend advance bounty slot must spawn weekend limited order');
+    assert.equal(bountyOrder?.errand, undefined, 'Weekend advance must not spawn small errands');
+    // Cannot start a second advance run while one is in progress
+    assert.equal(useGameStore.getState().startWeekendAdvanceRun(sat), false);
+
+    // 2. Lose Saturday advance -> quota NOT consumed, can retry Day 3!
+    const losePatch = buildSettlementPatch(useGameStore.getState(), false);
+    useGameStore.setState(losePatch);
+    assert.equal(useGameStore.getState().highestClearDay, 2);
+    assert.equal(useGameStore.getState().weekend.weekendMainlineAdvance['2026-12-19'], undefined);
+    assert.equal(useGameStore.getState().settlement?.isWeekendAdvance, true);
+    assert.equal(useGameStore.getState().settlement?.weekendAdvanceQuotaConsumed, false);
+    useGameStore.getState().dismissPracticeSettlement();
+
+    // 3. Retry Saturday advance & WIN -> advances to Day 3, grants tokens & gold, NO main RunRecord!
+    assert.equal(useGameStore.getState().startWeekendAdvanceRun(sat), true);
+    assert.equal(useGameStore.getState().day, 3);
+    useGameStore.setState({ stageScore: useGameStore.getState().targetScore + 150, stepsLeft: 4 });
+    const winPatch = buildSettlementPatch(useGameStore.getState(), true);
+    useGameStore.setState(winPatch);
+    assert.equal(useGameStore.getState().highestClearDay, 3, 'Must advance mainline Day to 3');
+    assert.ok(useGameStore.getState().weekend.weekendMainlineAdvance['2026-12-19'], 'Must record Sat quota');
+    assert.equal(useGameStore.getState().settlement?.isWeekendAdvance, true);
+    assert.equal(useGameStore.getState().settlement?.weekendAdvanceQuotaConsumed, true);
+    assert.equal(useGameStore.getState().settlement?.leaderboardSummary, undefined, 'Must not show main leaderboard slip');
+    assert.equal(useGameStore.getState().leaderboard.runs.length, mainRunsBefore, 'Must NEVER write main RunRecord');
+    assert.ok((useGameStore.getState().gacha.tokensByBand.normal ?? 0) > tokensBefore, 'Must grant daily clear tokens');
+    assert.ok(useGameStore.getState().shopGold > 0, 'Must credit clear gold');
+    useGameStore.getState().dismissPracticeSettlement();
+
+    // 4. Saturday quota now exhausted -> cannot start another advance on Saturday
+    assert.equal(useGameStore.getState().startWeekendAdvanceRun(sat), false);
+
+    // 5. Sunday quota resets -> start at Sat-next (Sun 23:59) and settle on Monday 00:05 -> attributed to Sun (2026-12-20)
+    const sunLate = new Date('2026-12-20T23:59:00+08:00');
+    setClockForTest(() => new Date(sunLate.getTime()));
+    assert.equal(useGameStore.getState().startWeekendAdvanceRun(sunLate), true);
+    assert.equal(useGameStore.getState().day, 4);
+    assert.equal(useGameStore.getState().advanceStartDateTaipei, '2026-12-20');
+
+    const monEarly = new Date('2026-12-21T00:05:00+08:00');
+    setClockForTest(() => new Date(monEarly.getTime()));
+    useGameStore.setState({ stageScore: useGameStore.getState().targetScore + 100, stepsLeft: 3 });
+    const sunWinPatch = buildSettlementPatch(useGameStore.getState(), true);
+    useGameStore.setState(sunWinPatch);
+    assert.equal(useGameStore.getState().highestClearDay, 4);
+    assert.ok(useGameStore.getState().weekend.weekendMainlineAdvance['2026-12-20'], 'Cross-midnight finish must attribute to Sun start date');
+    assert.equal(useGameStore.getState().weekend.weekendMainlineAdvance['2026-12-21'], undefined);
+    useGameStore.getState().dismissPracticeSettlement();
+
+    // 6. Turn clock back to Saturday -> idempotent, CANNOT advance a second time on 2026-12-19
+    setClockForTest(() => new Date(sat.getTime()));
+    assert.equal(useGameStore.getState().startWeekendAdvanceRun(sat), false);
+
+    // 7. Practice review still works cleanly alongside exhausted advance quota
+    assert.equal(useGameStore.getState().startWeekendPracticeRun(2, sat), true);
+    assert.equal(useGameStore.getState().activeRunMode, 'weekend_practice');
+    const pracWin = buildSettlementPatch(useGameStore.getState(), true);
+    useGameStore.setState(pracWin);
+    assert.equal(useGameStore.getState().highestClearDay, 4, 'Practice review must never advance Day');
+  });
+
+  // 23. N3: NPC orders & clearObstacles milestone distributions keep Top 3 realistically reachable
+  await test('Engine N3: NPC orders & clearObstacles cup distributions stay realistically reachable', () => {
+    const ordBoard = buildCupBoardSnapshot({
+      state: createDefaultLeaderboardSaveState(),
+      weekendId: '2026-12-26', // evt_mimi_tipsy_date (orders)
+      band: 'normal',
+      now: new Date('2026-12-26T12:00:00+08:00'),
+    });
+    const ordTarget = WEEKEND_TUNING.cupMilestoneTargetByBand.orders.normal;
+    const playerTargetOrdPts = computeCupPoints({
+      milestoneKind: 'orders',
+      milestoneValue: ordTarget + 1,
+      milestoneTarget: ordTarget,
+      stepsUsed: 18,
+      stepLimit: 24,
+    });
+    const ordBeatenBy = ordBoard.rows.filter((r) => r.totalPoints > playerTargetOrdPts).length;
+    assert.ok(ordBeatenBy <= 2, `Orders milestone +1 over target should be Top 3 (beaten by ${ordBeatenBy})`);
+
+    const obsBoard = buildCupBoardSnapshot({
+      state: createDefaultLeaderboardSaveState(),
+      weekendId: '2027-01-02', // evt_danny_cat_patrol (clearObstacles)
+      band: 'normal',
+      now: new Date('2027-01-02T12:00:00+08:00'),
+    });
+    const obsTarget = WEEKEND_TUNING.cupMilestoneTargetByBand.clearObstacles.normal;
+    const playerTargetObsPts = computeCupPoints({
+      milestoneKind: 'clearObstacles',
+      milestoneValue: obsTarget + 1,
+      milestoneTarget: obsTarget,
+      stepsUsed: 18,
+      stepLimit: 24,
+    });
+    const obsBeatenBy = obsBoard.rows.filter((r) => r.totalPoints > playerTargetObsPts).length;
+    assert.ok(obsBeatenBy <= 2, `ClearObstacles milestone +1 over target should be Top 3 (beaten by ${obsBeatenBy})`);
   });
 
   setClockForTest(null);

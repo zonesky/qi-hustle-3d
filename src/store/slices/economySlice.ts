@@ -124,7 +124,8 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
     const activeSpawners = getEffectiveSpawners(state.day, state.starterId, state.licenseId);
     const emptyCellsAtDeliver = countEmptyPlayableCells(state.board);
     const weekendLimitedOrder =
-      state.activeRunMode === 'weekend_practice' && state.activeWeekendEventId
+      (state.activeRunMode === 'weekend_practice' || state.activeRunMode === 'weekend_advance') &&
+      state.activeWeekendEventId
         ? {
             eventId: state.activeWeekendEventId,
             templates: getLimitedOrderTemplatesForEvent(state.activeWeekendEventId),
@@ -294,7 +295,10 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
     let nextGacha = state.gacha;
     let limitedOrderBonusGold = 0;
     let limitedOrderToast: string | null = null;
-    if (targetOrderBefore?.limitedOrder) {
+    if (
+      (state.activeRunMode === 'weekend_practice' || state.activeRunMode === 'weekend_advance') &&
+      targetOrderBefore?.limitedOrder
+    ) {
       const lo = targetOrderBefore.limitedOrder;
       const evDef = WEEKEND_EVENTS_BY_ID[lo.eventId];
       const wkId = state.activeWeekendId ?? getCalendarState().weekendId;
@@ -526,7 +530,8 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       ? state.bountyRefreshCount + 1
       : state.bountyRefreshCount;
     const weekendLimitedOrder =
-      state.activeRunMode === 'weekend_practice' && state.activeWeekendEventId
+      (state.activeRunMode === 'weekend_practice' || state.activeRunMode === 'weekend_advance') &&
+      state.activeWeekendEventId
         ? {
             eventId: state.activeWeekendEventId,
             templates: getLimitedOrderTemplatesForEvent(state.activeWeekendEventId),

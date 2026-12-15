@@ -248,6 +248,29 @@ export const WEEKEND_REWARDS_BY_ID: Record<string, WeekendRewardDef> = Object.fr
   WEEKEND_REWARDS.map((r) => [r.id, r])
 );
 
+/** Cup reward tables indexed by `WeekendEventDef.rewardTableId` (N6). */
+export const WEEKEND_CUP_REWARD_TABLES: Record<
+  string,
+  { top3: string[]; participant: string[] }
+> = {
+  wk_rewards_dandan: {
+    top3: ['wk_cup_top3', 'wk_cup_participant'],
+    participant: ['wk_cup_participant'],
+  },
+  wk_rewards_mimi: {
+    top3: ['wk_cup_top3', 'wk_cup_participant'],
+    participant: ['wk_cup_participant'],
+  },
+  wk_rewards_danny: {
+    top3: ['wk_cup_top3', 'wk_cup_participant'],
+    participant: ['wk_cup_participant'],
+  },
+  wk_rewards_ahong: {
+    top3: ['wk_cup_top3', 'wk_cup_participant'],
+    participant: ['wk_cup_participant'],
+  },
+};
+
 export const CUP_MILESTONE_LABELS: Record<
   'score' | 'tier' | 'orders' | 'clearObstacles',
   { name: string; unit: string; shortPrompt: string }

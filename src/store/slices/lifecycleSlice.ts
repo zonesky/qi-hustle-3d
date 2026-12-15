@@ -22,6 +22,7 @@ import {
   ensureSeasonCurrent,
   generateOrdersForStage,
   getCalendarState,
+  getLimitedOrderTemplatesForEvent,
   getNow,
   getPlayableCells,
   initializeStageBoard,
@@ -103,15 +104,18 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       if (raw) {
         parsedSnap = migrateRunSnapshot(JSON.parse(raw));
         if (!parsedSnap) {
-          // B9: Discard corrupted snapshot so it can NEVER fall through into main settlement
+          // B9 / R2: Discard corrupted snapshot so it can NEVER fall through into main settlement,
+          // and validate any parked main run BEFORE removing PARKED_MAIN_RUN_KEY.
           window.localStorage.removeItem(STORAGE_KEY);
           const parkedRaw = window.localStorage.getItem(PARKED_MAIN_RUN_KEY);
           if (parkedRaw) {
-            const parked = migrateRunSnapshot(JSON.parse(parkedRaw));
-            window.localStorage.removeItem(PARKED_MAIN_RUN_KEY);
-            if (parked && (parked.runMode ?? 'main') === 'main') {
+            const parkedData = JSON.parse(parkedRaw) as { kind?: string; snapshot?: unknown };
+            const candidate = parkedData?.kind === 'board' ? parkedData.snapshot : parkedData;
+            const parked = migrateRunSnapshot(candidate);
+            if (parked && (parked.runMode ?? 'main') === 'main' && parked.board.length > 0) {
               parsedSnap = parked;
               window.localStorage.setItem(STORAGE_KEY, JSON.stringify(parked));
+              window.localStorage.removeItem(PARKED_MAIN_RUN_KEY);
             }
           }
         }
@@ -302,6 +306,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       activeWeekendId: parsedSnap.weekendId ?? null,
       activeWeekendEventId: parsedSnap.weekendEventId ?? null,
       practiceStartDateTaipei: parsedSnap.practiceStartDateTaipei ?? null,
+      advanceStartDateTaipei: parsedSnap.advanceStartDateTaipei ?? null,
       activeCupSession: parsedSnap.activeCupSession
         ? {
             ...parsedSnap.activeCupSession,
@@ -398,7 +403,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
         weekend: nextWeekend,
         showSeasonSelect: false,
         showSeasonSummary: false,
-        showStarterSelect: false,
+        showStarterSelect: latest.showStarterSelect,
         showWeekendMarket: true,
         activeEpisode: null,
         activeDayGuideDay: null,
@@ -461,6 +466,18 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       licenseModifiers: mods,
       prng: prng0,
     });
+    // Rule 4 (Issue #18 comment 7724257881): New player weekend D1 tutorial counts as today's 1 weekend mainline advance
+    const cal = getCalendarState();
+    const isWeekendNewPlayerD1 =
+      cal.isWeekend && startDay === 1 && curState.highestClearDay === 0;
+    const wkSched = isWeekendNewPlayerD1 ? resolveWeekendSchedule(cal.weekendId) : null;
+    const wkLimitedTemplates =
+      wkSched?.event ? getLimitedOrderTemplatesForEvent(wkSched.event.eventId) : [];
+    const weekendLimitedOrder =
+      isWeekendNewPlayerD1 && wkSched?.event && wkLimitedTemplates.length > 0
+        ? { eventId: wkSched.event.eventId, templates: wkLimitedTemplates }
+        : null;
+
     const ord = generateOrdersForStage({
       day: startDay,
       activeSpawners: effectiveSpawners,
@@ -468,6 +485,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       licenseId: effectiveLicenseId,
       licenseModifiers: mods,
       band: activeBand,
+      weekendLimitedOrder,
     });
     const metaUnlocked = loadMetaUnlocked();
     const features = metaUnlocked
@@ -495,9 +513,11 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
     );
 
     set({
-      activeRunMode: 'main',
-      activeWeekendId: null,
-      activeWeekendEventId: null,
+      activeRunMode: isWeekendNewPlayerD1 ? 'weekend_advance' : 'main',
+      activeWeekendId: isWeekendNewPlayerD1 ? cal.weekendId : null,
+      activeWeekendEventId: isWeekendNewPlayerD1 ? (wkSched?.event?.eventId ?? null) : null,
+      practiceStartDateTaipei: null,
+      advanceStartDateTaipei: isWeekendNewPlayerD1 ? cal.dateTaipei : null,
       activeCupSession: null,
       showWeekendMarket: false,
       day: startDay,

@@ -46,6 +46,7 @@ export function App() {
   }, []);
 
   const phase = useGameStore((s) => s.phase);
+  const activeRunMode = useGameStore((s) => s.activeRunMode);
   const day = useGameStore((s) => s.day);
   const board = useGameStore((s) => s.board);
   const rows = useGameStore((s) => s.rows);
@@ -286,6 +287,15 @@ export function App() {
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
   }, [phase]);
+
+  // N4: Periodic 5s heartbeat for Weekend Cup active play time (tracks thinking time while excluding crash/offline gaps)
+  useEffect(() => {
+    if (activeRunMode !== 'weekend_cup' || phase !== 'IDLE') return;
+    const interval = window.setInterval(() => {
+      useGameStore.getState().tickCupPlayTime();
+    }, 5000);
+    return () => window.clearInterval(interval);
+  }, [activeRunMode, phase]);
 
   // ENV_TICK pendingQueue flush
   useEffect(() => {

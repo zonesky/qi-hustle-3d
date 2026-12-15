@@ -1075,7 +1075,12 @@ async function main() {
         await page.waitForSelector('[data-testid="race-license-pick-modal"]', { timeout: 25000 });
         await page.locator('[data-testid^="race-license-option-"]').first().click({ timeout: 25000 });
         await page.waitForSelector('[data-testid="race-milestone-tag"]', { timeout: 25000 });
-        await page.waitForTimeout(400);
+        await page
+          .waitForFunction(
+            () => (window.__qiGame?.store.getState().race.activeSession?.elapsedMs ?? 0) > 0,
+            { timeout: 5000 }
+          )
+          .catch(() => undefined);
         const weekendTimedCheck = await page.evaluate(() => {
           const sess = window.__qiGame?.store.getState().race.activeSession;
           return {
@@ -1353,9 +1358,12 @@ async function main() {
               }
             }
           }
+          const orderBubblesHidden =
+            document.querySelectorAll('[data-testid^="order-bubble-"]').length === 0;
           return {
             allInViewport,
             noOverlap,
+            orderBubblesHidden,
             noOverflow: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
           };
         });
@@ -1567,6 +1575,7 @@ async function main() {
             w.forecastCheck.noOverflow &&
             w.marketCheck.allInViewport &&
             w.marketCheck.noOverlap &&
+            w.marketCheck.orderBubblesHidden &&
             w.marketCheck.noOverflow &&
             w.codexCheck.modalInViewport &&
             w.codexCheck.closeBtnInViewport &&

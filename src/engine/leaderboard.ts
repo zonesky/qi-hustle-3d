@@ -3,6 +3,8 @@ import {
   LEADERBOARD_TUNING,
   LEADERBOARD_WORLDVIEW_COPY,
   SEASON_TUNING,
+  WEEKEND_CUP_REWARD_TABLES,
+  WEEKEND_EVENTS_BY_ID,
   WEEKEND_TUNING,
   type LeaderboardTuningConfig,
 } from '../data';
@@ -1066,6 +1068,8 @@ export interface LocalLeaderboardServiceOptions {
   getLockedBand?: () => DifficultyBand | null;
   /** Optional transport hook for testing outbox retry/failure paths (§6.3). */
   transportSubmit?: (record: RunRecord) => Promise<boolean>;
+  /** Optional transport hook for testing cupOutbox retry/failure paths (B10/R3). */
+  transportSubmitCup?: (record: CupRecord) => Promise<boolean>;
 }
 
 /**
@@ -1079,6 +1083,7 @@ export class LocalLeaderboardService implements LeaderboardService {
   private readonly tuning: LeaderboardTuningConfig;
   private readonly getLockedBand?: () => DifficultyBand | null;
   private readonly transportSubmit?: (record: RunRecord) => Promise<boolean>;
+  private readonly transportSubmitCup?: (record: CupRecord) => Promise<boolean>;
 
   constructor(options: LocalLeaderboardServiceOptions) {
     this.getState = options.getState;
@@ -1087,6 +1092,7 @@ export class LocalLeaderboardService implements LeaderboardService {
     this.tuning = options.tuning ?? LEADERBOARD_TUNING;
     this.getLockedBand = options.getLockedBand;
     this.transportSubmit = options.transportSubmit;
+    this.transportSubmitCup = options.transportSubmitCup;
   }
 
   async submitRun(record: RunRecord): Promise<SubmitRunResult> {
@@ -1129,10 +1135,12 @@ export class LocalLeaderboardService implements LeaderboardService {
 
   async flushOutbox(): Promise<{ flushed: number; remaining: number }> {
     const cur = this.getState();
-    if (cur.outbox.length === 0) {
+    const cupOutbox = cur.cupOutbox ?? [];
+    if (cur.outbox.length === 0 && cupOutbox.length === 0) {
       return { flushed: 0, remaining: 0 };
     }
     const remaining: string[] = [];
+    const remainingCup: string[] = [];
     let flushed = 0;
 
     for (const runId of cur.outbox) {
@@ -1153,12 +1161,32 @@ export class LocalLeaderboardService implements LeaderboardService {
       }
     }
 
+    const cupRecords = cur.cupRecords ?? [];
+    for (const runId of cupOutbox) {
+      const record = cupRecords.find((r) => r.runId === runId);
+      if (!record) continue;
+      let ok = true;
+      if (this.transportSubmitCup) {
+        try {
+          ok = await this.transportSubmitCup(record);
+        } catch {
+          ok = false;
+        }
+      }
+      if (ok) {
+        flushed += 1;
+      } else {
+        remainingCup.push(runId);
+      }
+    }
+
     const latest = this.getState();
     this.setState({
       ...latest,
       outbox: remaining,
+      cupOutbox: remainingCup,
     });
-    return { flushed, remaining: remaining.length };
+    return { flushed, remaining: remaining.length + remainingCup.length };
   }
 
   async fetchBoard(
@@ -1182,7 +1210,7 @@ export class LocalLeaderboardService implements LeaderboardService {
     });
   }
 
-  async submitCupRecord(record: CupRecord): Promise<SubmitCupResult> {
+  submitCupRecordSync(record: CupRecord): SubmitCupResult {
     const res = recordCupInLeaderboardState({
       state: this.getState(),
       record,
@@ -1196,6 +1224,10 @@ export class LocalLeaderboardService implements LeaderboardService {
       duplicate: res.duplicate,
       bestPoints: res.bestPoints,
     };
+  }
+
+  async submitCupRecord(record: CupRecord): Promise<SubmitCupResult> {
+    return this.submitCupRecordSync(record);
   }
 
   async fetchCupBoard(weekendId: WeekendId, band: DifficultyBand): Promise<BoardSnapshot> {
@@ -1355,15 +1387,18 @@ export function buildCupBoardSnapshot(params: {
         break;
       }
       case 'orders': {
+        // N3: Concave distribution so most NPCs sit around 0.5x..0.95x and top-3 out of 15 is realistically reachable
+        const skewed = Math.pow(perf, 1.35);
         const minOrd = Math.max(1, Math.floor(milestoneTarget * 0.45));
-        const maxOrd = Math.max(minOrd + 1, Math.round(milestoneTarget * 1.25));
-        milestoneValue = Math.round(minOrd + perf * (maxOrd - minOrd));
+        const maxOrd = Math.max(minOrd + 1, Math.round(milestoneTarget * 1.15));
+        milestoneValue = Math.round(minOrd + skewed * (maxOrd - minOrd));
         break;
       }
       case 'clearObstacles': {
+        const skewed = Math.pow(perf, 1.35);
         const minObs = Math.max(1, Math.floor(milestoneTarget * 0.45));
-        const maxObs = Math.max(minObs + 1, Math.round(milestoneTarget * 1.3));
-        milestoneValue = Math.round(minObs + perf * (maxObs - minObs));
+        const maxObs = Math.max(minObs + 1, Math.round(milestoneTarget * 1.15));
+        milestoneValue = Math.round(minObs + skewed * (maxObs - minObs));
         break;
       }
       case 'tier': {
@@ -1512,10 +1547,16 @@ export function settleCupRewardsIfNeeded(params: {
     });
     const finalRank = snap.selfRow?.rank ?? null;
     const bestPoints = snap.selfRow?.totalPoints ?? 0;
-    const earnedRewardIds = ['wk_cup_participant'];
-    if (finalRank !== null && finalRank <= 3) {
-      earnedRewardIds.unshift('wk_cup_top3');
-    }
+    const eventDef = WEEKEND_EVENTS_BY_ID[sample.eventId];
+    const rewardTable = eventDef
+      ? WEEKEND_CUP_REWARD_TABLES[eventDef.rewardTableId]
+      : undefined;
+    const isTop3 = finalRank !== null && finalRank <= 3;
+    const earnedRewardIds = rewardTable
+      ? [...(isTop3 ? rewardTable.top3 : rewardTable.participant)]
+      : isTop3
+        ? ['wk_cup_top3', 'wk_cup_participant']
+        : ['wk_cup_participant'];
 
     const existingIdx = claimIdxByKey.get(key);
     if (existingIdx === undefined) {
