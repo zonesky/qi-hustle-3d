@@ -46,6 +46,7 @@ import {
   STORAGE_KEY,
   type GameSliceCreator,
   type GameStoreState,
+  applyInRunRepeatableGold,
   buildClearedBoardPatch,
   buildMetaRetentionFromState,
   checkImmediateSettlement,
@@ -880,7 +881,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
     if (state.phase !== 'IDLE') return;
 
     if (state.pendingStreetRewards.length > 0) {
-      let nextGold = state.shopGold;
+      let streetGoldGain = 0;
       let nextFever = state.feverCharge;
       let nextScore = state.stageScore;
       let nextCount = state.streetEventsTriggeredToday;
@@ -891,7 +892,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
         applied = true;
         nextCount += 1;
         if (rewardType === 'thief') {
-          nextGold += 2;
+          streetGoldGain += 2;
           lastToast = '趕走夜市小偷！獲得 +2 零用錢';
         } else {
           nextFever = Math.min(100, nextFever + 20);
@@ -906,9 +907,10 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
             : 'sfx_store_chime'
         );
       }
+      const goldPatch = applyInRunRepeatableGold(state, streetGoldGain);
       set({
         pendingStreetRewards: [],
-        shopGold: nextGold,
+        ...goldPatch,
         feverCharge: nextFever,
         stageScore: nextScore,
         streetEventsTriggeredToday: nextCount,
@@ -1121,8 +1123,9 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
     const nextCount = state.streetEventsTriggeredToday + 1;
     if (type === 'thief') {
       audioManager.playSfx('sfx_coin_cascade');
+      const goldPatch = applyInRunRepeatableGold(state, 2);
       set({
-        shopGold: state.shopGold + 2,
+        ...goldPatch,
         streetEventsTriggeredToday: nextCount,
         lastActionToast: '趕走夜市小偷！獲得 +2 零用錢',
       });

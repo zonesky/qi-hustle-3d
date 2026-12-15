@@ -1194,6 +1194,32 @@ export function loadRestoredMainPhasePatch(): Partial<GameStoreState> | null {
   return null;
 }
 
+export function isWeekendGoldTrackedMode(mode: GameStoreState['activeRunMode']): boolean {
+  return mode === 'weekend_practice' || mode === 'weekend_advance';
+}
+
+/**
+ * S4/T1: Route in-run repeatable gold gains (street events, errands, recycle, etc.)
+ * into weekendRepeatableGoldThisRun during weekend_practice & weekend_advance so daily cap,
+ * advance win-only rules, and parked-run restore behave consistently.
+ */
+export function applyInRunRepeatableGold(
+  state: Pick<GameStoreState, 'activeRunMode' | 'shopGold' | 'weekendRepeatableGoldThisRun'>,
+  goldGain: number
+): { shopGold: number; weekendRepeatableGoldThisRun: number } {
+  const safeGain = Math.max(0, Math.floor(goldGain));
+  if (isWeekendGoldTrackedMode(state.activeRunMode)) {
+    return {
+      shopGold: state.shopGold,
+      weekendRepeatableGoldThisRun: (state.weekendRepeatableGoldThisRun ?? 0) + safeGain,
+    };
+  }
+  return {
+    shopGold: state.shopGold + safeGain,
+    weekendRepeatableGoldThisRun: state.weekendRepeatableGoldThisRun ?? 0,
+  };
+}
+
 /**
  * B1: Clean empty-board patch used after a weekend run settles when no parked main run exists,
  * guaranteeing the settled weekend board cannot be continued or settled into main leaderboard.
@@ -1207,6 +1233,7 @@ export function buildClearedBoardPatch(): Partial<GameStoreState> {
     advanceStartDateTaipei: null,
     weekendRepeatableGoldThisRun: 0,
     weekendMilestoneGoldThisRun: 0,
+    pendingStreetRewards: [],
     pendingPostWeekendRestore: null,
     activeCupSession: null,
     board: [],
@@ -1582,6 +1609,7 @@ export function buildSettlementPatch(
       pendingPostWeekendRestore,
       weekendRepeatableGoldThisRun: 0,
       weekendMilestoneGoldThisRun: 0,
+      pendingStreetRewards: [],
       activeEpisode: null,
       dialogueLineIndex: 0,
       activeJokerHighlightIndex: null,
@@ -1757,6 +1785,7 @@ export function buildSettlementPatch(
       pendingPostWeekendRestore,
       weekendRepeatableGoldThisRun: 0,
       weekendMilestoneGoldThisRun: 0,
+      pendingStreetRewards: [],
       activeEpisode: clearEp ?? null,
       dialogueLineIndex: 0,
       activeJokerHighlightIndex: null,

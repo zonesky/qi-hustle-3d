@@ -555,6 +555,13 @@ async function main() {
     localStorage: mockLocalStorage,
     setTimeout,
     clearTimeout,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  (globalThis as unknown as { document?: unknown }).document = {
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    hidden: false,
   };
 
   function resetStoreForIntegration(overrides: Partial<ReturnType<typeof useGameStore.getState>> = {}) {
@@ -568,6 +575,7 @@ async function main() {
       advanceStartDateTaipei: null,
       weekendRepeatableGoldThisRun: 0,
       weekendMilestoneGoldThisRun: 0,
+      pendingStreetRewards: [],
       pendingPostWeekendRestore: null,
       activeCupSession: null,
       pendingWeekendGossipReward: null,
@@ -1828,6 +1836,172 @@ async function main() {
     const satRollback = computeCappedPracticeReward(wp, '2026-12-19', capGold, 0);
     assert.equal(satRollback.goldAwarded, 0, 'Clock rollback to Saturday must NOT reset Saturday practice cap');
     assert.equal(satRollback.capReached, true);
+  });
+
+  // 31. T1: Street event thief gold (direct & pendingStreetRewards flush) and recycle gold routed through weekendRepeatableGoldThisRun
+  await test('Store T1: Street event gold respects practice cap, advance loss forfeit, and parked/unparked consistency', () => {
+    const sat = new Date('2026-12-19T18:00:00+08:00');
+    setClockForTest(() => new Date(sat.getTime()));
+
+    const exhaustedWeekend = {
+      ...createDefaultWeekendProgress(),
+      practiceDaily: {
+        dateTaipei: '2026-12-19',
+        goldEarned: WEEKEND_TUNING.practiceDailyRewardCap.gold,
+        scoreEarned: 0,
+        runsRewarded: WEEKEND_TUNING.practiceDailyRewardCap.runs,
+      },
+      practiceDailyByDate: {
+        '2026-12-19': {
+          dateTaipei: '2026-12-19',
+          goldEarned: WEEKEND_TUNING.practiceDailyRewardCap.gold,
+          scoreEarned: 0,
+          runsRewarded: WEEKEND_TUNING.practiceDailyRewardCap.runs,
+        },
+      },
+    };
+
+    // (a) Practice cap exhausted (no parked run) + street thief x2 (1 direct, 1 pending flush) -> shopGold unchanged
+    resetStoreForIntegration({ shopGold: 50, weekend: exhaustedWeekend });
+    assert.equal(useGameStore.getState().startWeekendPracticeRun(2, sat), true);
+    useGameStore.getState().triggerStreetEventReward('thief');
+    assert.equal(useGameStore.getState().shopGold, 50, 'Direct street thief in practice must not bypass to shopGold');
+    assert.equal(useGameStore.getState().weekendRepeatableGoldThisRun, 2);
+    // Queue second thief while non-IDLE, then flushPendingQueue
+    useGameStore.setState({ phase: 'RESOLVING' });
+    useGameStore.getState().triggerStreetEventReward('thief');
+    assert.equal(useGameStore.getState().pendingStreetRewards.length, 1);
+    useGameStore.setState({ phase: 'IDLE' });
+    useGameStore.getState().flushPendingQueue();
+    assert.equal(useGameStore.getState().shopGold, 50, 'Pending street thief flush must not bypass to shopGold');
+    assert.equal(useGameStore.getState().weekendRepeatableGoldThisRun, 4);
+    useGameStore.setState(buildSettlementPatch(useGameStore.getState(), true));
+    assert.equal(useGameStore.getState().shopGold, 50, 'Exhausted practice cap + street thief x2 must leave shopGold unchanged');
+    useGameStore.getState().dismissPracticeSettlement();
+
+    // (b) Practice cap exhausted WITH parked main run (shopGold=80) + street thief x2 -> restored shopGold unchanged (80)
+    resetStoreForIntegration({
+      shopGold: 80,
+      day: 2,
+      licenseId: 'license_shaker',
+      board: [[{ row: 0, col: 0, terrain: 'NORMAL', obstacle: 'NONE', itemId: 'tea_1', isLocked: false }]],
+      rows: 1,
+      cols: 1,
+      weekend: exhaustedWeekend,
+    });
+    assert.equal(useGameStore.getState().startWeekendPracticeRun(2, sat), true);
+    useGameStore.getState().triggerStreetEventReward('thief');
+    useGameStore.getState().triggerStreetEventReward('thief');
+    assert.equal(useGameStore.getState().weekendRepeatableGoldThisRun, 4);
+    useGameStore.setState(buildSettlementPatch(useGameStore.getState(), true));
+    assert.equal(useGameStore.getState().shopGold, 80, 'Exhausted practice cap + parked run + street thief x2 must leave shopGold at 80');
+    useGameStore.getState().dismissPracticeSettlement();
+
+    // (c) Practice cap NOT exhausted: parked (shopGold=80) vs unparked (shopGold=80) yield identical +4 gold delta on loss
+    resetStoreForIntegration({ shopGold: 80 });
+    assert.equal(useGameStore.getState().startWeekendPracticeRun(2, sat), true);
+    useGameStore.getState().triggerStreetEventReward('thief');
+    useGameStore.getState().triggerStreetEventReward('thief');
+    useGameStore.setState(buildSettlementPatch(useGameStore.getState(), false));
+    const unparkedPracticeGold = useGameStore.getState().shopGold;
+    assert.equal(unparkedPracticeGold, 84, 'Unparked practice with remaining cap credits +4 street thief gold');
+    useGameStore.getState().dismissPracticeSettlement();
+
+    resetStoreForIntegration({
+      shopGold: 80,
+      day: 2,
+      licenseId: 'license_shaker',
+      board: [[{ row: 0, col: 0, terrain: 'NORMAL', obstacle: 'NONE', itemId: 'tea_1', isLocked: false }]],
+      rows: 1,
+      cols: 1,
+    });
+    assert.equal(useGameStore.getState().startWeekendPracticeRun(2, sat), true);
+    useGameStore.getState().triggerStreetEventReward('thief');
+    useGameStore.getState().triggerStreetEventReward('thief');
+    useGameStore.setState(buildSettlementPatch(useGameStore.getState(), false));
+    assert.equal(
+      useGameStore.getState().shopGold,
+      unparkedPracticeGold,
+      'Parked practice with remaining cap must match unparked street thief gold (+4 -> 84)'
+    );
+    useGameStore.getState().dismissPracticeSettlement();
+
+    // (d) Advance loss (unparked & parked) forfeits street thief x2 gold
+    resetStoreForIntegration({ shopGold: 100, highestClearDay: 2 });
+    assert.equal(useGameStore.getState().startWeekendAdvanceRun(sat), true);
+    useGameStore.setState({ phase: 'IDLE' });
+    useGameStore.getState().triggerStreetEventReward('thief');
+    useGameStore.setState({ phase: 'RESOLVING' });
+    useGameStore.getState().triggerStreetEventReward('thief');
+    useGameStore.setState({ phase: 'IDLE' });
+    useGameStore.getState().flushPendingQueue();
+    assert.equal(useGameStore.getState().weekendRepeatableGoldThisRun, 4);
+    useGameStore.setState(buildSettlementPatch(useGameStore.getState(), false));
+    assert.equal(useGameStore.getState().shopGold, 100, 'Advance loss (unparked) must NOT retain street thief gold');
+    useGameStore.getState().dismissPracticeSettlement();
+
+    resetStoreForIntegration({
+      shopGold: 100,
+      highestClearDay: 2,
+      day: 2,
+      licenseId: 'license_shaker',
+      board: [[{ row: 0, col: 0, terrain: 'NORMAL', obstacle: 'NONE', itemId: 'tea_1', isLocked: false }]],
+      rows: 1,
+      cols: 1,
+    });
+    assert.equal(useGameStore.getState().startWeekendAdvanceRun(sat), true);
+    useGameStore.setState({ phase: 'IDLE' });
+    useGameStore.getState().triggerStreetEventReward('thief');
+    useGameStore.getState().triggerStreetEventReward('thief');
+    useGameStore.setState(buildSettlementPatch(useGameStore.getState(), false));
+    assert.equal(useGameStore.getState().shopGold, 100, 'Advance loss (parked) must NOT retain street thief gold');
+    useGameStore.getState().dismissPracticeSettlement();
+
+    // (e) Advance win (unparked & parked) both preserve exact +4 street thief x2 gold
+    resetStoreForIntegration({ shopGold: 100, highestClearDay: 2 });
+    assert.equal(useGameStore.getState().startWeekendAdvanceRun(sat), true);
+    useGameStore.setState({ phase: 'IDLE', stageScore: useGameStore.getState().targetScore + 100, stepsLeft: 2 });
+    useGameStore.setState(buildSettlementPatch(useGameStore.getState(), true));
+    const unparkedAdvanceBaseWinGold = useGameStore.getState().shopGold;
+
+    resetStoreForIntegration({ shopGold: 100, highestClearDay: 2 });
+    assert.equal(useGameStore.getState().startWeekendAdvanceRun(sat), true);
+    useGameStore.setState({ phase: 'IDLE', stageScore: useGameStore.getState().targetScore + 100, stepsLeft: 2 });
+    useGameStore.getState().triggerStreetEventReward('thief');
+    useGameStore.getState().triggerStreetEventReward('thief');
+    useGameStore.setState(buildSettlementPatch(useGameStore.getState(), true));
+    assert.equal(
+      useGameStore.getState().shopGold - unparkedAdvanceBaseWinGold,
+      4,
+      'Advance win (unparked) must credit exact +4 street thief x2 gold'
+    );
+
+    const parkedBase = {
+      shopGold: 100,
+      highestClearDay: 2,
+      day: 2,
+      licenseId: 'license_shaker' as const,
+      board: [[{ row: 0, col: 0, terrain: 'NORMAL' as const, obstacle: 'NONE' as const, itemId: 'tea_1', isLocked: false }]],
+      rows: 1,
+      cols: 1,
+    };
+    resetStoreForIntegration(parkedBase);
+    assert.equal(useGameStore.getState().startWeekendAdvanceRun(sat), true);
+    useGameStore.setState({ phase: 'IDLE', stageScore: useGameStore.getState().targetScore + 100, stepsLeft: 2 });
+    useGameStore.setState(buildSettlementPatch(useGameStore.getState(), true));
+    const parkedAdvanceBaseWinGold = useGameStore.getState().shopGold;
+
+    resetStoreForIntegration(parkedBase);
+    assert.equal(useGameStore.getState().startWeekendAdvanceRun(sat), true);
+    useGameStore.setState({ phase: 'IDLE', stageScore: useGameStore.getState().targetScore + 100, stepsLeft: 2 });
+    useGameStore.getState().triggerStreetEventReward('thief');
+    useGameStore.getState().triggerStreetEventReward('thief');
+    useGameStore.setState(buildSettlementPatch(useGameStore.getState(), true));
+    assert.equal(
+      useGameStore.getState().shopGold - parkedAdvanceBaseWinGold,
+      4,
+      'Advance win (parked) must credit exact +4 street thief x2 gold'
+    );
   });
 
   setClockForTest(null);
