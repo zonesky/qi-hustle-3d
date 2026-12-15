@@ -24,7 +24,7 @@ import type { DifficultyBand } from '../types/season';
 import { shuffleArray } from './prng';
 import { clampTierToBand, currentSeasonId, featureGate, isDifficultyBand } from './season';
 
-export const CURRENT_RUN_SCHEMA_VERSION = 6;
+export const CURRENT_RUN_SCHEMA_VERSION = 7;
 
 const PHASE1_SET = new Set<string>(PHASE1_LICENSE_IDS);
 const PHASE2_SET = new Set<string>(PHASE2_LICENSE_IDS);
@@ -439,6 +439,7 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
 
   if (
     snap.schemaVersion === CURRENT_RUN_SCHEMA_VERSION ||
+    snap.schemaVersion === 6 ||
     snap.schemaVersion === 5 ||
     snap.schemaVersion === 4 ||
     snap.schemaVersion === 3
@@ -476,6 +477,19 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
           ? Math.max(0, Math.floor(snap.darkDeliveryStepBonusesThisRun))
           : 0,
       cheerCupTriggeredForStreak: Boolean(snap.cheerCupTriggeredForStreak),
+      currentRunId:
+        typeof snap.currentRunId === 'string' && snap.currentRunId.length > 0
+          ? snap.currentRunId
+          : `migrated-run-${snap.updatedAt ?? Date.now()}`,
+      ordersDeliveredThisStage:
+        typeof snap.ordersDeliveredThisStage === 'number' &&
+        Number.isFinite(snap.ordersDeliveredThisStage)
+          ? Math.max(0, Math.floor(snap.ordersDeliveredThisStage))
+          : 0,
+      stepTickCount:
+        typeof snap.stepTickCount === 'number' && Number.isFinite(snap.stepTickCount)
+          ? Math.max(0, Math.floor(snap.stepTickCount))
+          : 0,
     };
   }
 
@@ -501,6 +515,9 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
       seasonIdAtDayStart: fallbackSeasonId,
       darkDeliveryStepBonusesThisRun: 0,
       cheerCupTriggeredForStreak: false,
+      currentRunId: `migrated-run-${snap.updatedAt ?? 0}`,
+      ordersDeliveredThisStage: 0,
+      stepTickCount: 0,
     };
   }
 
@@ -518,6 +535,9 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
       orderRefreshesLeft: snap.orderRefreshesLeft ?? mods.freeOrderRefreshesPerStage ?? 0,
       darkDeliveryStepBonusesThisRun: 0,
       cheerCupTriggeredForStreak: false,
+      currentRunId: `migrated-run-${snap.updatedAt ?? 0}`,
+      ordersDeliveredThisStage: 0,
+      stepTickCount: 0,
     };
   }
 

@@ -704,8 +704,8 @@ function test11_EloCalculationAndBandIsolation() {
 }
 
 function test12_SchemaMigrationAndCorruptActiveRace() {
-  // ActiveRunSnapshot v5 -> v6
-  assert.equal(CURRENT_RUN_SCHEMA_VERSION, 6);
+  // ActiveRunSnapshot v5 -> CURRENT_RUN_SCHEMA_VERSION (>= 6)
+  assert.ok(CURRENT_RUN_SCHEMA_VERSION >= 6);
   const v5Snap = {
     schemaVersion: 5,
     board: [],
@@ -719,7 +719,7 @@ function test12_SchemaMigrationAndCorruptActiveRace() {
   };
   const m1 = migrateRunSnapshot(v5Snap);
   assert.ok(m1);
-  assert.equal(m1.schemaVersion, 6);
+  assert.equal(m1.schemaVersion, CURRENT_RUN_SCHEMA_VERSION);
   const m2 = migrateRunSnapshot(m1);
   assert.deepEqual(m1, m2, 'Run snapshot migration must be idempotent');
 

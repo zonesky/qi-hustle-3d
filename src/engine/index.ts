@@ -201,3 +201,28 @@ export {
   settleRaceState,
   type GeneratedCpuTimeline,
 } from './race';
+
+export {
+  LEADERBOARD_SCHEMA_VERSION,
+  resolveSeasonIdForTimestamp,
+  computeRunPoints,
+  isRunEligibleForBoard,
+  sanitizeRunRecord,
+  aggregateSeasonEntry,
+  generateNpcCandidates,
+  buildRankedBoardSnapshot,
+  computeDisplayRankStats,
+  evaluateMonthlyRewards,
+  pruneOldLeaderboardRuns,
+  detectClockRollback,
+  createDefaultLeaderboardSaveState,
+  migrateLeaderboardSaveState,
+  recordRunInLeaderboardState,
+  settleLeaderboardSeasonsIfNeeded,
+  buildBoardSnapshotFromState,
+  markClaimRewarded,
+  LocalLeaderboardService,
+  type DisplayRankStats,
+  type RankCandidate,
+  type LocalLeaderboardServiceOptions,
+} from './leaderboard';

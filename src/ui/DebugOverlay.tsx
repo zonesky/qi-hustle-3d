@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { JOKERS } from '../data';
+import { JOKERS, LEADERBOARD_WORLDVIEW_COPY } from '../data';
 import { setClockForTest } from '../engine';
 import { useGameStore } from '../store/useGameStore';
 import type { DebugJumpTargetId } from '../types/debug';
@@ -43,6 +43,10 @@ export function DebugOverlay({ open, onClose }: DebugOverlayProps) {
   const debugAddJoker = useGameStore((s) => s.debugAddJoker);
   const debugSpawnItem = useGameStore((s) => s.debugSpawnItem);
   const debugClearSave = useGameStore((s) => s.debugClearSave);
+  const openLeaderboardModal = useGameStore((s) => s.openLeaderboardModal);
+  const debugInjectPreviousSeasonLeaderboard = useGameStore(
+    (s) => s.debugInjectPreviousSeasonLeaderboard
+  );
 
   useEffect(() => {
     const runJump = (targetId: DebugJumpTargetId) => {
@@ -152,11 +156,35 @@ export function DebugOverlay({ open, onClose }: DebugOverlayProps) {
             </button>
             <button
               type="button"
+              onClick={() => {
+                onClose();
+                openLeaderboardModal('season');
+              }}
+              className="cursor-pointer rounded-xl border border-[#4A3525] bg-[#FFF3C4] px-2.5 py-1.5 font-bold"
+            >
+              開啟宗門打工檢定榜
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                debugInjectPreviousSeasonLeaderboard();
+              }}
+              className="cursor-pointer rounded-xl border border-[#4A3525] bg-[#FFE0B5] px-2.5 py-1.5 font-bold"
+            >
+              注入上月榜單並觸發月結算
+            </button>
+            <button
+              type="button"
               onClick={debugClearSave}
               className="cursor-pointer rounded-xl border border-[#4A3525] bg-[#F7A072] px-2.5 py-1.5 font-black"
+              title={LEADERBOARD_WORLDVIEW_COPY.resetWarningNote}
             >
-              清除存檔重置
+              清除存檔重置（含檢定榜稱號）
             </button>
+            <p className="text-xs leading-snug text-[#8C5E35]">
+              {LEADERBOARD_WORLDVIEW_COPY.resetWarningNote}
+            </p>
           </div>
         </div>
       </div>

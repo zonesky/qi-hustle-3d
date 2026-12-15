@@ -14,6 +14,8 @@ import { WorldAnchorsOverlay } from './ui/WorldAnchorsOverlay';
 import { DayGuideModal } from './ui/modals/DayGuideModal';
 import { DialogueModal } from './ui/modals/DialogueModal';
 import { GachaDressingModal } from './ui/modals/GachaDressingModal';
+import { LeaderboardModal } from './ui/modals/LeaderboardModal';
+import { LeaderboardSettleModal } from './ui/modals/LeaderboardSettleModal';
 import { RaceModal } from './ui/modals/RaceModal';
 import { RecipeBookModal } from './ui/modals/RecipeBookModal';
 import { SeasonSelectModal } from './ui/modals/SeasonSelectModal';
@@ -363,6 +365,8 @@ export function App() {
       <StageSettleModal />
       <ShopModal />
       <GachaDressingModal />
+      <LeaderboardModal />
+      <LeaderboardSettleModal />
       <RaceModal />
       <RecipeBookModal />
       <DayGuideModal />

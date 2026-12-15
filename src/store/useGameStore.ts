@@ -19,6 +19,7 @@ import {
   type SettlementSummary,
   computeBoardHint,
   extractBoardItemIds,
+  generateRunId,
   getEffectiveSpawners,
   loadCoachCompletedDays,
   loadMetaRetention,
@@ -29,6 +30,7 @@ import { createBoardSlice } from './slices/boardSlice';
 import { createEconomySlice } from './slices/economySlice';
 import { createDebugSlice } from './slices/debugSlice';
 import { createRaceSlice } from './slices/raceSlice';
+import { createLeaderboardSlice } from './slices/leaderboardSlice';
 import { audioManager } from '../audio/audioManager';
 
 export type { GameStoreState, InspectTarget, SettlementSummary };
@@ -117,6 +119,11 @@ export const useGameStore = create<GameStoreState>((...args) => ({
   raceSelectedOrderId: null,
   showRaceModal: false,
   showRaceShop: false,
+  leaderboard: initMeta.leaderboard,
+  showLeaderboardModal: false,
+  leaderboardDefaultTab: 'season',
+  showLeaderboardSettleModal: false,
+  pendingLeaderboardClaimSeasonId: null,
 
   pendingQueue: [],
   pendingStreetRewards: [],
@@ -150,6 +157,8 @@ export const useGameStore = create<GameStoreState>((...args) => ({
   feverRemainingMs: 0,
   feverFreeSpawnsLeft: 0,
   stepTickCount: 0,
+  currentRunId: generateRunId(),
+  ordersDeliveredThisStage: 0,
   lastActionToast: null,
   lastMergeFx: null,
   iceSpreadAnim: null,
@@ -167,4 +176,5 @@ export const useGameStore = create<GameStoreState>((...args) => ({
   ...createEconomySlice(...args),
   ...createDebugSlice(...args),
   ...createRaceSlice(...args),
+  ...createLeaderboardSlice(...args),
 }));

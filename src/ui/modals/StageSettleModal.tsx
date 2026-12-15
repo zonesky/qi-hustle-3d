@@ -1,6 +1,11 @@
-import { Sparkles } from 'lucide-react';
+import { Sparkles, Trophy } from 'lucide-react';
 import { audioManager } from '../../audio';
-import { LICENSES_BY_ID, getAssetEntry, shouldRenderRealAsset } from '../../data';
+import {
+  LEADERBOARD_BAND_PLAQUES,
+  LICENSES_BY_ID,
+  getAssetEntry,
+  shouldRenderRealAsset,
+} from '../../data';
 import { formatCompactNumber } from '../../engine';
 import { useGameStore } from '../../store/useGameStore';
 
@@ -9,6 +14,7 @@ export function StageSettleModal() {
   const settlement = useGameStore((s) => s.settlement);
   const proceedToShop = useGameStore((s) => s.proceedToShop);
   const restartRun = useGameStore((s) => s.restartRun);
+  const openLeaderboardModal = useGameStore((s) => s.openLeaderboardModal);
 
   if (phase !== 'STAGE_SETTLE' || !settlement) return null;
 
@@ -21,7 +27,8 @@ export function StageSettleModal() {
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#362519]/50 p-4 backdrop-blur-[2px]">
       <div
         data-testid="stage-settle-modal"
-        className="ui-modal-scale flex max-h-[92dvh] w-full max-w-md flex-col items-center overflow-y-auto rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-5 text-[#4A3525] shadow-[0_10px_0_#4A3525] sm:p-6"
+        style={{ maxHeight: 'calc(90dvh / var(--ui-scale))' }}
+        className="ui-modal-scale flex w-full max-w-md flex-col items-center overflow-y-auto rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-5 text-[#4A3525] shadow-[0_10px_0_#4A3525] sm:p-6"
       >
         <div className="mb-2 flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border-2 border-[#4A3525] bg-[#F5E6D3]">
           {shouldRenderRealAsset(iconEntry) ? (
@@ -88,6 +95,54 @@ export function StageSettleModal() {
             <span>+{settlement.totalGoldEarned} 🪙</span>
           </div>
         </div>
+
+        {/* Leaderboard Paper Slip (§8.1: entered best-12 vs not-entered + rank change) */}
+        {settlement.leaderboardSummary && (() => {
+          const lb = settlement.leaderboardSummary;
+          const bandPlaque = LEADERBOARD_BAND_PLAQUES[lb.band];
+          const deltaLabel =
+            lb.rankDelta > 0
+              ? `↑${lb.rankDelta}`
+              : lb.rankDelta < 0
+                ? `↓${Math.abs(lb.rankDelta)}`
+                : '持平';
+          return (
+            <div
+              data-testid="leaderboard-settle-slip"
+              className="mt-3 w-full rounded-2xl border-2 border-[#4A3525] bg-[#FFF3C4] px-3.5 py-2.5 text-left shadow-[0_3px_0_#4A3525] tabular-nums"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-black text-[#4A3525] sm:text-sm">
+                  <Trophy className="h-4 w-4 shrink-0 text-[#B86A1E]" />
+                  <span>本局榜分 +{lb.runPoints.toLocaleString('en-US')}</span>
+                </div>
+                <button
+                  type="button"
+                  data-testid="settle-open-leaderboard-btn"
+                  onClick={() => {
+                    audioManager.playSfx('sfx_ui_click');
+                    openLeaderboardModal('season');
+                  }}
+                  className="cursor-pointer rounded-lg border border-[#4A3525] bg-[#FFF8EE] px-2 py-0.5 text-xs font-black text-[#4A3525]"
+                >
+                  看{bandPlaque.plaqueName}
+                </button>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-xs font-bold text-[#6E4C32]">
+                {lb.enteredBest12 ? (
+                  <span data-testid="lb-settle-slip-status" className="font-black text-[#4A3525]">
+                    本季第 {lb.rankAfter ?? '—'} 名（{deltaLabel}）· 已入最佳 {lb.bestRunsCap} 局
+                  </span>
+                ) : (
+                  <span data-testid="lb-settle-slip-status" className="font-black text-[#8C522B]">
+                    未進本季最佳 {lb.bestRunsCap} 局（目前第 {lb.rankAfter ?? '—'} 名）
+                  </span>
+                )}
+                <span>歸屬 {lb.seasonId}</span>
+              </div>
+            </div>
+          );
+        })()}
 
         <button
           type="button"
