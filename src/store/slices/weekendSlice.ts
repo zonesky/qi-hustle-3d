@@ -76,11 +76,26 @@ function hasActiveWeekendRun(state: GameStoreState): boolean {
   );
 }
 
+function hasPendingWeekendSettlement(state: GameStoreState): boolean {
+  return (
+    state.lastCupSettlement !== null ||
+    state.pendingPostWeekendRestore !== null ||
+    (state.settlement !== null &&
+      (Boolean(state.settlement.isWeekendPractice) || Boolean(state.settlement.isWeekendAdvance)))
+  );
+}
+
 export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => ({
   openWeekendMarket: () => {
     const cur = get();
-    if (cur.activeRunMode === 'weekend_cup' && hasActiveWeekendRun(cur)) {
-      set({ lastActionToast: '競速盃進行中，請先完成或結算本局再回到市集！' });
+    // S5: Block opening market during ANY active weekend run (cup, practice, or advance)
+    if (hasActiveWeekendRun(cur)) {
+      set({
+        lastActionToast:
+          cur.activeRunMode === 'weekend_cup'
+            ? '競速盃進行中，請先完成或結算本局再回到市集！'
+            : '週末練習／推進進行中，請先完成或結算本局再回到市集！',
+      });
       return;
     }
     const cal = getCalendarState();
@@ -149,8 +164,12 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
 
   startWeekendCupRun: (now) => {
     const cur = get();
-    if (hasActiveWeekendRun(cur)) {
-      set({ lastActionToast: '目前已有進行中的週末局，請先完成或結算本局！' });
+    if (hasActiveWeekendRun(cur) || hasPendingWeekendSettlement(cur)) {
+      set({
+        lastActionToast: hasPendingWeekendSettlement(cur)
+          ? '請先關閉目前週末結算視窗，再開始下一局！'
+          : '目前已有進行中的週末局，請先完成或結算本局！',
+      });
       return false;
     }
     const cal = getCalendarState(now);
@@ -252,6 +271,9 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
       activeRunMode: 'weekend_cup',
       activeWeekendId: cal.weekendId,
       activeWeekendEventId: eventDef.eventId,
+      weekendRepeatableGoldThisRun: 0,
+      weekendMilestoneGoldThisRun: 0,
+      pendingPostWeekendRestore: null,
       activeCupSession: cupSession,
       weekend: nextWeekend,
       showWeekendMarket: false,
@@ -328,7 +350,14 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
       abandoned: options?.abandoned,
     });
     set(patch);
-    return (patch.lastCupSettlement?.record as CupRecord | undefined) ?? null;
+    const record = (patch.lastCupSettlement?.record as CupRecord | undefined) ?? null;
+    if (record && !options?.abandoned && !patch.lastCupSettlement?.isPracticeAttempt) {
+      // Auto-flush cupOutbox asynchronously on the next microtask (preserving immediate enqueue semantics)
+      Promise.resolve().then(() => {
+        void get().flushLeaderboardOutbox();
+      });
+    }
+    return record;
   },
 
   dismissCupSettlement: () => {
@@ -339,17 +368,33 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
   },
 
   dismissPracticeSettlement: () => {
+    const cur = get();
+    // S5: Never clear a main-mode settlement
+    if (
+      !cur.settlement ||
+      (!cur.settlement.isWeekendPractice && !cur.settlement.isWeekendAdvance)
+    ) {
+      return;
+    }
+    // S2: Restore the parked main phase / main settlement / starter_select cleanly
+    const restore = cur.pendingPostWeekendRestore;
     set({
-      settlement: null,
-      phase: 'IDLE',
+      settlement: restore?.settlement ?? null,
+      phase: restore?.phase ?? 'IDLE',
+      showStarterSelect: restore?.showStarterSelect ?? false,
+      pendingPostWeekendRestore: null,
       showWeekendMarket: getCalendarState().isWeekend,
     });
   },
 
   startWeekendPracticeRun: (practiceDay, now) => {
     const cur = get();
-    if (hasActiveWeekendRun(cur)) {
-      set({ lastActionToast: '目前已有進行中的週末局，請先完成或結算本局！' });
+    if (hasActiveWeekendRun(cur) || hasPendingWeekendSettlement(cur)) {
+      set({
+        lastActionToast: hasPendingWeekendSettlement(cur)
+          ? '請先關閉目前週末結算視窗，再開始下一局！'
+          : '目前已有進行中的週末局，請先完成或結算本局！',
+      });
       return false;
     }
     if (!WEEKEND_TUNING.practiceEnabled) {
@@ -438,6 +483,9 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
       activeWeekendEventId: sched.event?.eventId ?? null,
       practiceStartDateTaipei: cal.dateTaipei,
       advanceStartDateTaipei: null,
+      weekendRepeatableGoldThisRun: 0,
+      weekendMilestoneGoldThisRun: 0,
+      pendingPostWeekendRestore: null,
       activeCupSession: null,
       weekend: nextWeekend,
       showWeekendMarket: false,
@@ -504,8 +552,12 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
 
   startWeekendAdvanceRun: (now) => {
     const cur = get();
-    if (hasActiveWeekendRun(cur)) {
-      set({ lastActionToast: '已有進行中的週末局，請繼續完成或結算本局！' });
+    if (hasActiveWeekendRun(cur) || hasPendingWeekendSettlement(cur)) {
+      set({
+        lastActionToast: hasPendingWeekendSettlement(cur)
+          ? '請先關閉目前週末結算視窗，再開始下一局！'
+          : '已有進行中的週末局，請繼續完成或結算本局！',
+      });
       return false;
     }
     const cal = getCalendarState(now);
@@ -603,6 +655,9 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
       activeWeekendEventId: sched.event?.eventId ?? null,
       practiceStartDateTaipei: null,
       advanceStartDateTaipei: cal.dateTaipei,
+      weekendRepeatableGoldThisRun: 0,
+      weekendMilestoneGoldThisRun: 0,
+      pendingPostWeekendRestore: null,
       activeCupSession: null,
       weekend: nextWeekend,
       showWeekendMarket: false,

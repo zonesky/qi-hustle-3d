@@ -234,6 +234,9 @@ export {
 export {
   WEEKEND_EPOCH_SATURDAY,
   parseYmdToUtcMs,
+  isValidYmdDate,
+  isWeekendSaturdayId,
+  isDateInWeekend,
   addDaysToYmd,
   addWeeksToWeekendId,
   getWeekendWeekOffset,

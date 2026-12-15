@@ -365,6 +365,22 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
         ? state.feverCharge
         : Math.min(100, state.feverCharge + orderFeverGain + orderCheerFever);
 
+    const isWeekendGoldTrackedMode =
+      state.activeRunMode === 'weekend_practice' || state.activeRunMode === 'weekend_advance';
+    const repeatableGoldGain = bonusGold + errandRes.rewardGold;
+    // S4: In weekend_practice & weekend_advance, track repeatable in-run gold and one-time milestone gold
+    // separately instead of adding directly to shopGold so daily cap (practice) and win-only rules (advance)
+    // cannot be bypassed via in-run topping bonuses.
+    const nextShopGold = isWeekendGoldTrackedMode
+      ? state.shopGold
+      : state.shopGold + repeatableGoldGain + limitedOrderBonusGold;
+    const nextWeekendRepeatableGold = isWeekendGoldTrackedMode
+      ? (state.weekendRepeatableGoldThisRun ?? 0) + repeatableGoldGain
+      : state.weekendRepeatableGoldThisRun ?? 0;
+    const nextWeekendMilestoneGold = isWeekendGoldTrackedMode
+      ? (state.weekendMilestoneGoldThisRun ?? 0) + limitedOrderBonusGold
+      : state.weekendMilestoneGoldThisRun ?? 0;
+
     if (breakdown.jokerSteps.length === 0) {
       set({
         board: res.board,
@@ -384,7 +400,9 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
           : state.gachaTickets,
         activeCupSession: nextActiveCupSession,
         stepsLeft: state.stepsLeft + bonusSteps,
-        shopGold: state.shopGold + bonusGold + errandRes.rewardGold + limitedOrderBonusGold,
+        shopGold: nextShopGold,
+        weekendRepeatableGoldThisRun: nextWeekendRepeatableGold,
+        weekendMilestoneGoldThisRun: nextWeekendMilestoneGold,
         stageScore: state.stageScore + breakdown.finalScore + errandRes.rewardScore,
         ordersDeliveredThisStage: state.ordersDeliveredThisStage + 1,
         feverCharge: nextFeverCharge,
@@ -424,8 +442,16 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       darkDeliveryStepBonusesThisRun: nextDarkDeliveryStepBonuses,
       cheerCupTriggeredForStreak: nextCheerCupTriggered,
       licenseMeta: nextLicenseMeta,
+      weekend: nextWeekend,
+      gacha: nextGacha,
+      gachaTickets: state.season.band
+        ? nextGacha.tokensByBand[state.season.band] ?? state.gachaTickets
+        : state.gachaTickets,
+      activeCupSession: nextActiveCupSession,
       stepsLeft: state.stepsLeft + bonusSteps,
-      shopGold: state.shopGold + bonusGold + errandRes.rewardGold,
+      shopGold: nextShopGold,
+      weekendRepeatableGoldThisRun: nextWeekendRepeatableGold,
+      weekendMilestoneGoldThisRun: nextWeekendMilestoneGold,
       stageScore: state.stageScore + errandRes.rewardScore,
       ordersDeliveredThisStage: state.ordersDeliveredThisStage + 1,
       feverCharge: nextFeverCharge,
@@ -437,7 +463,11 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       draggingFrom: null,
       dragHoveredOrderId: null,
       selectedOrderId: null,
-      ...(errandToast ? { lastActionToast: errandToast } : {}),
+      ...(limitedOrderToast
+        ? { lastActionToast: limitedOrderToast }
+        : errandToast
+          ? { lastActionToast: errandToast }
+          : {}),
       phase: 'RESOLVING_MERGE',
       scoreAnimStage: 'BASE',
       activeJokerHighlightIndex: null,

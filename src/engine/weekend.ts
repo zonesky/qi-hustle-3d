@@ -25,6 +25,7 @@ import {
   addWeeksToWeekendId,
   getCalendarState,
   getWeekendWeekOffset,
+  isValidYmdDate,
 } from './calendar';
 import { createPrng, pickOne } from './prng';
 
@@ -42,6 +43,7 @@ export function createDefaultWeekendProgress(): WeekendProgress {
     limitedOrdersCompletedByEvent: {},
     limitedOrderMilestonesClaimed: [],
     practiceDaily: null,
+    practiceDailyByDate: {},
     weekendMainlineAdvance: {},
     ownedRewardIds: [],
   };
@@ -177,12 +179,17 @@ export function migrateWeekendProgress(
       )
     : [];
 
-  let practiceDaily: PracticeDailyLedger | null = null;
-  if (obj.practiceDaily && typeof obj.practiceDaily === 'object') {
-    const pd = obj.practiceDaily as Partial<PracticeDailyLedger>;
-    if (typeof pd.dateTaipei === 'string' && WEEKEND_ID_REGEX.test(pd.dateTaipei)) {
-      practiceDaily = {
-        dateTaipei: pd.dateTaipei,
+  const practiceDailyByDate: Record<string, PracticeDailyLedger> = {};
+  if (obj.practiceDailyByDate && typeof obj.practiceDailyByDate === 'object') {
+    const rawEntries = Object.entries(obj.practiceDailyByDate)
+      .filter(([k]) => isValidYmdDate(k))
+      .sort(([a], [b]) => b.localeCompare(a))
+      .slice(0, Math.max(2, keepWeekends * 2));
+    for (const [dateKey, rec] of rawEntries) {
+      if (!rec || typeof rec !== 'object') continue;
+      const pd = rec as Partial<PracticeDailyLedger>;
+      practiceDailyByDate[dateKey] = {
+        dateTaipei: dateKey,
         goldEarned:
           typeof pd.goldEarned === 'number' && Number.isFinite(pd.goldEarned) && pd.goldEarned >= 0
             ? Math.floor(pd.goldEarned)
@@ -199,10 +206,35 @@ export function migrateWeekendProgress(
     }
   }
 
+  let practiceDaily: PracticeDailyLedger | null = null;
+  if (obj.practiceDaily && typeof obj.practiceDaily === 'object') {
+    const pd = obj.practiceDaily as Partial<PracticeDailyLedger>;
+    if (isValidYmdDate(pd.dateTaipei)) {
+      practiceDaily = {
+        dateTaipei: pd.dateTaipei,
+        goldEarned:
+          typeof pd.goldEarned === 'number' && Number.isFinite(pd.goldEarned) && pd.goldEarned >= 0
+            ? Math.floor(pd.goldEarned)
+            : 0,
+        scoreEarned:
+          typeof pd.scoreEarned === 'number' && Number.isFinite(pd.scoreEarned) && pd.scoreEarned >= 0
+            ? Math.floor(pd.scoreEarned)
+            : 0,
+        runsRewarded:
+          typeof pd.runsRewarded === 'number' && Number.isFinite(pd.runsRewarded) && pd.runsRewarded >= 0
+            ? Math.floor(pd.runsRewarded)
+            : 0,
+      };
+      if (!practiceDailyByDate[practiceDaily.dateTaipei]) {
+        practiceDailyByDate[practiceDaily.dateTaipei] = practiceDaily;
+      }
+    }
+  }
+
   const weekendMainlineAdvance: Record<string, WeekendMainlineAdvanceRecord> = {};
   if (obj.weekendMainlineAdvance && typeof obj.weekendMainlineAdvance === 'object') {
     for (const [dateKey, rec] of Object.entries(obj.weekendMainlineAdvance)) {
-      if (!WEEKEND_ID_REGEX.test(dateKey) || !rec || typeof rec !== 'object') continue;
+      if (!isValidYmdDate(dateKey) || !rec || typeof rec !== 'object') continue;
       const r = rec as Partial<WeekendMainlineAdvanceRecord>;
       if (
         typeof r.day === 'number' &&
@@ -235,6 +267,7 @@ export function migrateWeekendProgress(
     limitedOrdersCompletedByEvent,
     limitedOrderMilestonesClaimed,
     practiceDaily,
+    practiceDailyByDate,
     weekendMainlineAdvance,
     ownedRewardIds,
   };
@@ -768,10 +801,40 @@ export function computeCappedPracticeReward(
   capReached: boolean;
   nextProgress: WeekendProgress;
 } {
-  const curLedger: PracticeDailyLedger =
+  const existingByDate = progress.practiceDailyByDate ?? {};
+  const fromMap = existingByDate[dateTaipei];
+  const fromLegacy =
     progress.practiceDaily && progress.practiceDaily.dateTaipei === dateTaipei
       ? progress.practiceDaily
-      : { dateTaipei, goldEarned: 0, scoreEarned: 0, runsRewarded: 0 };
+      : null;
+  const curLedger: PracticeDailyLedger =
+    fromMap && fromLegacy
+      ? {
+          dateTaipei,
+          goldEarned: Math.max(fromMap.goldEarned, fromLegacy.goldEarned),
+          scoreEarned: Math.max(fromMap.scoreEarned, fromLegacy.scoreEarned),
+          runsRewarded: Math.max(fromMap.runsRewarded, fromLegacy.runsRewarded),
+        }
+      : (fromMap ??
+        fromLegacy ?? { dateTaipei, goldEarned: 0, scoreEarned: 0, runsRewarded: 0 });
+
+  const buildNextProgress = (ledger: PracticeDailyLedger): WeekendProgress => {
+    const mergedMap: Record<string, PracticeDailyLedger> = {
+      ...existingByDate,
+      [dateTaipei]: ledger,
+    };
+    const keys = Object.keys(mergedMap).sort((a, b) => b.localeCompare(a));
+    const maxEntries = Math.max(2, tuning.keepWeekends * 2);
+    const prunedMap: Record<string, PracticeDailyLedger> = {};
+    for (const k of keys.slice(0, maxEntries)) {
+      prunedMap[k] = mergedMap[k];
+    }
+    return {
+      ...progress,
+      practiceDaily: ledger,
+      practiceDailyByDate: prunedMap,
+    };
+  };
 
   const cap = tuning.practiceDailyRewardCap;
   if (curLedger.runsRewarded >= cap.runs) {
@@ -779,7 +842,7 @@ export function computeCappedPracticeReward(
       goldAwarded: 0,
       scoreAwarded: 0,
       capReached: true,
-      nextProgress: { ...progress, practiceDaily: curLedger },
+      nextProgress: buildNextProgress(curLedger),
     };
   }
 
@@ -790,11 +853,13 @@ export function computeCappedPracticeReward(
 
   // B6: If nothing is awarded (e.g. lost run with 0 gold and 0 score), do not burn a rewarded run slot
   if (goldAwarded === 0 && scoreAwarded === 0) {
+    const requestedCapExhausted =
+      (rawGold > 0 && remainingGold === 0) || (rawScore > 0 && remainingScore === 0);
     return {
       goldAwarded: 0,
       scoreAwarded: 0,
-      capReached: remainingGold === 0 && remainingScore === 0,
-      nextProgress: { ...progress, practiceDaily: curLedger },
+      capReached: requestedCapExhausted || (remainingGold === 0 && remainingScore === 0),
+      nextProgress: buildNextProgress(curLedger),
     };
   }
 
@@ -809,10 +874,7 @@ export function computeCappedPracticeReward(
     goldAwarded,
     scoreAwarded,
     capReached: nextLedger.runsRewarded >= cap.runs || (remainingGold === 0 && remainingScore === 0),
-    nextProgress: {
-      ...progress,
-      practiceDaily: nextLedger,
-    },
+    nextProgress: buildNextProgress(nextLedger),
   };
 }
 

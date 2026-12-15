@@ -1139,13 +1139,16 @@ export class LocalLeaderboardService implements LeaderboardService {
     if (cur.outbox.length === 0 && cupOutbox.length === 0) {
       return { flushed: 0, remaining: 0 };
     }
-    const remaining: string[] = [];
-    const remainingCup: string[] = [];
+    const flushedIds = new Set<string>();
+    const flushedCupIds = new Set<string>();
     let flushed = 0;
 
     for (const runId of cur.outbox) {
       const record = cur.runs.find((r) => r.runId === runId);
-      if (!record) continue;
+      if (!record) {
+        flushedIds.add(runId);
+        continue;
+      }
       let ok = true;
       if (this.transportSubmit) {
         try {
@@ -1156,15 +1159,17 @@ export class LocalLeaderboardService implements LeaderboardService {
       }
       if (ok) {
         flushed += 1;
-      } else {
-        remaining.push(runId);
+        flushedIds.add(runId);
       }
     }
 
     const cupRecords = cur.cupRecords ?? [];
     for (const runId of cupOutbox) {
       const record = cupRecords.find((r) => r.runId === runId);
-      if (!record) continue;
+      if (!record) {
+        flushedCupIds.add(runId);
+        continue;
+      }
       let ok = true;
       if (this.transportSubmitCup) {
         try {
@@ -1175,18 +1180,20 @@ export class LocalLeaderboardService implements LeaderboardService {
       }
       if (ok) {
         flushed += 1;
-      } else {
-        remainingCup.push(runId);
+        flushedCupIds.add(runId);
       }
     }
 
+    // Merge against latest state so IDs enqueued concurrently during async flush are never dropped
     const latest = this.getState();
+    const nextOutbox = latest.outbox.filter((id) => !flushedIds.has(id));
+    const nextCupOutbox = (latest.cupOutbox ?? []).filter((id) => !flushedCupIds.has(id));
     this.setState({
       ...latest,
-      outbox: remaining,
-      cupOutbox: remainingCup,
+      outbox: nextOutbox,
+      cupOutbox: nextCupOutbox,
     });
-    return { flushed, remaining: remaining.length + remainingCup.length };
+    return { flushed, remaining: nextOutbox.length + nextCupOutbox.length };
   }
 
   async fetchBoard(

@@ -81,6 +81,42 @@ export function parseYmdToUtcMs(ymd: string): number {
   return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
 }
 
+/**
+ * Strictly validate a real calendar YYYY-MM-DD date (rejects impossible dates like '2026-99-99' or '2026-02-30').
+ */
+export function isValidYmdDate(ymd: unknown): ymd is string {
+  if (typeof ymd !== 'string') return false;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return false;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const d = new Date(Date.UTC(year, month - 1, day));
+  return (
+    d.getUTCFullYear() === year &&
+    d.getUTCMonth() === month - 1 &&
+    d.getUTCDate() === day
+  );
+}
+
+/**
+ * Strictly validate that a WeekendId is a real calendar Saturday (YYYY-MM-DD).
+ */
+export function isWeekendSaturdayId(ymd: unknown): ymd is WeekendId {
+  if (!isValidYmdDate(ymd)) return false;
+  return new Date(parseYmdToUtcMs(ymd)).getUTCDay() === 6;
+}
+
+/**
+ * Strictly validate that `dateTaipei` is a real Sat/Sun calendar date belonging to `weekendId`
+ * (either the Saturday `weekendId` itself or its immediately following Sunday).
+ */
+export function isDateInWeekend(dateTaipei: unknown, weekendId: unknown): boolean {
+  if (!isValidYmdDate(dateTaipei) || !isWeekendSaturdayId(weekendId)) return false;
+  return dateTaipei === weekendId || dateTaipei === addDaysToYmd(weekendId, 1);
+}
+
 export function addDaysToYmd(ymd: string, deltaDays: number): string {
   return formatUtcYmd(parseYmdToUtcMs(ymd) + deltaDays * 86_400_000);
 }

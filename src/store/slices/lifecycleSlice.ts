@@ -43,20 +43,22 @@ import { audioManager } from '../../audio/audioManager';
 import {
   DEFAULT_DISCOVERED_ITEMS,
   MAX_DAILY_STREET_EVENTS,
-  PARKED_MAIN_RUN_KEY,
   STORAGE_KEY,
   type GameSliceCreator,
   type GameStoreState,
   buildClearedBoardPatch,
   buildMetaRetentionFromState,
   checkImmediateSettlement,
+  clearRestoredMainPhaseStorage,
   extractBoardItemIds,
   generateRunId,
   getEffectiveSpawners,
   isMidDayInProgress,
   loadMetaRetention,
   loadMetaUnlocked,
+  loadRestoredMainPhasePatch,
   mergeDiscoveredItems,
+  restoreParkedMainRunPatch,
   saveCoachCompletedDays,
   saveMetaRetention,
   writeAtomicSnapshot,
@@ -99,23 +101,22 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
     const meta = loadMetaRetention();
     let hasValidActiveRun = false;
     let parsedSnap: ReturnType<typeof migrateRunSnapshot> = null;
+    let restoredPhasePatch: Partial<GameStoreState> | null = null;
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
         parsedSnap = migrateRunSnapshot(JSON.parse(raw));
         if (!parsedSnap) {
-          // B9 / R2: Discard corrupted snapshot so it can NEVER fall through into main settlement,
-          // and validate any parked main run BEFORE removing PARKED_MAIN_RUN_KEY.
+          // B9 / R2 / S3: Discard corrupted snapshot so it can NEVER fall through into main settlement,
+          // and recover ANY parked main state (board, shop_or_settle, or starter_select) safely.
           window.localStorage.removeItem(STORAGE_KEY);
-          const parkedRaw = window.localStorage.getItem(PARKED_MAIN_RUN_KEY);
-          if (parkedRaw) {
-            const parkedData = JSON.parse(parkedRaw) as { kind?: string; snapshot?: unknown };
-            const candidate = parkedData?.kind === 'board' ? parkedData.snapshot : parkedData;
-            const parked = migrateRunSnapshot(candidate);
-            if (parked && (parked.runMode ?? 'main') === 'main' && parked.board.length > 0) {
-              parsedSnap = parked;
-              window.localStorage.setItem(STORAGE_KEY, JSON.stringify(parked));
-              window.localStorage.removeItem(PARKED_MAIN_RUN_KEY);
+          const recovered = restoreParkedMainRunPatch(0);
+          if (recovered) {
+            if (recovered.board && recovered.board.length > 0) {
+              const recoveredRaw = window.localStorage.getItem(STORAGE_KEY);
+              parsedSnap = recoveredRaw ? migrateRunSnapshot(JSON.parse(recoveredRaw)) : null;
+            } else {
+              restoredPhasePatch = recovered;
             }
           }
         }
@@ -125,6 +126,28 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       window.localStorage.removeItem(STORAGE_KEY);
       parsedSnap = null;
       hasValidActiveRun = false;
+    }
+
+    // S3: If no active board snapshot exists, check for a persisted restored non-board main phase
+    // (`shop_or_settle` or `starter_select`) or a leftover parked main run.
+    if (!parsedSnap && !restoredPhasePatch) {
+      restoredPhasePatch = loadRestoredMainPhasePatch();
+      if (!restoredPhasePatch) {
+        const recovered = restoreParkedMainRunPatch(0);
+        if (recovered) {
+          if (recovered.board && recovered.board.length > 0) {
+            try {
+              const recoveredRaw = window.localStorage.getItem(STORAGE_KEY);
+              parsedSnap = recoveredRaw ? migrateRunSnapshot(JSON.parse(recoveredRaw)) : null;
+              hasValidActiveRun = Boolean(parsedSnap);
+            } catch {
+              parsedSnap = null;
+            }
+          } else {
+            restoredPhasePatch = recovered;
+          }
+        }
+      }
     }
 
     // Checkpoint 1 (App boot): ensureSeasonCurrent (defer settlement if an active day is in progress)
@@ -244,7 +267,12 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       );
     }
 
-    if (!parsedSnap) return;
+    if (!parsedSnap) {
+      if (restoredPhasePatch) {
+        set(restoredPhasePatch);
+      }
+      return;
+    }
     const resolvedLicenseId = parsedSnap.licenseId ?? mapLegacyStarterToLicenseId(parsedSnap.starterId);
     const mods = resolveLicenseModifiers(resolvedLicenseId, parsedSnap.starterId);
     set({
@@ -307,6 +335,9 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       activeWeekendEventId: parsedSnap.weekendEventId ?? null,
       practiceStartDateTaipei: parsedSnap.practiceStartDateTaipei ?? null,
       advanceStartDateTaipei: parsedSnap.advanceStartDateTaipei ?? null,
+      weekendRepeatableGoldThisRun: parsedSnap.weekendRepeatableGoldThisRun ?? 0,
+      weekendMilestoneGoldThisRun: parsedSnap.weekendMilestoneGoldThisRun ?? 0,
+      pendingPostWeekendRestore: null,
       activeCupSession: parsedSnap.activeCupSession
         ? {
             ...parsedSnap.activeCupSession,
@@ -382,6 +413,16 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       return;
     }
 
+    // S3: Preserve hydrated non-board restored main phase (`SHOP_PHASE` / `STAGE_SETTLE` / `starter_select`)
+    const hasRestoredMainPhase =
+      Boolean(loadRestoredMainPhasePatch()) ||
+      latest.phase === 'SHOP_PHASE' ||
+      (latest.phase === 'STAGE_SETTLE' &&
+        latest.settlement !== null &&
+        !latest.settlement.isWeekendPractice &&
+        !latest.settlement.isWeekendAdvance) ||
+      (latest.showStarterSelect && latest.offeredLicenseIds.length > 0);
+
     // Weekend branching (§5.1):
     // - New players (no cleared day & never picked a license) still run D1 tutorial first.
     // - Returning players on Sat/Sun (Asia/Taipei) enter the Weekend Market (巷口市集) without advancing main Day.
@@ -394,11 +435,11 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
         nextWeekend = recordEventParticipation(latest.weekend, cal.weekendId, sched.event);
         saveMetaRetention(buildMetaRetentionFromState(latest, { weekend: nextWeekend }));
       }
-      // B1: Ensure no phantom unstarted main board is left playable if there is no valid saved run
-      const clearedPatch = !hasValidSavedRun ? buildClearedBoardPatch() : {};
+      // B1 / S3: Do not wipe a hydrated restored main phase (shop/settle/draft); otherwise clear phantom board
+      const clearedPatch = !hasValidSavedRun && !hasRestoredMainPhase ? buildClearedBoardPatch() : {};
       set({
         ...clearedPatch,
-        phase: 'IDLE',
+        phase: hasRestoredMainPhase ? latest.phase : 'IDLE',
         audioUnlocked: true,
         weekend: nextWeekend,
         showSeasonSelect: false,
@@ -407,6 +448,15 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
         showWeekendMarket: true,
         activeEpisode: null,
         activeDayGuideDay: null,
+      });
+      return;
+    }
+
+    if (hasRestoredMainPhase) {
+      set({
+        audioUnlocked: true,
+        showSeasonSelect: false,
+        showSeasonSummary: false,
       });
       return;
     }
@@ -512,12 +562,16 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       })
     );
 
+    clearRestoredMainPhaseStorage();
     set({
       activeRunMode: isWeekendNewPlayerD1 ? 'weekend_advance' : 'main',
       activeWeekendId: isWeekendNewPlayerD1 ? cal.weekendId : null,
       activeWeekendEventId: isWeekendNewPlayerD1 ? (wkSched?.event?.eventId ?? null) : null,
       practiceStartDateTaipei: null,
       advanceStartDateTaipei: isWeekendNewPlayerD1 ? cal.dateTaipei : null,
+      weekendRepeatableGoldThisRun: 0,
+      weekendMilestoneGoldThisRun: 0,
+      pendingPostWeekendRestore: null,
       activeCupSession: null,
       showWeekendMarket: false,
       day: startDay,

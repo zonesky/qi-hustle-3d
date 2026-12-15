@@ -116,8 +116,10 @@ export interface WeekendProgress {
   limitedOrdersCompletedByEvent: Record<string, number>;
   /** Idempotent claimed milestone keys: `${eventId}:${milestoneCount}`. */
   limitedOrderMilestonesClaimed: string[];
-  /** Daily cap ledger for weekend practice runs. */
+  /** Daily cap ledger for weekend practice runs (most recent date). */
   practiceDaily: PracticeDailyLedger | null;
+  /** Per-date (Asia/Taipei YYYY-MM-DD) daily cap ledgers for practice runs (clock-rollback resilient). */
+  practiceDailyByDate?: Record<string, PracticeDailyLedger>;
   /** Idempotent per-date (Asia/Taipei YYYY-MM-DD) record of weekend mainline Day advances (1 per weekend day). */
   weekendMainlineAdvance: Record<string, WeekendMainlineAdvanceRecord>;
   /** Owned weekend keepsake / title reward IDs. */

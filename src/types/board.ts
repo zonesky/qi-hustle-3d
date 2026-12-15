@@ -542,6 +542,8 @@ export interface ActiveRunSnapshot {
   weekendEventId?: string | null;
   practiceStartDateTaipei?: string | null;
   advanceStartDateTaipei?: string | null;
+  weekendRepeatableGoldThisRun?: number;
+  weekendMilestoneGoldThisRun?: number;
   activeCupSession?: ActiveCupSession | null;
   phase: GamePhase;
   updatedAt: number;
