@@ -156,6 +156,9 @@ export interface ActiveCupSession {
   milestoneTarget: number;
   stepLimit: number;
   startedAtMs: number;
+  /** Active play seconds accumulated across actions (excludes crash/offline wall time, N4). */
+  accumulatedPlaySec?: number;
+  lastActivityAtMs?: number;
   obstaclesCleared: number;
   maxTierReached: number;
   ordersDelivered: number;

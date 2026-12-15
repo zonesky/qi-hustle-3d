@@ -88,6 +88,7 @@ import {
   migrateLegacySeason,
   migrateLicenseMeta,
   migrateRaceSaveState,
+  migrateRunSnapshot,
   migrateWeekendProgress,
   recordCupAttemptResult,
   recordCupInLeaderboardState,
@@ -95,12 +96,14 @@ import {
   recordRunInLeaderboardState,
   recordSeasonDaySettle,
   resolveSeasonIdForTimestamp,
+  settleCupRewardsIfNeeded,
   triggerAhongFlipTable,
   type ExecuteGachaPullResult,
 } from '../engine';
 import { WEEKEND_EVENTS_BY_ID } from '../data';
 
 export const STORAGE_KEY = 'qi_hustle_active_run_v1';
+export const PARKED_MAIN_RUN_KEY = 'qi_hustle_parked_main_run_v1';
 export const META_UNLOCKED_KEY = 'qi_hustle_meta_unlocked_v1';
 export const META_RETENTION_KEY = 'qi_hustle_meta_retention_v1';
 export const COACH_STORAGE_KEY = 'qi_hustle_coach_v1';
@@ -631,7 +634,14 @@ export interface GameStoreState {
   activeRunMode: ActiveRunMode;
   activeWeekendId: WeekendId | null;
   activeWeekendEventId: string | null;
+  practiceStartDateTaipei: string | null;
   activeCupSession: ActiveCupSession | null;
+  pendingWeekendGossipReward: {
+    weekendId: WeekendId;
+    eventId: string;
+    episodeId: string;
+    characterId: string;
+  } | null;
   showWeekendMarket: boolean;
   showEventCodex: boolean;
   gachaInitialPoolId: string | null;
@@ -650,6 +660,7 @@ export interface GameStoreState {
   startWeekendCupRun: (now?: Date | number) => boolean;
   settleWeekendCupRun: (options?: { abandoned?: boolean; now?: Date | number }) => CupRecord | null;
   dismissCupSettlement: () => void;
+  dismissPracticeSettlement: () => void;
   startWeekendPracticeRun: (practiceDay?: number, now?: Date | number) => boolean;
   watchWeekendGossip: (
     episodeId: string,
@@ -662,66 +673,210 @@ export interface GameStoreState {
 
 export type GameSliceCreator<T> = StateCreator<GameStoreState, [], [], T>;
 
+export function buildRunSnapshotFromState(state: GameStoreState): ActiveRunSnapshot {
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    prngState: state.prngState,
+    day: state.day,
+    starterId: state.starterId,
+    licenseId: state.licenseId,
+    offeredLicenseIds: state.offeredLicenseIds,
+    tierAtDayStart: state.tierAtDayStart,
+    bandAtDayStart: state.bandAtDayStart,
+    seasonIdAtDayStart: state.seasonIdAtDayStart,
+    orderRefreshesLeft: state.orderRefreshesLeft,
+    board: state.board,
+    rows: state.rows,
+    cols: state.cols,
+    jokers: state.jokers,
+    stepsLeft: state.stepsLeft,
+    stageScore: state.stageScore,
+    targetScore: state.targetScore,
+    shopGold: state.shopGold,
+    orders: state.orders,
+    bountyRefreshCount: state.bountyRefreshCount,
+    usedErrandKindsToday: state.usedErrandKindsToday,
+    recipeLevels: state.recipeLevels,
+    feverCharge: state.feverCharge,
+    flipTableUsed: state.flipTableUsed,
+    prdByproductMisses: state.prdByproductMisses,
+    prdShopRerollMisses: state.prdShopRerollMisses,
+    unlockedUiFeatures: state.unlockedUiFeatures,
+    discoveredItemIds: state.discoveredItemIds,
+    seenGuideDays: state.seenGuideDays,
+    maxJokerSlots: state.maxJokerSlots,
+    pendingBoosters: state.pendingBoosters,
+    activeInsuranceSteps: state.activeInsuranceSteps,
+    teaBrickCharges: state.teaBrickCharges,
+    streetEventsTriggeredToday: state.streetEventsTriggeredToday,
+    overdraftStepsUsed: state.overdraftStepsUsed,
+    comboCount: state.comboCount,
+    stepRefundsThisStage: state.stepRefundsThisStage,
+    darkDeliveryStepBonusesThisRun: state.darkDeliveryStepBonusesThisRun,
+    cheerCupTriggeredForStreak: state.cheerCupTriggeredForStreak,
+    feverFreeSpawnsLeft: state.feverFreeSpawnsLeft,
+    freeMovesLeft: state.freeMovesLeft,
+    currentRunId: state.currentRunId,
+    ordersDeliveredThisStage: state.ordersDeliveredThisStage,
+    stepTickCount: state.stepTickCount,
+    runMode: state.activeRunMode,
+    weekendId: state.activeWeekendId,
+    weekendEventId: state.activeWeekendEventId,
+    practiceStartDateTaipei: state.practiceStartDateTaipei,
+    activeCupSession: state.activeCupSession,
+    phase: 'IDLE',
+    updatedAt: Date.now(),
+  };
+}
+
 export function writeAtomicSnapshot(state: GameStoreState): void {
   if (typeof window === 'undefined' || !window.localStorage) return;
   if (state.showSeasonSelect || state.showSeasonSummary || state.showStarterSelect || !state.licenseId) return;
+  if (state.board.length === 0) return;
   try {
-    const snapshot: ActiveRunSnapshot = {
-      schemaVersion: SCHEMA_VERSION,
-      prngState: state.prngState,
-      day: state.day,
-      starterId: state.starterId,
-      licenseId: state.licenseId,
-      offeredLicenseIds: state.offeredLicenseIds,
-      tierAtDayStart: state.tierAtDayStart,
-      bandAtDayStart: state.bandAtDayStart,
-      seasonIdAtDayStart: state.seasonIdAtDayStart,
-      orderRefreshesLeft: state.orderRefreshesLeft,
-      board: state.board,
-      rows: state.rows,
-      cols: state.cols,
-      jokers: state.jokers,
-      stepsLeft: state.stepsLeft,
-      stageScore: state.stageScore,
-      targetScore: state.targetScore,
-      shopGold: state.shopGold,
-      orders: state.orders,
-      bountyRefreshCount: state.bountyRefreshCount,
-      usedErrandKindsToday: state.usedErrandKindsToday,
-      recipeLevels: state.recipeLevels,
-      feverCharge: state.feverCharge,
-      flipTableUsed: state.flipTableUsed,
-      prdByproductMisses: state.prdByproductMisses,
-      prdShopRerollMisses: state.prdShopRerollMisses,
-      unlockedUiFeatures: state.unlockedUiFeatures,
-      discoveredItemIds: state.discoveredItemIds,
-      seenGuideDays: state.seenGuideDays,
-      maxJokerSlots: state.maxJokerSlots,
-      pendingBoosters: state.pendingBoosters,
-      activeInsuranceSteps: state.activeInsuranceSteps,
-      teaBrickCharges: state.teaBrickCharges,
-      streetEventsTriggeredToday: state.streetEventsTriggeredToday,
-      overdraftStepsUsed: state.overdraftStepsUsed,
-      comboCount: state.comboCount,
-      stepRefundsThisStage: state.stepRefundsThisStage,
-      darkDeliveryStepBonusesThisRun: state.darkDeliveryStepBonusesThisRun,
-      cheerCupTriggeredForStreak: state.cheerCupTriggeredForStreak,
-      feverFreeSpawnsLeft: state.feverFreeSpawnsLeft,
-      freeMovesLeft: state.freeMovesLeft,
-      currentRunId: state.currentRunId,
-      ordersDeliveredThisStage: state.ordersDeliveredThisStage,
-      stepTickCount: state.stepTickCount,
-      runMode: state.activeRunMode,
-      weekendId: state.activeWeekendId,
-      weekendEventId: state.activeWeekendEventId,
-      activeCupSession: state.activeCupSession,
-      phase: 'IDLE',
-      updatedAt: Date.now(),
-    };
+    const snapshot = buildRunSnapshotFromState(state);
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
   } catch {
     // Ignore storage quota errors in greybox mode
   }
+}
+
+/**
+ * B2: Park an in-progress main run into a separate storage slot before entering
+ * Weekend Cup or Weekend Practice so Friday cross-boundary runs are never overwritten.
+ */
+export function parkMainRunIfActive(state: GameStoreState): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  if (state.activeRunMode !== 'main') return;
+  if (
+    state.board.length === 0 ||
+    state.phase === 'TITLE_LOCKED' ||
+    state.phase === 'STAGE_SETTLE' ||
+    state.settlement !== null ||
+    !state.licenseId
+  ) {
+    return;
+  }
+  try {
+    const snapshot = buildRunSnapshotFromState(state);
+    snapshot.runMode = 'main';
+    snapshot.weekendId = null;
+    snapshot.weekendEventId = null;
+    snapshot.practiceStartDateTaipei = null;
+    snapshot.activeCupSession = null;
+    window.localStorage.setItem(PARKED_MAIN_RUN_KEY, JSON.stringify(snapshot));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+/**
+ * B1/B2: Restore a previously parked main run snapshot after a weekend mode ends,
+ * or return null if no parked main run exists.
+ */
+export function restoreParkedMainRunPatch(): Partial<GameStoreState> | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  const raw = window.localStorage.getItem(PARKED_MAIN_RUN_KEY);
+  if (!raw) return null;
+  try {
+    const parsed = migrateRunSnapshot(JSON.parse(raw));
+    window.localStorage.removeItem(PARKED_MAIN_RUN_KEY);
+    if (!parsed || (parsed.runMode ?? 'main') !== 'main' || parsed.board.length === 0) {
+      return null;
+    }
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+    return {
+      activeRunMode: 'main',
+      activeWeekendId: null,
+      activeWeekendEventId: null,
+      practiceStartDateTaipei: null,
+      activeCupSession: null,
+      prngState: parsed.prngState,
+      day: parsed.day,
+      starterId: parsed.starterId,
+      licenseId: parsed.licenseId ?? null,
+      offeredLicenseIds: parsed.offeredLicenseIds ?? [],
+      tierAtDayStart: parsed.tierAtDayStart ?? 2,
+      bandAtDayStart: parsed.bandAtDayStart ?? null,
+      seasonIdAtDayStart: parsed.seasonIdAtDayStart ?? currentSeasonId(),
+      orderRefreshesLeft: parsed.orderRefreshesLeft ?? 0,
+      board: parsed.board,
+      rows: parsed.rows,
+      cols: parsed.cols,
+      jokers: parsed.jokers,
+      stepsLeft: parsed.stepsLeft,
+      stageScore: parsed.stageScore,
+      targetScore: parsed.targetScore,
+      shopGold: parsed.shopGold,
+      orders: parsed.orders,
+      bountyRefreshCount: parsed.bountyRefreshCount ?? 0,
+      usedErrandKindsToday: parsed.usedErrandKindsToday ?? [],
+      recipeLevels: parsed.recipeLevels,
+      feverCharge: parsed.feverCharge,
+      flipTableUsed: parsed.flipTableUsed,
+      prdByproductMisses: parsed.prdByproductMisses,
+      prdShopRerollMisses: parsed.prdShopRerollMisses,
+      unlockedUiFeatures: parsed.unlockedUiFeatures,
+      maxJokerSlots: parsed.maxJokerSlots ?? 4,
+      pendingBoosters: parsed.pendingBoosters ?? [],
+      activeInsuranceSteps: parsed.activeInsuranceSteps ?? 0,
+      teaBrickCharges: parsed.teaBrickCharges ?? 0,
+      streetEventsTriggeredToday: parsed.streetEventsTriggeredToday ?? 0,
+      overdraftStepsUsed: parsed.overdraftStepsUsed ?? 0,
+      comboCount: parsed.comboCount ?? 0,
+      stepRefundsThisStage: parsed.stepRefundsThisStage ?? 0,
+      darkDeliveryStepBonusesThisRun: parsed.darkDeliveryStepBonusesThisRun ?? 0,
+      cheerCupTriggeredForStreak: parsed.cheerCupTriggeredForStreak ?? false,
+      freeMovesLeft: parsed.freeMovesLeft ?? 3,
+      currentRunId: parsed.currentRunId ?? generateRunId(),
+      ordersDeliveredThisStage: parsed.ordersDeliveredThisStage ?? 0,
+      stepTickCount: parsed.stepTickCount ?? 0,
+    };
+  } catch {
+    window.localStorage.removeItem(PARKED_MAIN_RUN_KEY);
+    return null;
+  }
+}
+
+/**
+ * B1: Clean empty-board patch used after a weekend run settles when no parked main run exists,
+ * guaranteeing the settled weekend board cannot be continued or settled into main leaderboard.
+ */
+export function buildClearedBoardPatch(): Partial<GameStoreState> {
+  return {
+    activeRunMode: 'main',
+    activeWeekendId: null,
+    activeWeekendEventId: null,
+    practiceStartDateTaipei: null,
+    activeCupSession: null,
+    board: [],
+    orders: [],
+    stepsLeft: 0,
+    stageScore: 0,
+    targetScore: 100,
+    shopGold: 0,
+    jokers: [],
+    currentRunId: generateRunId(),
+    ordersDeliveredThisStage: 0,
+    stepTickCount: 0,
+  };
+}
+
+/**
+ * N4: Accumulate active play seconds for a Cup session (caps each idle/crash gap at 30s).
+ */
+export function touchCupSessionActivity(
+  cup: ActiveCupSession | null,
+  nowMs = getNow().getTime()
+): ActiveCupSession | null {
+  if (!cup) return null;
+  const prevMs = cup.lastActivityAtMs ?? cup.startedAtMs;
+  const deltaSec = Math.min(30, Math.max(0, (nowMs - prevMs) / 1000));
+  return {
+    ...cup,
+    accumulatedPlaySec: (cup.accumulatedPlaySec ?? 0) + deltaSec,
+    lastActivityAtMs: nowMs,
+  };
 }
 
 export function loadMetaUnlocked(): boolean {
@@ -807,12 +962,58 @@ export function computeBoardHint(
   return [pairs[0].from, pairs[0].to];
 }
 
-export function buildSettlementPatch(cur: GameStoreState, won: boolean): Partial<GameStoreState> {
+export function buildSettlementPatch(
+  cur: GameStoreState,
+  won: boolean,
+  options?: { abandoned?: boolean }
+): Partial<GameStoreState> {
+  // B9 defensive guard: if mode is weekend_cup without a valid activeCupSession,
+  // NEVER fall through into main settlement!
+  if (cur.activeRunMode === 'weekend_cup' && !cur.activeCupSession) {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(STORAGE_KEY);
+    }
+    const postPatch = restoreParkedMainRunPatch() ?? buildClearedBoardPatch();
+    return {
+      ...postPatch,
+      phase: 'IDLE',
+      showWeekendMarket: getCalendarState().isWeekend,
+      lastCupSettlement: null,
+      lastActionToast: '盃賽存檔異常，已安全返回市集。',
+    };
+  }
+
   // Weekend Cup settlement: pure cup scoring, never advances Day or writes main RunRecord (§5.3)
   if (cur.activeRunMode === 'weekend_cup' && cur.activeCupSession) {
-    const cup = cur.activeCupSession;
     const now = getNow();
-    const elapsedSec = Math.max(1, Math.round((now.getTime() - cup.startedAtMs) / 1000));
+    // B5: Active abandon consumes the attempt (already counted at start) and NEVER records a score
+    if (options?.abandoned) {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.removeItem(STORAGE_KEY);
+      }
+      const postPatch = restoreParkedMainRunPatch() ?? buildClearedBoardPatch();
+      return {
+        ...postPatch,
+        phase: 'IDLE',
+        showWeekendMarket: getCalendarState(now).isWeekend,
+        lastCupSettlement: null,
+        activeJokerHighlightIndex: null,
+        activeJokerStepIndex: null,
+        scoreAnimStage: 'IDLE',
+        pendingStageScoreDelta: 0,
+        resolvingBreakdown: null,
+        draggingFrom: null,
+        dragHoveredOrderId: null,
+        selectedOrderId: null,
+        feverRemainingMs: 0,
+        feverFreeSpawnsLeft: 0,
+        iceSpreadAnim: null,
+        lastActionToast: '已放棄本次競速盃（本次挑戰次數已計，不計入排行榜）',
+      };
+    }
+
+    const cup = touchCupSessionActivity(cur.activeCupSession, now.getTime())!;
+    const elapsedSec = Math.max(1, Math.round(cup.accumulatedPlaySec ?? 1));
     const milestoneValue =
       cup.milestoneKind === 'score'
         ? cur.stageScore
@@ -870,12 +1071,18 @@ export function buildSettlementPatch(cur: GameStoreState, won: boolean): Partial
     let rank: number | null = null;
     let totalPlayers = 0;
     if (!cup.isPracticeAttempt) {
+      // B10: Keep cup record in cupOutbox per §6 local-first submit/outbox protocol
       const lbRes = recordCupInLeaderboardState({
         state: cur.leaderboard,
         record,
-        keepInOutbox: false,
+        keepInOutbox: true,
       });
-      nextLeaderboard = lbRes.nextState;
+      // B4: Immediately re-check Monday+ cup settlement in case this Sunday run finished on Monday
+      const cupSettle = settleCupRewardsIfNeeded({
+        state: lbRes.nextState,
+        now,
+      });
+      nextLeaderboard = cupSettle.nextState;
       const snap = buildCupBoardSnapshot({
         state: nextLeaderboard,
         weekendId: cup.weekendId,
@@ -896,12 +1103,13 @@ export function buildSettlementPatch(cur: GameStoreState, won: boolean): Partial
       window.localStorage.removeItem(STORAGE_KEY);
     }
 
+    // B1 & B2: Restore parked main run (if Friday cross-boundary run existed) or clear board so
+    // settled cup board can NEVER be continued/settled as a main run.
+    const postPatch = restoreParkedMainRunPatch() ?? buildClearedBoardPatch();
+
     return {
+      ...postPatch,
       phase: 'IDLE',
-      activeRunMode: 'main',
-      activeCupSession: null,
-      activeWeekendId: null,
-      activeWeekendEventId: null,
       weekend: nextWeekend,
       leaderboard: nextLeaderboard,
       showWeekendMarket: getCalendarState(now).isWeekend,
@@ -939,16 +1147,19 @@ export function buildSettlementPatch(cur: GameStoreState, won: boolean): Partial
     interestRateBonus: mods.settleGoldInterestRateBonus,
   });
 
-  // Weekend Practice settlement: capped daily reward, never advances Day, never unlocks story, never writes main RunRecord (§5.1)
+  // Weekend Practice settlement: capped daily reward keyed by start date, never advances Day,
+  // never unlocks story, never writes main RunRecord (§5.1, B1, B2, B6)
   if (cur.activeRunMode === 'weekend_practice') {
     const now = getNow();
     const cal = getCalendarState(now);
+    const capDateKey = cur.practiceStartDateTaipei ?? cal.dateTaipei;
     const rawGold = won ? settle.totalEarned : 0;
+    const rawScore = won ? cur.stageScore : 0;
     const capRes = computeCappedPracticeReward(
       cur.weekend,
-      cal.dateTaipei,
+      capDateKey,
       rawGold,
-      cur.stageScore
+      rawScore
     );
     saveMetaRetention(
       buildMetaRetentionFromState(cur, {
@@ -958,7 +1169,9 @@ export function buildSettlementPatch(cur: GameStoreState, won: boolean): Partial
     if (typeof window !== 'undefined' && window.localStorage) {
       window.localStorage.removeItem(STORAGE_KEY);
     }
+    const postPatch = restoreParkedMainRunPatch() ?? buildClearedBoardPatch();
     return {
+      ...postPatch,
       phase: 'STAGE_SETTLE',
       activeEpisode: null,
       dialogueLineIndex: 0,
@@ -970,7 +1183,6 @@ export function buildSettlementPatch(cur: GameStoreState, won: boolean): Partial
       draggingFrom: null,
       dragHoveredOrderId: null,
       selectedOrderId: null,
-      shopGold: cur.shopGold + capRes.goldAwarded,
       weekend: capRes.nextProgress,
       feverRemainingMs: 0,
       feverFreeSpawnsLeft: 0,
@@ -1191,6 +1403,9 @@ export function getActiveDaySeasonId(state: GameStoreState): string {
  * with no valid merges and no fulfillable orders (ignoring feverCharge).
  */
 export function checkImmediateSettlement(cur: GameStoreState): Partial<GameStoreState> | null {
+  if (cur.board.length === 0) {
+    return null;
+  }
   if (cur.activeRunMode === 'weekend_cup' && cur.activeCupSession) {
     const reachedLimit = cur.stepTickCount >= cur.activeCupSession.stepLimit;
     if (reachedLimit) {

@@ -27,7 +27,7 @@ import type {
 import { createPrng, nextFloat } from './prng';
 import { currentSeasonId, getNow, isDifficultyBand, isTierAllowed } from './season';
 import { isWeekendFinished } from './calendar';
-import { compareCupPerformance } from './weekend';
+import { compareCupPerformance, computeCupPoints, resolveWeekendSchedule } from './weekend';
 
 export const LEADERBOARD_SCHEMA_VERSION = 1;
 
@@ -1186,7 +1186,7 @@ export class LocalLeaderboardService implements LeaderboardService {
     const res = recordCupInLeaderboardState({
       state: this.getState(),
       record,
-      keepInOutbox: Boolean(this.transportSubmit),
+      keepInOutbox: true,
     });
     if (!res.duplicate) {
       this.setState(res.nextState);
@@ -1319,28 +1319,71 @@ export function buildCupBoardSnapshot(params: {
   const npcCount = Math.min(WEEKEND_TUNING.cupNpcCountPerBand, LEADERBOARD_NPC_ROSTER.length);
   let prng = createPrng(`cup:${weekendId}:${band}`);
 
-  const basePointRange =
-    band === 'expert'
-      ? { min: 700, max: 2150 }
-      : band === 'normal'
-        ? { min: 550, max: 1850 }
-        : { min: 400, max: 1450 };
+  const selfRuns = (state.cupRecords ?? []).filter(
+    (r) => r.weekendId === weekendId && r.band === band
+  );
+  const selfBest = [...selfRuns].sort(compareCupPerformance)[0] ?? null;
+
+  // N3: Derive NPC cup score range from the event's actual milestoneKind so top-3 is realistically reachable
+  const sched = resolveWeekendSchedule(weekendId);
+  const milestoneKind =
+    selfBest?.milestoneKind ?? sched.event?.cup.milestone ?? 'score';
+  const stepLimit = sched.event?.cup.stepLimit ?? 24;
+  const milestoneTarget =
+    WEEKEND_TUNING.cupMilestoneTargetByBand[milestoneKind][band];
 
   const entries: CupRankEntry[] = [];
   for (let i = 0; i < npcCount; i++) {
     const npc = LEADERBOARD_NPC_ROSTER[i];
-    const rPts = nextFloat(prng);
-    prng = rPts.nextPrng;
+    const rPerf = nextFloat(prng);
+    prng = rPerf.nextPrng;
     const rSteps = nextFloat(prng);
     prng = rSteps.nextPrng;
     const rSec = nextFloat(prng);
     prng = rSec.nextPrng;
 
-    const points = Math.floor(
-      basePointRange.min + rPts.value * (basePointRange.max - basePointRange.min)
-    );
-    const stepsUsed = 12 + Math.floor(rSteps.value * 13); // 12..24 steps
+    // Performance curve skewed realistically (0.45..1.45x target)
+    const perf = rPerf.value;
+    const stepsUsed = Math.min(stepLimit, 12 + Math.floor(rSteps.value * Math.max(1, stepLimit - 11)));
     const elapsedSec = 45 + Math.floor(rSec.value * 140);
+
+    let milestoneValue = 0;
+    switch (milestoneKind) {
+      case 'score': {
+        const ratio = 0.5 + perf * 1.35; // 50%..185% of target
+        milestoneValue = Math.round(milestoneTarget * ratio);
+        break;
+      }
+      case 'orders': {
+        const minOrd = Math.max(1, Math.floor(milestoneTarget * 0.45));
+        const maxOrd = Math.max(minOrd + 1, Math.round(milestoneTarget * 1.25));
+        milestoneValue = Math.round(minOrd + perf * (maxOrd - minOrd));
+        break;
+      }
+      case 'clearObstacles': {
+        const minObs = Math.max(1, Math.floor(milestoneTarget * 0.45));
+        const maxObs = Math.max(minObs + 1, Math.round(milestoneTarget * 1.3));
+        milestoneValue = Math.round(minObs + perf * (maxObs - minObs));
+        break;
+      }
+      case 'tier': {
+        const minTier = Math.max(2, milestoneTarget - 2);
+        const maxTier = Math.min(6, milestoneTarget);
+        milestoneValue = Math.min(
+          maxTier,
+          minTier + Math.floor(perf * (maxTier - minTier + 1))
+        );
+        break;
+      }
+    }
+
+    const points = computeCupPoints({
+      milestoneKind,
+      milestoneValue,
+      milestoneTarget,
+      stepsUsed,
+      stepLimit,
+    });
 
     entries.push({
       playerId: `npc:${npc.id}`,
@@ -1355,11 +1398,6 @@ export function buildCupBoardSnapshot(params: {
       npcSubtitle: `街坊 · ${stepsUsed}步 ${elapsedSec}秒`,
     });
   }
-
-  const selfRuns = (state.cupRecords ?? []).filter(
-    (r) => r.weekendId === weekendId && r.band === band
-  );
-  const selfBest = [...selfRuns].sort(compareCupPerformance)[0] ?? null;
 
   if (selfBest) {
     entries.push({
@@ -1445,8 +1483,13 @@ export function settleCupRewardsIfNeeded(params: {
   }
 
   const existingClaims = state.cupClaims ?? [];
-  const existingKeys = new Set(existingClaims.map((c) => `${c.weekendId}:${c.band}`));
+  const nextClaims = [...existingClaims];
+  const claimIdxByKey = new Map<string, number>();
+  existingClaims.forEach((c, idx) => {
+    claimIdxByKey.set(`${c.weekendId}:${c.band}`, idx);
+  });
   const newlySettled: CupRewardClaim[] = [];
+  let changed = false;
 
   // Group records by weekendId:band
   const buckets = new Map<string, CupRecord[]>();
@@ -1458,7 +1501,6 @@ export function settleCupRewardsIfNeeded(params: {
   }
 
   for (const [key, records] of buckets.entries()) {
-    if (existingKeys.has(key)) continue;
     const sample = records[0];
     if (!isWeekendFinished(sample.weekendId, now)) continue;
 
@@ -1469,31 +1511,63 @@ export function settleCupRewardsIfNeeded(params: {
       now,
     });
     const finalRank = snap.selfRow?.rank ?? null;
-    const rewardIds = ['wk_cup_participant'];
+    const bestPoints = snap.selfRow?.totalPoints ?? 0;
+    const earnedRewardIds = ['wk_cup_participant'];
     if (finalRank !== null && finalRank <= 3) {
-      rewardIds.unshift('wk_cup_top3');
+      earnedRewardIds.unshift('wk_cup_top3');
     }
-    newlySettled.push({
-      weekendId: sample.weekendId,
-      eventId: sample.eventId,
-      band: sample.band,
-      finalRank,
-      totalPlayers: snap.totalPlayers,
-      bestPoints: snap.selfRow?.totalPoints ?? 0,
-      rewardIds,
-      claimedAt: null,
-    });
-    existingKeys.add(key);
+
+    const existingIdx = claimIdxByKey.get(key);
+    if (existingIdx === undefined) {
+      const claim: CupRewardClaim = {
+        weekendId: sample.weekendId,
+        eventId: sample.eventId,
+        band: sample.band,
+        finalRank,
+        totalPlayers: snap.totalPlayers,
+        bestPoints,
+        rewardIds: earnedRewardIds,
+        claimedAt: null,
+      };
+      nextClaims.push(claim);
+      claimIdxByKey.set(key, nextClaims.length - 1);
+      newlySettled.push(claim);
+      changed = true;
+    } else {
+      // B4: Re-evaluate if a Sunday->Monday cross-boundary run improved score/rank after initial settlement.
+      // Never claw back already-granted rewards; if upgraded (e.g. entered Top 3), unlock newly earned rewards.
+      const prev = nextClaims[existingIdx];
+      const rankImproved =
+        finalRank !== null && (prev.finalRank === null || finalRank < prev.finalRank);
+      const scoreImproved = bestPoints > prev.bestPoints;
+      const mergedRewardIds = Array.from(new Set([...earnedRewardIds, ...prev.rewardIds]));
+      const hasNewRewards = mergedRewardIds.length > prev.rewardIds.length;
+      if (scoreImproved || rankImproved || hasNewRewards) {
+        const updated: CupRewardClaim = {
+          ...prev,
+          finalRank: rankImproved ? finalRank : prev.finalRank,
+          totalPlayers: snap.totalPlayers,
+          bestPoints: Math.max(prev.bestPoints, bestPoints),
+          rewardIds: mergedRewardIds,
+          claimedAt: hasNewRewards ? null : prev.claimedAt,
+        };
+        nextClaims[existingIdx] = updated;
+        if (hasNewRewards) {
+          newlySettled.push(updated);
+        }
+        changed = true;
+      }
+    }
   }
 
-  if (newlySettled.length === 0) {
+  if (!changed) {
     return { nextState: state, newlySettledClaims: [] };
   }
 
   return {
     nextState: {
       ...state,
-      cupClaims: [...existingClaims, ...newlySettled],
+      cupClaims: nextClaims,
     },
     newlySettledClaims: newlySettled,
   };

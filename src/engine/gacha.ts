@@ -401,9 +401,9 @@ export function isPoolOpen(
     if (!isWeekend(now)) {
       return { open: false, mode: 'resting', reason: '公休中，週六開張' };
     }
+    const cal = getCalendarState(now);
+    const sched = resolveWeekendSchedule(cal.weekendId);
     if (pool.weekendEventId) {
-      const cal = getCalendarState(now);
-      const sched = resolveWeekendSchedule(cal.weekendId);
       if (sched.event?.eventId !== pool.weekendEventId) {
         return {
           open: false,
@@ -411,6 +411,14 @@ export function isPoolOpen(
           reason: '本週末輪休中，復刻時自動開張且保底保留',
         };
       }
+    } else if (pool.id === 'weekend' && sched.event && !sched.isFreeMarketFallback && sched.event.gachaPoolId) {
+      // N2: When a themed weekend event pool is active, rest the legacy generic weekend pool
+      // so players cannot bypass event pool rotation or split pity.
+      return {
+        open: false,
+        mode: 'resting',
+        reason: '本週末由主題活動機緣台接棒開張',
+      };
     }
     return { open: true, mode: 'weekend' };
   }

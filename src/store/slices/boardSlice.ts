@@ -48,6 +48,7 @@ import {
   getEffectiveSpawners,
   mergeDiscoveredItems,
   saveMetaRetention,
+  touchCupSessionActivity,
   writeAtomicSnapshot,
 } from '../storeHelpers';
 
@@ -192,6 +193,9 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       state.showSeasonSelect ||
       state.showSeasonSummary ||
       state.showStarterSelect ||
+      state.showWeekendMarket ||
+      state.lastCupSettlement !== null ||
+      state.board.length === 0 ||
       state.iceSpreadAnim
     ) {
       return;
@@ -221,6 +225,9 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       state.showSeasonSelect ||
       state.showSeasonSummary ||
       state.showStarterSelect ||
+      state.showWeekendMarket ||
+      state.lastCupSettlement !== null ||
+      state.board.length === 0 ||
       state.iceSpreadAnim
     ) {
       return;
@@ -463,6 +470,9 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       state.showSeasonSelect ||
       state.showSeasonSummary ||
       state.showStarterSelect ||
+      state.showWeekendMarket ||
+      state.lastCupSettlement !== null ||
+      state.board.length === 0 ||
       state.iceSpreadAnim
     ) {
       return;
@@ -711,7 +721,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       ...(state.activeRunMode === 'weekend_cup' && state.activeCupSession
         ? {
             activeCupSession: {
-              ...state.activeCupSession,
+              ...touchCupSessionActivity(state.activeCupSession)!,
               obstaclesCleared:
                 state.activeCupSession.obstaclesCleared + res.clearedObstacles.length,
               maxTierReached: Math.max(
@@ -745,6 +755,9 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       state.showSeasonSelect ||
       state.showSeasonSummary ||
       state.showStarterSelect ||
+      state.showWeekendMarket ||
+      state.lastCupSettlement !== null ||
+      state.board.length === 0 ||
       state.iceSpreadAnim
     ) {
       return;
@@ -931,7 +944,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       ...(state.activeRunMode === 'weekend_cup' && state.activeCupSession
         ? {
             activeCupSession: {
-              ...state.activeCupSession,
+              ...touchCupSessionActivity(state.activeCupSession)!,
               obstaclesCleared:
                 state.activeCupSession.obstaclesCleared + res.clearedObstacles.length,
               maxTierReached: Math.max(
@@ -1124,7 +1137,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       ...(state.activeRunMode === 'weekend_cup' && state.activeCupSession
         ? {
             activeCupSession: {
-              ...state.activeCupSession,
+              ...touchCupSessionActivity(state.activeCupSession)!,
               obstaclesCleared:
                 state.activeCupSession.obstaclesCleared + res.clearedObstacles.length,
             },

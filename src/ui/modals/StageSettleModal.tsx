@@ -15,7 +15,7 @@ export function StageSettleModal() {
   const proceedToShop = useGameStore((s) => s.proceedToShop);
   const restartRun = useGameStore((s) => s.restartRun);
   const openLeaderboardModal = useGameStore((s) => s.openLeaderboardModal);
-  const openWeekendMarket = useGameStore((s) => s.openWeekendMarket);
+  const dismissPracticeSettlement = useGameStore((s) => s.dismissPracticeSettlement);
 
   if (phase !== 'STAGE_SETTLE' || !settlement) return null;
 
@@ -165,14 +165,7 @@ export function StageSettleModal() {
           onClick={() => {
             audioManager.playSfx('sfx_ui_click');
             if (settlement.isWeekendPractice) {
-              useGameStore.setState({
-                phase: 'IDLE',
-                settlement: null,
-                activeRunMode: 'main',
-                activeWeekendId: null,
-                activeWeekendEventId: null,
-              });
-              openWeekendMarket();
+              dismissPracticeSettlement();
             } else if (settlement.won) {
               proceedToShop();
             } else {

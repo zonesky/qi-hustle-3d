@@ -540,6 +540,7 @@ export interface ActiveRunSnapshot {
   runMode?: ActiveRunMode;
   weekendId?: WeekendId | null;
   weekendEventId?: string | null;
+  practiceStartDateTaipei?: string | null;
   activeCupSession?: ActiveCupSession | null;
   phase: GamePhase;
   updatedAt: number;

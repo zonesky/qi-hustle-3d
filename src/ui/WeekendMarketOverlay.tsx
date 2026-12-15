@@ -1,4 +1,16 @@
-import { BookOpen, Calendar, Coins, Heart, Sparkles, Swords, Trophy, Utensils } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  BookOpen,
+  Calendar,
+  Coins,
+  Heart,
+  Lock,
+  Sparkles,
+  Swords,
+  Trophy,
+  Utensils,
+  X,
+} from 'lucide-react';
 import {
   CHARACTER_DISPLAY_NAMES,
   CUP_MILESTONE_LABELS,
@@ -14,9 +26,16 @@ import {
   resolveCupLicenseId,
   resolveWeekendSchedule,
 } from '../engine';
+import type { SceneAnchorsSnapshot } from '../scene/DioramaGameController';
 import { useGameStore } from '../store/useGameStore';
 
-export function WeekendMarketOverlay() {
+type ActiveStallId = 'cup' | 'orders' | 'gacha' | 'gossip' | null;
+
+interface WeekendMarketOverlayProps {
+  anchors?: SceneAnchorsSnapshot | null;
+}
+
+export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
   const showWeekendMarket = useGameStore((s) => s.showWeekendMarket);
   const phase = useGameStore((s) => s.phase);
   const seasonBand = useGameStore((s) => s.season.band);
@@ -31,14 +50,30 @@ export function WeekendMarketOverlay() {
   const openLeaderboardModal = useGameStore((s) => s.openLeaderboardModal);
   const closeWeekendMarket = useGameStore((s) => s.closeWeekendMarket);
 
-  // Use clockRevision so React re-evaluates calendar when debug clock changes
-  void clockRevision;
+  const [activeStall, setActiveStall] = useState<ActiveStallId>(null);
 
-  if (!showWeekendMarket || phase === 'TITLE_LOCKED' || phase === 'DIALOGUE_LOCK') {
+  // Re-evaluate calendar whenever clockRevision ticks
+  void clockRevision;
+  const cal = getCalendarState();
+
+  // N1: Auto-close WeekendMarketOverlay if clock crosses midnight into a weekday
+  useEffect(() => {
+    if (showWeekendMarket && !cal.isWeekend) {
+      setActiveStall(null);
+      closeWeekendMarket();
+    }
+  }, [showWeekendMarket, cal.isWeekend, closeWeekendMarket]);
+
+  useEffect(() => {
+    if (!showWeekendMarket) {
+      setActiveStall(null);
+    }
+  }, [showWeekendMarket]);
+
+  if (!showWeekendMarket || !cal.isWeekend || phase === 'TITLE_LOCKED' || phase === 'DIALOGUE_LOCK') {
     return null;
   }
 
-  const cal = getCalendarState();
   const sched = resolveWeekendSchedule(cal.weekendId);
   const eventDef = sched.event;
   const band = seasonBand ?? 'normal';
@@ -60,236 +95,366 @@ export function WeekendMarketOverlay() {
   const affinityInfo = getAffinityTierLabel(charAffinity);
   const gossipIds = eventDef?.gossipEpisodeIds ?? [];
 
+  // Compute scene-anchored positions for the 4 diegetic stall tags around the 3D diorama
+  // so the center 3D tea shop & merge board remain 100% unobstructed on Desktop & Mobile (V1).
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
+  const isCompactMobile = Boolean(anchors?.isPortrait) || vw < 640;
+
+  // Top two stall tags anchor near 3D raceBoard (left) & gachaMachine (right), safely below the top closure plaque
+  const minTopY = isCompactMobile ? 168 : 176;
+  const maxTopY = Math.round(vh * 0.42);
+  const clampTopY = (rawY?: number) =>
+    Math.max(minTopY, Math.min(maxTopY, rawY ?? (isCompactMobile ? 196 : 230)));
+
+  const cupTagPos = {
+    x: isCompactMobile
+      ? 12
+      : Math.max(24, Math.min(vw * 0.24, (anchors?.raceBoard?.x ?? vw * 0.16) - 64)),
+    y: clampTopY(anchors?.raceBoard?.y),
+  };
+
+  const gachaTagPos = {
+    x: isCompactMobile
+      ? 12
+      : Math.max(24, Math.min(vw * 0.24, vw - (anchors?.gachaMachine?.x ?? vw * 0.84) - 64)),
+    y: clampTopY(anchors?.gachaMachine?.y),
+  };
+
+  // Bottom two stall tags sit at the lower-left and lower-right alley corners, safely above the debug toggle
+  const bottomTagY = isCompactMobile ? 56 : 62;
+
   return (
     <div
       data-testid="weekend-market-overlay"
       style={{ fontFamily: "'Noto Sans TC', sans-serif" }}
-      className="pointer-events-none fixed inset-0 z-25 flex flex-col justify-between p-2.5 pt-14 pb-3 sm:p-5 sm:pt-18 sm:pb-5"
+      className="pointer-events-none fixed inset-0 z-25"
     >
-      {/* Top Hanging Wooden Closure Plaque (Diegetic sign over 3D tea shop) */}
-      <div className="pointer-events-auto mx-auto flex w-full max-w-xl flex-col items-center">
+      {/* 1. Top Hanging Wooden Closure Plaque (Compact diegetic sign on awning, never covers board) */}
+      <div className="pointer-events-none fixed top-[52px] left-1/2 z-26 w-[calc(100vw-20px)] max-w-md -translate-x-1/2 sm:top-[58px]">
         <div
           data-testid="weekend-closed-plaque"
-          className="relative flex w-full flex-col items-center rounded-2xl border-[3px] border-[#4A3525] bg-[#FFF8EE]/95 px-3.5 py-2.5 text-center text-[#4A3525] shadow-[0_5px_0_#4A3525]"
+          className="pointer-events-auto flex flex-col items-center rounded-2xl border-[2.5px] border-[#4A3525] bg-[#FFF8EE]/95 px-3 py-1.5 text-center text-[#4A3525] shadow-[0_4px_0_#4A3525] sm:px-4 sm:py-2"
         >
-          <div className="flex flex-wrap items-center justify-center gap-1.5">
-            <span className="inline-flex items-center gap-1 rounded-full border border-[#4A3525] bg-[#C84B31] px-2.5 py-0.5 text-xs font-black text-[#FFF8EE]">
-              <Calendar className="h-3.5 w-3.5" />
-              {WEEKEND_WORLDVIEW_COPY.closedPlaqueTitle}
+          <div className="flex flex-wrap items-center justify-center gap-1">
+            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#C84B31] px-2 py-0.5 text-xs font-black text-[#FFF8EE]">
+              <Calendar className="h-3 w-3 shrink-0" />
+              公休市集
             </span>
-            <span className="rounded-full border border-[#4A3525] bg-[#FFF3C4] px-2 py-0.5 text-xs font-black tabular-nums">
+            <span className="whitespace-nowrap rounded-full border border-[#4A3525] bg-[#FFF3C4] px-2 py-0.5 text-xs font-black tabular-nums">
               {formatWeekendRangeLabel(cal.weekendId)}
             </span>
             {eventDef && (
-              <span className="rounded-full border border-[#4A3525] bg-[#E8D5BE] px-2 py-0.5 text-xs font-black">
-                {sched.isFirstRun ? '首發屆' : `復刻第 ${sched.editionNumber} 屆`}
+              <span className="whitespace-nowrap rounded-full border border-[#4A3525] bg-[#E8D5BE] px-2 py-0.5 text-xs font-black">
+                {sched.isFirstRun ? '首發屆' : `復刻第${sched.editionNumber}屆`}
               </span>
             )}
           </div>
 
-          <h2 className="mt-1 text-base font-black tracking-tight sm:text-xl">
+          <h2 className="mt-1 text-sm font-black tracking-tight sm:text-base">
             {eventDef ? eventDef.title : WEEKEND_WORLDVIEW_COPY.freeMarketTitle}
           </h2>
-          <p className="mt-0.5 text-xs font-bold text-[#6E4C32]">
-            {eventDef ? eventDef.theme : WEEKEND_WORLDVIEW_COPY.freeMarketTheme}
-          </p>
 
-          <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+          <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5">
             <button
               type="button"
               data-testid="weekend-open-codex-btn"
               onClick={openEventCodex}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-full border-2 border-[#4A3525] bg-[#FFF3C4] px-3 py-1 text-xs font-black text-[#4A3525] shadow-[0_2px_0_#4A3525] hover:brightness-105"
+              className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#FFF3C4] px-2.5 py-0.5 text-xs font-black text-[#4A3525] shadow-[0_2px_0_#4A3525] hover:brightness-105"
             >
-              <BookOpen className="h-3.5 w-3.5" />
-              <span>活動集章冊</span>
+              <BookOpen className="h-3 w-3 shrink-0" />
+              <span>集章冊</span>
             </button>
             <button
               type="button"
               data-testid="weekend-open-cup-board-btn"
               onClick={() => openLeaderboardModal('cup')}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-full border-2 border-[#4A3525] bg-[#F5E6D3] px-3 py-1 text-xs font-black text-[#4A3525] shadow-[0_2px_0_#4A3525] hover:brightness-105"
+              className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#F5E6D3] px-2.5 py-0.5 text-xs font-black text-[#4A3525] shadow-[0_2px_0_#4A3525] hover:brightness-105"
             >
-              <Trophy className="h-3.5 w-3.5 text-[#B86A1E]" />
-              <span>週末盃賽榜</span>
+              <Trophy className="h-3 w-3 shrink-0 text-[#B86A1E]" />
+              <span>盃賽榜</span>
             </button>
             <button
               type="button"
               data-testid="weekend-close-market-btn"
               onClick={closeWeekendMarket}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#4A3525]/70 bg-[#EDE2D0] px-2.5 py-1 text-xs font-bold text-[#4A3525]"
+              className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-[#4A3525]/70 bg-[#EDE2D0] px-2.5 py-0.5 text-xs font-bold text-[#4A3525]"
             >
-              先看看茶舖
+              先看茶舖
             </button>
           </div>
         </div>
       </div>
 
-      {/* Four Diegetic Market Stalls Positioned Around the 3D Alley Diorama (Non-overlapping on Desktop & Mobile) */}
-      <div className="pointer-events-none mx-auto grid w-full max-w-4xl grid-cols-2 gap-2.5 sm:gap-4">
-        {/* Stall 1: 巷口拚翻桌（競速盃擂台攤） */}
-        <div
-          data-testid="weekend-stall-cup"
-          className="pointer-events-auto flex flex-col justify-between rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE]/94 p-2.5 text-[#4A3525] shadow-[0_4px_0_#4A3525] sm:p-3.5"
-        >
-          <div>
-            <div className="flex items-center justify-between gap-1">
-              <span className="inline-flex items-center gap-1 rounded-full border border-[#4A3525] bg-[#F7A072] px-2 py-0.5 text-xs font-black">
-                <Swords className="h-3.5 w-3.5" />
-                巷口拚翻桌
-              </span>
-              <span className="text-xs font-black text-[#8C522B] tabular-nums">
-                剩 {cupAttemptsLeft}/{WEEKEND_TUNING.cupAttemptsMax} 次
-              </span>
-            </div>
-            <div className="mt-1.5 text-sm font-black">
-              {eventDef ? eventDef.cup.title : '本週無盃賽'}
-            </div>
-            {eventDef && cupMilestoneInfo ? (
-              <div className="mt-1 space-y-0.5 text-xs font-bold text-[#6E4C32] tabular-nums">
-                <div>
-                  里程碑：{cupMilestoneInfo.name}（限 {eventDef.cup.stepLimit} 步）
-                </div>
-                <div>指定執照：{cupLicenseName}</div>
-                <div>最佳盃賽分：{cupBestPoints !== null ? cupBestPoints : '尚未挑戰'}</div>
-              </div>
-            ) : (
-              <p className="mt-1 text-xs font-bold text-[#6E4C32]">自由市集期間暫不開盃賽。</p>
-            )}
-          </div>
-          <button
-            type="button"
-            data-testid="weekend-start-cup-btn"
-            disabled={!eventDef}
-            onClick={() => startWeekendCupRun()}
-            className="mt-2.5 w-full cursor-pointer rounded-xl border-2 border-[#4A3525] bg-[#F4B942] py-1.5 text-xs font-black text-[#4A3525] shadow-[0_2px_0_#4A3525] hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {cupAttemptsLeft > 0 ? '登台打競速盃' : '練習賽（不入榜）'}
-          </button>
-        </div>
+      {/* 2. Four Diegetic 3D Scene-Anchored Stall Paper Tags (Non-overlapping, board stays 100% visible) */}
+      {/* Stall 1 (Top-Left Anchor): 巷口拚翻桌（競速盃擂台攤） */}
+      <button
+        type="button"
+        data-testid="weekend-stall-cup"
+        onClick={() => setActiveStall('cup')}
+        style={{ left: `${cupTagPos.x}px`, top: `${cupTagPos.y}px` }}
+        className="pointer-events-auto fixed z-26 flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-2.5 py-1.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_3px_0_#4A3525] transition-transform hover:scale-105 active:translate-y-0.5 sm:px-3 sm:py-2"
+      >
+        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#4A3525] bg-[#F7A072]">
+          <Swords className="h-3.5 w-3.5" />
+        </span>
+        <span className="flex flex-col items-start leading-tight">
+          <span>巷口拚翻桌</span>
+          <span className="text-xs font-bold text-[#8C522B]">
+            {eventDef ? `剩 ${cupAttemptsLeft}/${WEEKEND_TUNING.cupAttemptsMax} 次` : '自由市集'}
+          </span>
+        </span>
+      </button>
 
-        {/* Stall 2: 街坊限定訂單（補班練習攤） */}
-        <div
-          data-testid="weekend-stall-orders"
-          className="pointer-events-auto flex flex-col justify-between rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE]/94 p-2.5 text-[#4A3525] shadow-[0_4px_0_#4A3525] sm:p-3.5"
-        >
-          <div>
-            <div className="flex items-center justify-between gap-1">
-              <span className="inline-flex items-center gap-1 rounded-full border border-[#4A3525] bg-[#D8E8C8] px-2 py-0.5 text-xs font-black">
-                <Utensils className="h-3.5 w-3.5" />
-                限定訂單攤
-              </span>
-              <span className="text-xs font-black text-[#5B7A4A] tabular-nums">
-                {orderCount}/10 單
-              </span>
-            </div>
-            <div className="mt-1.5 text-sm font-black">街坊補班練習</div>
-            <div className="mt-1 space-y-0.5 text-xs font-bold text-[#6E4C32] tabular-nums">
-              <div>懸賞槽換上限定單，跨屆累計不重置</div>
-              <div className="flex items-center gap-1">
-                <Coins className="h-3.5 w-3.5 text-[#C27832]" />
-                <span>階梯獎：3 / 6 / 10 單</span>
-              </div>
-            </div>
-          </div>
-          <button
-            type="button"
-            data-testid="weekend-start-practice-btn"
-            disabled={!WEEKEND_TUNING.practiceEnabled}
-            onClick={() => startWeekendPracticeRun()}
-            className="mt-2.5 w-full cursor-pointer rounded-xl border-2 border-[#4A3525] bg-[#C9E4A6] py-1.5 text-xs font-black text-[#4A3525] shadow-[0_2px_0_#4A3525] hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            開張補班練習
-          </button>
-        </div>
+      {/* Stall 3 (Top-Right Anchor): 市集扭蛋機 */}
+      <button
+        type="button"
+        data-testid="weekend-stall-gacha"
+        onClick={() => setActiveStall('gacha')}
+        style={{ right: `${gachaTagPos.x}px`, top: `${gachaTagPos.y}px` }}
+        className="pointer-events-auto fixed z-26 flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-2.5 py-1.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_3px_0_#4A3525] transition-transform hover:scale-105 active:translate-y-0.5 sm:px-3 sm:py-2"
+      >
+        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#4A3525] bg-[#FFF3C4]">
+          <Sparkles className="h-3.5 w-3.5 text-[#C84B31]" />
+        </span>
+        <span className="flex flex-col items-start leading-tight">
+          <span>市集扭蛋機</span>
+          <span className="text-xs font-bold text-[#8C522B]">
+            {eventDef ? `${featuredCharName}限定` : '常駐機緣'}
+          </span>
+        </span>
+      </button>
 
-        {/* Stall 3: 市集扭蛋機（週末扭蛋攤） */}
-        <div
-          data-testid="weekend-stall-gacha"
-          className="pointer-events-auto flex flex-col justify-between rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE]/94 p-2.5 text-[#4A3525] shadow-[0_4px_0_#4A3525] sm:p-3.5"
-        >
-          <div>
-            <div className="flex items-center justify-between gap-1">
-              <span className="inline-flex items-center gap-1 rounded-full border border-[#4A3525] bg-[#FFF3C4] px-2 py-0.5 text-xs font-black">
-                <Sparkles className="h-3.5 w-3.5 text-[#C84B31]" />
-                市集扭蛋機
-              </span>
-              <span className="text-xs font-black text-[#8C522B]">週末開張</span>
-            </div>
-            <div className="mt-1.5 text-sm font-black">
-              {eventDef ? `${featuredCharName}限定機緣台` : '常駐機緣販賣機'}
-            </div>
-            <p className="mt-1 text-xs font-bold text-[#6E4C32]">
-              機率公開、同池復刻保底保留，各檔分開記帳。
-            </p>
-          </div>
-          <button
-            type="button"
-            data-testid="weekend-open-gacha-btn"
-            onClick={() => openWeekendGacha(eventDef?.gachaPoolId ?? 'standard')}
-            className="mt-2.5 w-full cursor-pointer rounded-xl border-2 border-[#4A3525] bg-[#FFE082] py-1.5 text-xs font-black text-[#4A3525] shadow-[0_2px_0_#4A3525] hover:brightness-105"
-          >
-            前往週末扭蛋池
-          </button>
-        </div>
+      {/* Stall 4 (Bottom-Left Alley Anchor): 攤邊聊八卦 */}
+      <button
+        type="button"
+        data-testid="weekend-stall-gossip"
+        onClick={() => setActiveStall('gossip')}
+        style={{ left: isCompactMobile ? '12px' : '24px', bottom: `${bottomTagY}px` }}
+        className="pointer-events-auto fixed z-26 flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-2.5 py-1.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_3px_0_#4A3525] transition-transform hover:scale-105 active:translate-y-0.5 sm:px-3 sm:py-2"
+      >
+        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#4A3525] bg-[#F5D6E0]">
+          <Heart className="h-3.5 w-3.5 text-[#C84B31]" />
+        </span>
+        <span className="flex flex-col items-start leading-tight">
+          <span>攤邊聊八卦</span>
+          <span className="text-xs font-bold text-[#8C522B]">
+            {featuredCharName} 好感 {charAffinity}
+          </span>
+        </span>
+      </button>
 
-        {/* Stall 4: 攤邊聊八卦（角色八卦攤） */}
-        <div
-          data-testid="weekend-stall-gossip"
-          className="pointer-events-auto flex flex-col justify-between rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE]/94 p-2.5 text-[#4A3525] shadow-[0_4px_0_#4A3525] sm:p-3.5"
-        >
-          <div>
-            <div className="flex items-center justify-between gap-1">
-              <span className="inline-flex items-center gap-1 rounded-full border border-[#4A3525] bg-[#F5D6E0] px-2 py-0.5 text-xs font-black">
-                <Heart className="h-3.5 w-3.5 text-[#C84B31]" />
-                攤邊聊八卦
-              </span>
-              <span className="text-xs font-black text-[#8C522B] tabular-nums">
-                {featuredCharName} 好感 {charAffinity}
-              </span>
-            </div>
-            <div className="mt-1.5 text-sm font-black">
-              {featuredCharName} · {affinityInfo.title}
-            </div>
-            <p className="mt-0.5 text-xs font-bold text-[#6E4C32]">
-              看過收進集章冊，復刻補看內容不打折。
-            </p>
-          </div>
-          <div className="mt-2 flex flex-col gap-1">
-            {gossipIds.length > 0 ? (
-              gossipIds.map((epId, idx) => {
-                const ep = EPISODES_BY_ID[epId];
-                const seen = weekend.gossipArchive.includes(epId);
-                return (
-                  <button
-                    key={epId}
-                    type="button"
-                    data-testid={`weekend-gossip-btn-${idx}`}
-                    onClick={() => watchWeekendGossip(epId)}
-                    className={`w-full cursor-pointer truncate rounded-xl border border-[#4A3525] px-2 py-1 text-left text-xs font-black ${
-                      seen ? 'bg-[#EFE2CF] text-[#6E4C32]' : 'bg-[#F9D8E6] text-[#4A3525]'
-                    }`}
-                  >
-                    {seen ? '✓ 回看：' : '★ 新八卦：'}
-                    {ep?.title ?? epId}
-                  </button>
-                );
-              })
-            ) : (
-              <div className="rounded-xl border border-[#4A3525]/30 bg-[#F5E6D3] px-2 py-1 text-xs font-bold text-[#6E4C32]">
-                自由市集日，可至集章冊回看已收錄八卦。
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
+      {/* Stall 2 (Bottom-Right Alley Anchor): 街坊限定訂單（補班練習） */}
+      <button
+        type="button"
+        data-testid="weekend-stall-orders"
+        onClick={() => setActiveStall('orders')}
+        style={{ right: isCompactMobile ? '12px' : '24px', bottom: `${bottomTagY}px` }}
+        className="pointer-events-auto fixed z-26 flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-2.5 py-1.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_3px_0_#4A3525] transition-transform hover:scale-105 active:translate-y-0.5 sm:px-3 sm:py-2"
+      >
+        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#4A3525] bg-[#D8E8C8]">
+          <Utensils className="h-3.5 w-3.5 text-[#4A6B38]" />
+        </span>
+        <span className="flex flex-col items-start leading-tight">
+          <span>限定訂單攤</span>
+          <span className="text-xs font-bold text-[#5B7A4A]">累計 {orderCount}/10 單</span>
+        </span>
+      </button>
 
-      {/* Bottom subtle Taipei timezone & no-FOMO slip */}
-      <div className="pointer-events-none mx-auto text-center">
-        <span className="inline-block rounded-full border border-[#4A3525]/45 bg-[#FFF8EE]/90 px-3 py-0.5 text-xs font-bold text-[#6E4C32]">
+      {/* 3. Subtle Bottom Taipei Timezone Slip (Centered, safely clear of bottom-left Debug button) */}
+      <div className="pointer-events-none fixed bottom-2.5 left-1/2 z-25 hidden -translate-x-1/2 sm:block">
+        <span className="inline-block whitespace-nowrap rounded-full border border-[#4A3525]/45 bg-[#FFF8EE]/90 px-3 py-0.5 text-xs font-bold text-[#6E4C32]">
           {WEEKEND_WORLDVIEW_COPY.timezoneNote} · {WEEKEND_WORLDVIEW_COPY.noFomoNotice}
         </span>
       </div>
+
+      {/* 4. Focused Papercraft Stall Detail Modal (Opens when player clicks any of the 4 stall tags) */}
+      {activeStall && (
+        <div
+          data-testid="weekend-stall-detail-modal"
+          className="pointer-events-auto fixed inset-0 z-35 flex items-center justify-center bg-[#362519]/45 p-4 backdrop-blur-[2px]"
+          onClick={() => setActiveStall(null)}
+        >
+          <div
+            style={{ maxHeight: 'calc(86dvh / var(--ui-scale, 1))' }}
+            className="ui-modal-scale flex w-full max-w-sm flex-col overflow-y-auto rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-5 text-[#4A3525] shadow-[0_10px_0_#4A3525]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 border-b-2 border-[#4A3525]/20 pb-2.5">
+              <span className="text-base font-black">
+                {activeStall === 'cup' && '⚔ 巷口拚翻桌・週末競速盃'}
+                {activeStall === 'orders' && '🍵 街坊限定訂單・補班練習'}
+                {activeStall === 'gacha' && '✨ 市集限定機緣台'}
+                {activeStall === 'gossip' && '♥ 攤邊聊八卦・街坊好感'}
+              </span>
+              <button
+                type="button"
+                data-testid="weekend-stall-detail-close-btn"
+                onClick={() => setActiveStall(null)}
+                className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 whitespace-nowrap rounded-xl border-2 border-[#4A3525] bg-[#F5E6D3] px-2.5 py-1 text-xs font-black"
+              >
+                <X className="h-3.5 w-3.5 shrink-0" />
+                <span>關閉</span>
+              </button>
+            </div>
+
+            {activeStall === 'cup' && (
+              <div className="mt-3 space-y-3 text-xs">
+                <div className="rounded-2xl border-2 border-[#4A3525]/35 bg-[#F5E6D3] p-3 font-bold tabular-nums">
+                  <div className="text-sm font-black text-[#4A3525]">
+                    {eventDef ? eventDef.cup.title : '本週為自由市集，暫無競速盃'}
+                  </div>
+                  {eventDef && cupMilestoneInfo ? (
+                    <div className="mt-1.5 space-y-1 text-[#6E4C32]">
+                      <div>
+                        目標里程碑：{cupMilestoneInfo.name}（限 {eventDef.cup.stepLimit} 步）
+                      </div>
+                      <div>同組指定執照：{cupLicenseName}</div>
+                      <div>
+                        正式挑戰次數：剩 {cupAttemptsLeft} / {WEEKEND_TUNING.cupAttemptsMax} 次
+                      </div>
+                      <div>本屆最佳分：{cupBestPoints !== null ? `${cupBestPoints} 分` : '尚未挑戰'}</div>
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-[#6E4C32]">自由市集期間可進行補班練習或抽常駐機緣。</p>
+                  )}
+                </div>
+                <p className="font-bold text-[#6E4C32]">
+                  同週末同難度檔位共用同一盤面種子與執照，成績僅計入週末盃賽榜，不影響賽季主榜。
+                </p>
+                <button
+                  type="button"
+                  data-testid="weekend-start-cup-btn"
+                  disabled={!eventDef}
+                  onClick={() => {
+                    setActiveStall(null);
+                    startWeekendCupRun();
+                  }}
+                  className="w-full cursor-pointer rounded-2xl border-2 border-[#4A3525] bg-[#F4B942] py-2.5 text-sm font-black text-[#4A3525] shadow-[0_3px_0_#4A3525] hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {cupAttemptsLeft > 0 ? '登台打競速盃' : '進入盃賽練習（不入榜）'}
+                </button>
+              </div>
+            )}
+
+            {activeStall === 'orders' && (
+              <div className="mt-3 space-y-3 text-xs">
+                <div className="rounded-2xl border-2 border-[#4A3525]/35 bg-[#F5E6D3] p-3 font-bold tabular-nums">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-black">街坊補班練習</span>
+                    <span className="rounded-full border border-[#4A3525] bg-[#D8E8C8] px-2 py-0.5 text-xs font-black text-[#4A6B38]">
+                      累計 {orderCount} / 10 單
+                    </span>
+                  </div>
+                  <div className="mt-1.5 space-y-1 text-[#6E4C32]">
+                    <div>懸賞槽換上活動限定單，跨屆累計永不歸零！</div>
+                    <div className="flex items-center gap-1">
+                      <Coins className="h-3.5 w-3.5 text-[#C27832]" />
+                      <span>階梯獎勵：3 單金幣 / 6 單機緣券 / 10 單紀念木牌</span>
+                    </div>
+                  </div>
+                </div>
+                <p className="font-bold text-[#6E4C32]">{WEEKEND_WORLDVIEW_COPY.practiceNotice}</p>
+                <button
+                  type="button"
+                  data-testid="weekend-start-practice-btn"
+                  disabled={!WEEKEND_TUNING.practiceEnabled}
+                  onClick={() => {
+                    setActiveStall(null);
+                    startWeekendPracticeRun();
+                  }}
+                  className="w-full cursor-pointer rounded-2xl border-2 border-[#4A3525] bg-[#C9E4A6] py-2.5 text-sm font-black text-[#4A3525] shadow-[0_3px_0_#4A3525] hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  開張補班練習
+                </button>
+              </div>
+            )}
+
+            {activeStall === 'gacha' && (
+              <div className="mt-3 space-y-3 text-xs">
+                <div className="rounded-2xl border-2 border-[#4A3525]/35 bg-[#F5E6D3] p-3 font-bold">
+                  <div className="text-sm font-black">
+                    {eventDef ? `${featuredCharName}限定機緣台` : '常駐機緣販賣機'}
+                  </div>
+                  <p className="mt-1 text-[#6E4C32]">
+                    純外觀零戰力、機率公開；同活動池復刻時保底完整保留，各難度檔位分開記帳。
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  data-testid="weekend-open-gacha-btn"
+                  onClick={() => {
+                    setActiveStall(null);
+                    openWeekendGacha(eventDef?.gachaPoolId ?? 'standard');
+                  }}
+                  className="w-full cursor-pointer rounded-2xl border-2 border-[#4A3525] bg-[#FFE082] py-2.5 text-sm font-black text-[#4A3525] shadow-[0_3px_0_#4A3525] hover:brightness-105"
+                >
+                  前往週末扭蛋池
+                </button>
+              </div>
+            )}
+
+            {activeStall === 'gossip' && (
+              <div className="mt-3 space-y-3 text-xs">
+                <div className="flex items-center justify-between rounded-2xl border-2 border-[#4A3525]/35 bg-[#F5E6D3] p-3 font-bold tabular-nums">
+                  <div>
+                    <div className="text-sm font-black">
+                      {featuredCharName} · {affinityInfo.title}
+                    </div>
+                    <div className="mt-0.5 text-[#6E4C32]">看完收進集章冊，復刻補看內容不打折。</div>
+                  </div>
+                  <span className="shrink-0 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#F5D6E0] px-2.5 py-1 text-xs font-black text-[#C84B31]">
+                    好感 {charAffinity}
+                  </span>
+                </div>
+                <div className="flex flex-col gap-2">
+                  {gossipIds.length > 0 ? (
+                    gossipIds.map((epId, idx) => {
+                      const ep = EPISODES_BY_ID[epId];
+                      const seen = weekend.gossipArchive.includes(epId);
+                      const lockedByAffinity = idx >= 1 && !seen && charAffinity < 1;
+                      return (
+                        <button
+                          key={epId}
+                          type="button"
+                          data-testid={`weekend-gossip-btn-${idx}`}
+                          disabled={lockedByAffinity}
+                          onClick={() => {
+                            setActiveStall(null);
+                            watchWeekendGossip(epId);
+                          }}
+                          className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border-2 border-[#4A3525] px-3 py-2 text-left text-xs font-black ${
+                            lockedByAffinity
+                              ? 'cursor-not-allowed bg-[#EDE2D0] text-[#8C7055] opacity-75'
+                              : seen
+                                ? 'bg-[#EFE2CF] text-[#6E4C32]'
+                                : 'bg-[#F9D8E6] text-[#4A3525] shadow-[0_2px_0_#4A3525]'
+                          }`}
+                        >
+                          <span className="leading-snug">
+                            {lockedByAffinity ? '🔒 ' : seen ? '✓ 回看：' : '★ 新八卦：'}
+                            {ep?.title ?? epId}
+                          </span>
+                          {lockedByAffinity && (
+                            <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full border border-[#4A3525]/40 bg-[#FFF8EE] px-1.5 py-0.5 text-xs font-bold">
+                              <Lock className="h-3 w-3" />
+                              好感1
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })
+                  ) : (
+                    <div className="rounded-xl border border-[#4A3525]/30 bg-[#F5E6D3] px-3 py-2 font-bold text-[#6E4C32]">
+                      自由市集日，可至集章冊回看已收錄八卦。
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

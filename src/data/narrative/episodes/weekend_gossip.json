@@ -32,12 +32,11 @@
         "speakerId": "dandan",
         "expression": "sparkle",
         "bubble": "heart",
-        "text": "哈哈，不過她昨晚說在夜市看到妳師父買鹽酥雞，下次幫妳盯緊！",
+        "text": "哈哈，不過我昨晚在夜市看到妳師父買鹽酥雞，下次幫妳盯緊！",
         "cameraFocus": "counter"
       }
     ],
     "rewards": {
-      "unlockClueId": "clue_master_fried_chicken",
       "achievementPoints": 20
     }
   },
@@ -73,7 +72,7 @@
         "speakerId": "dandan",
         "expression": "sparkle",
         "bubble": "heart",
-        "text": "好啦不鬧妳，這批珍珠算她請客，週一開張一起衝業績！",
+        "text": "好啦不鬧妳，這批珍珠算我請客，週一開張一起衝業績！",
         "cameraFocus": "counter"
       }
     ]
@@ -96,7 +95,7 @@
         "speakerId": "mimi",
         "expression": "blush_drunk",
         "bubble": "music",
-        "text": "來喝一口她的養生熱茶吧，只是順手加了一點五十八度靈酒！",
+        "text": "來喝一口我的養生熱茶吧，只是順手加了一點五十八度靈酒！",
         "sfx": "sfx_char_pop"
       },
       {
@@ -115,7 +114,6 @@
       }
     ],
     "rewards": {
-      "unlockClueId": "clue_bald_immortal",
       "achievementPoints": 20
     }
   },
@@ -130,7 +128,7 @@
         "speakerId": "mimi",
         "expression": "deadpan",
         "bubble": "sweat",
-        "text": "宗門最近查加班查超嚴，連她下班想偷喝兩口都要躲巷子。",
+        "text": "宗門最近查加班查超嚴，連我下班想偷喝兩口都要躲巷子。",
         "cameraFocus": "street"
       },
       {
@@ -156,7 +154,6 @@
       }
     ],
     "rewards": {
-      "unlockClueId": "clue_thunder_leaflet",
       "achievementPoints": 20
     }
   },
@@ -171,7 +168,7 @@
         "speakerId": "danny",
         "expression": "crying",
         "bubble": "sweat",
-        "text": "慘了！他一轉頭付錢，肩上的招財靈貓就溜進市集紙箱堆了！",
+        "text": "慘了！我一轉頭付錢，肩上的招財靈貓就溜進市集紙箱堆了！",
         "sfx": "sfx_char_meow",
         "cameraFocus": "street"
       },
@@ -186,7 +183,7 @@
         "speakerId": "danny",
         "expression": "deadpan",
         "bubble": "anger",
-        "text": "找到啦！主子居然踩著他的高級道袍翻肚皮呼呼大睡！",
+        "text": "找到啦！主子居然踩著我的高級道袍翻肚皮呼呼大睡！",
         "sfx": "sfx_char_meow"
       },
       {
@@ -209,7 +206,7 @@
         "speakerId": "danny",
         "expression": "deadpan",
         "bubble": "sweat",
-        "text": "他剛想幫主子擦爪子，結果主子從紙箱底叼出這塊怪玉簡。",
+        "text": "我剛想幫主子擦爪子，結果主子從紙箱底叼出這塊怪玉簡。",
         "cameraFocus": "street"
       },
       {
@@ -235,7 +232,6 @@
       }
     ],
     "rewards": {
-      "unlockClueId": "clue_ascension_battery",
       "achievementPoints": 20
     }
   },
@@ -250,7 +246,7 @@
         "speakerId": "ahong",
         "expression": "deadpan",
         "bubble": "sweat",
-        "text": "忙了一整週，他今天唯一的心願就是準時買到特大雞腿便當。",
+        "text": "忙了一整週，我今天唯一的心願就是準時買到特大雞腿便當。",
         "cameraFocus": "street"
       },
       {
@@ -287,7 +283,7 @@
         "speakerId": "ahong",
         "expression": "deadpan",
         "bubble": "sweat",
-        "text": "他趁公休核對學貸帳本，結果在師父欠條背面發現一張怪地圖。",
+        "text": "我趁公休核對學貸帳本，結果在師父欠條背面發現一張怪地圖。",
         "cameraFocus": "counter"
       },
       {
@@ -313,7 +309,6 @@
       }
     ],
     "rewards": {
-      "unlockClueId": "clue_master_fried_chicken",
       "achievementPoints": 20
     }
   }

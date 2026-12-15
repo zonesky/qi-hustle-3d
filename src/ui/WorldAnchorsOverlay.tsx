@@ -544,42 +544,74 @@ export function WorldAnchorsOverlay({
           });
         })()}
 
-      {/* 1b. 3D Physical Gacha Machine Anchor Tag (click to open 機緣販賣機) */}
-      {isBoardPlayable && racePhase === 'idle' && anchors.gachaMachine?.visible && (() => {
+      {/* 1b. 3D Physical Gacha Machine Anchor Tag + Weekday Forecast / Weekend Return Pill (right side, V2 non-overlapping) */}
+      {isBoardPlayable && !showWeekendMarket && activeRunMode !== 'weekend_cup' && racePhase === 'idle' && anchors.gachaMachine?.visible && (() => {
         const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
         const isCompactMobile = anchors.isPortrait || vw < 640;
-        const edgePad = isCompactMobile ? 54 : 58;
+        const edgePad = isCompactMobile ? 64 : 88;
         const clampedX = Math.max(edgePad, Math.min(anchors.gachaMachine.x, vw - edgePad));
+        const cal = getCalendarState();
+        const nextEv = !cal.isWeekend ? getUpcomingWeekendSchedule(undefined, 1)[0] : null;
         return (
-          <button
-            type="button"
-            data-testid="gacha-machine-anchor"
-            onClick={() => setShowGachaDressing(true, 'gacha')}
+          <div
             style={{
               left: `${clampedX}px`,
-              top: `${Math.max(58, anchors.gachaMachine.y)}px`,
+              top: `${Math.max(isCompactMobile ? 76 : 96, anchors.gachaMachine.y)}px`,
               transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
               transformOrigin: 'bottom center',
             }}
-            className="pointer-events-auto absolute flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#FFF3C4]/95 px-2 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525] transition-transform hover:scale-105"
-            title="點擊機緣販賣機抽取造型"
+            className="pointer-events-auto absolute flex flex-col items-center gap-1"
           >
-            <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#C84B31]" />
-            <span>{isCompactMobile ? '扭蛋' : '機緣販賣機'}</span>
-            {gachaTickets > 0 && (
-              <span className="rounded-full bg-[#E85D4A] px-1.5 text-xs font-black text-[#FFF8EE]">
-                {gachaTickets}
-              </span>
-            )}
-          </button>
+            <button
+              type="button"
+              data-testid="gacha-machine-anchor"
+              onClick={() => setShowGachaDressing(true, 'gacha')}
+              className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#FFF3C4]/95 px-2 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525] transition-transform hover:scale-105"
+              title="點擊機緣販賣機抽取造型"
+            >
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#C84B31]" />
+              <span>{isCompactMobile ? '扭蛋' : '機緣販賣機'}</span>
+              {gachaTickets > 0 && (
+                <span className="rounded-full bg-[#E85D4A] px-1.5 text-xs font-black text-[#FFF8EE]">
+                  {gachaTickets}
+                </span>
+              )}
+            </button>
+            {cal.isWeekend ? (
+              <button
+                type="button"
+                data-testid="weekend-market-return-anchor"
+                onClick={openWeekendMarket}
+                className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#F7A072]/95 px-2 py-0.5 text-xs font-black text-[#4A3525] shadow-[0_2px_0_#4A3525] hover:scale-105"
+              >
+                <Sparkles className="h-3 w-3 shrink-0" />
+                <span>巷口市集</span>
+              </button>
+            ) : nextEv ? (
+              <button
+                type="button"
+                data-testid="weekday-forecast-plaque"
+                onClick={openEventCodex}
+                className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#FFF8EE]/95 px-2 py-0.5 text-xs font-bold text-[#6E4C32] tabular-nums shadow-[0_1px_0_#4A3525] hover:bg-[#FFF3C4]"
+                title="平日預告牌：點擊查看未來排程與活動集章冊（週末才可進市集）"
+              >
+                <Calendar className="h-3 w-3 shrink-0 text-[#C84B31]" />
+                <span>
+                  {isCompactMobile
+                    ? `公休 ${nextEv.daysUntil}天`
+                    : `預告：${nextEv.event?.title ?? '自由市集'}（${nextEv.daysUntil}天）`}
+                </span>
+              </button>
+            ) : null}
+          </div>
         );
       })()}
 
       {/* 1c. 3D Physical Race Notice Board Anchor Tag (檢定公告欄 + 週末盃賽狀態, zero emoji V-12) */}
-      {isBoardPlayable && racePhase !== 'racing' && !showRaceModal && anchors.raceBoard?.visible && (() => {
+      {isBoardPlayable && !showWeekendMarket && activeRunMode !== 'weekend_cup' && racePhase !== 'racing' && !showRaceModal && anchors.raceBoard?.visible && (() => {
         const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
         const isCompactMobile = anchors.isPortrait || vw < 640;
-        const edgePad = isCompactMobile ? 54 : 138;
+        const edgePad = isCompactMobile ? 64 : 138;
         const clampedX = Math.max(edgePad, Math.min(anchors.raceBoard.x, vw - edgePad));
         const wk = getWeekendStatus();
         const weekendOpen = wk.isWeekend && (!seasonBand || featureGate(seasonBand, 'weekendRanked'));
@@ -588,7 +620,7 @@ export function WorldAnchorsOverlay({
           <div
             style={{
               left: `${clampedX}px`,
-              top: `${Math.max(isCompactMobile ? 66 : 136, anchors.raceBoard.y)}px`,
+              top: `${Math.max(isCompactMobile ? 108 : 136, anchors.raceBoard.y)}px`,
               transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
               transformOrigin: 'bottom center',
             }}
@@ -642,47 +674,12 @@ export function WorldAnchorsOverlay({
                 </>
               )}
             </button>
-            {(() => {
-              const cal = getCalendarState();
-              if (cal.isWeekend) {
-                if (activeRunMode === 'weekend_cup' || showWeekendMarket) return null;
-                return (
-                  <button
-                    type="button"
-                    data-testid="weekend-market-return-anchor"
-                    onClick={openWeekendMarket}
-                    className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#F7A072]/95 px-2 py-0.5 text-xs font-black text-[#4A3525] shadow-[0_2px_0_#4A3525] hover:scale-105"
-                  >
-                    <Sparkles className="h-3 w-3 shrink-0" />
-                    <span>巷口市集</span>
-                  </button>
-                );
-              }
-              const nextEv = getUpcomingWeekendSchedule(undefined, 1)[0];
-              if (!nextEv) return null;
-              return (
-                <button
-                  type="button"
-                  data-testid="weekday-forecast-plaque"
-                  onClick={openEventCodex}
-                  className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#FFF8EE]/95 px-2 py-0.5 text-xs font-bold text-[#6E4C32] tabular-nums shadow-[0_1px_0_#4A3525] hover:bg-[#FFF3C4]"
-                  title="平日預告牌：點擊查看未來排程與活動集章冊（週末才可進市集）"
-                >
-                  <Calendar className="h-3 w-3 shrink-0 text-[#C84B31]" />
-                  <span>
-                    {isCompactMobile
-                      ? `公休預告 ${nextEv.daysUntil}天`
-                      : `預告：${nextEv.event?.title ?? '自由市集'}（${nextEv.daysUntil}天後）`}
-                  </span>
-                </button>
-              );
-            })()}
           </div>
         );
       })()}
 
       {/* 2. 3D Recycle Bin Floating Tag + Phase 2 License Edge Wooden Tags (non-blocking, outside board center) */}
-      {isBoardPlayable && anchors.recycleBin.visible && (() => {
+      {isBoardPlayable && !showWeekendMarket && anchors.recycleBin.visible && (() => {
         const activeMods = resolveLicenseModifiers(licenseId, starterId);
         const recycleGoldLabel = 1 + (activeMods.recycleCoinBonus ?? 0);
         const emptyCellCount = countEmptyPlayableCells(board);
@@ -694,12 +691,12 @@ export function WorldAnchorsOverlay({
             activeMods.crowdedDeliveryMult !== undefined &&
             emptyCellCount < activeMods.crowdedEmptyThreshold
         );
+        const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+        const isCompactMobile = anchors.isPortrait || vw < 640;
+        const recycleEdgePad = isCompactMobile ? 72 : 64;
         const clampedX = Math.max(
-          54,
-          Math.min(
-            anchors.recycleBin.x,
-            (typeof window !== 'undefined' ? window.innerWidth : 1280) - 54
-          )
+          recycleEdgePad,
+          Math.min(anchors.recycleBin.x, vw - recycleEdgePad)
         );
         const clampedY = Math.min(
           anchors.recycleBin.y,

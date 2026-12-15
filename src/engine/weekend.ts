@@ -260,6 +260,18 @@ export function resolveWeekendSchedule(
     };
   }
 
+  // B7: Never schedule an event before its official firstRunWeekendId (degrade to Free Market)
+  if (weekendId < event.firstRunWeekendId) {
+    return {
+      weekendId,
+      event: null,
+      requestedEventId,
+      isFreeMarketFallback: true,
+      isFirstRun: false,
+      editionNumber: 1,
+    };
+  }
+
   const isFirstRun = weekendId === event.firstRunWeekendId;
   const weeksSinceFirst = Math.max(
     0,
@@ -749,6 +761,16 @@ export function computeCappedPracticeReward(
   const remainingScore = Math.max(0, cap.score - curLedger.scoreEarned);
   const goldAwarded = Math.min(Math.max(0, Math.floor(rawGold)), remainingGold);
   const scoreAwarded = Math.min(Math.max(0, Math.floor(rawScore)), remainingScore);
+
+  // B6: If nothing is awarded (e.g. lost run with 0 gold and 0 score), do not burn a rewarded run slot
+  if (goldAwarded === 0 && scoreAwarded === 0) {
+    return {
+      goldAwarded: 0,
+      scoreAwarded: 0,
+      capReached: remainingGold === 0 && remainingScore === 0,
+      nextProgress: { ...progress, practiceDaily: curLedger },
+    };
+  }
 
   const nextLedger: PracticeDailyLedger = {
     dateTaipei,

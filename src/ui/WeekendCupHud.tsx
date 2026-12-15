@@ -1,4 +1,4 @@
-import { Award, Flag, Footprints, ShieldCheck, Trophy } from 'lucide-react';
+import { Award, Flag, Footprints, ShieldCheck, Trophy, XCircle } from 'lucide-react';
 import { CUP_MILESTONE_LABELS, LICENSES_BY_ID, WEEKEND_EVENTS_BY_ID } from '../data';
 import { useGameStore } from '../store/useGameStore';
 
@@ -35,46 +35,57 @@ export function WeekendCupHud() {
           <div
             data-testid="weekend-cup-hud"
             style={{ fontFamily: "'Noto Sans TC', sans-serif" }}
-            className="pointer-events-none fixed top-12 left-1/2 z-25 -translate-x-1/2 sm:top-16"
+            className="pointer-events-none fixed top-[50px] left-1/2 z-25 w-max max-w-[calc(100vw-16px)] -translate-x-1/2 sm:top-[62px]"
           >
-            <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 rounded-2xl border-2 border-[#4A3525] bg-[#FFF3C4]/95 px-3 py-1.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_3px_0_#4A3525]">
-              <span className="inline-flex items-center gap-1 rounded-full border border-[#4A3525] bg-[#F7A072] px-2 py-0.5 text-xs">
-                <Trophy className="h-3.5 w-3.5" />
+            <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1 rounded-2xl border-2 border-[#4A3525] bg-[#FFF3C4]/95 px-2 py-1 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_3px_0_#4A3525] sm:gap-1.5 sm:px-3 sm:py-1.5">
+              <span className="hidden items-center gap-1 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#F7A072] px-2 py-0.5 text-xs sm:inline-flex">
+                <Trophy className="h-3.5 w-3.5 shrink-0" />
                 {ev?.cup.title ?? '週末競速盃'}
                 {activeCupSession.isPracticeAttempt ? '（練習）' : ''}
               </span>
 
               <span
                 data-testid="cup-milestone-progress"
-                className="rounded-full border border-[#4A3525]/50 bg-[#FFF8EE] px-2 py-0.5"
+                className="whitespace-nowrap rounded-full border border-[#4A3525]/50 bg-[#FFF8EE] px-2 py-0.5"
               >
-                {mInfo.name}：{liveValue}/{activeCupSession.milestoneTarget} {mInfo.unit}
+                {mInfo.name} {liveValue}/{activeCupSession.milestoneTarget}
               </span>
 
               <span
                 data-testid="cup-steps-remaining"
-                className="inline-flex items-center gap-1 rounded-full border border-[#4A3525]/50 bg-[#FFF8EE] px-2 py-0.5"
+                className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-full border border-[#4A3525]/50 bg-[#FFF8EE] px-2 py-0.5"
               >
-                <Footprints className="h-3.5 w-3.5 text-[#8C5E35]" />
-                剩 {stepsRemaining}/{activeCupSession.stepLimit} 步
+                <Footprints className="h-3 w-3 shrink-0 text-[#8C5E35]" />
+                剩{stepsRemaining}步
               </span>
 
               <span
                 data-testid="cup-fixed-license"
-                className="inline-flex items-center gap-1 rounded-full border border-[#4A3525]/50 bg-[#E8D5BE] px-2 py-0.5"
+                className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-full border border-[#4A3525]/50 bg-[#E8D5BE] px-2 py-0.5"
               >
-                <ShieldCheck className="h-3.5 w-3.5 text-[#5B7A4A]" />
-                指定執照：{licName}
+                <ShieldCheck className="h-3 w-3 shrink-0 text-[#5B7A4A]" />
+                {licName}
               </span>
 
               <button
                 type="button"
                 data-testid="cup-finish-early-btn"
                 onClick={() => settleWeekendCupRun({ abandoned: false })}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#4A3525] bg-[#E85D4A] px-2.5 py-0.5 text-xs font-black text-[#FFF8EE] hover:brightness-105"
+                className="inline-flex cursor-pointer items-center gap-0.5 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#E85D4A] px-2 py-0.5 text-xs font-black text-[#FFF8EE] hover:brightness-105"
               >
-                <Flag className="h-3 w-3" />
-                結算成績
+                <Flag className="h-3 w-3 shrink-0" />
+                結算
+              </button>
+
+              <button
+                type="button"
+                data-testid="cup-abandon-btn"
+                onClick={() => settleWeekendCupRun({ abandoned: true })}
+                title="放棄本局（計次不入榜）"
+                className="inline-flex cursor-pointer items-center gap-0.5 whitespace-nowrap rounded-full border border-[#4A3525]/70 bg-[#EDE2D0] px-2 py-0.5 text-xs font-bold text-[#6E4C32] hover:bg-[#E2D3BC]"
+              >
+                <XCircle className="h-3 w-3 shrink-0" />
+                放棄
               </button>
             </div>
           </div>

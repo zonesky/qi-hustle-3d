@@ -43,10 +43,12 @@ import {
   getOverdraftConfig,
   grantGachaTokens,
   initializeStageBoard,
+  recordEventParticipation,
   recordLicenseMilestone,
   recordLimitedOrderCompletion,
   recordSeasonRunStart,
   reorderJokers as engineReorderJokers,
+  resolveWeekendSchedule,
   rollShopJokers,
   validateEquipCosmetic,
 } from '../../engine';
@@ -65,6 +67,7 @@ import {
   mergeDiscoveredItems,
   pushScoreAnimTimer,
   saveMetaRetention,
+  touchCupSessionActivity,
   writeAtomicSnapshot,
 } from '../storeHelpers';
 
@@ -107,7 +110,10 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       (state.phase !== 'IDLE' && state.phase !== 'DRAGGING') ||
       state.showSeasonSelect ||
       state.showSeasonSummary ||
-      state.showStarterSelect
+      state.showStarterSelect ||
+      state.showWeekendMarket ||
+      state.lastCupSettlement !== null ||
+      state.board.length === 0
     ) {
       return;
     }
@@ -334,7 +340,7 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
     const nextActiveCupSession =
       state.activeRunMode === 'weekend_cup' && state.activeCupSession
         ? {
-            ...state.activeCupSession,
+            ...touchCupSessionActivity(state.activeCupSession)!,
             ordersDelivered: state.activeCupSession.ordersDelivered + 1,
           }
         : state.activeCupSession;
@@ -893,12 +899,23 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
     const nextGacha = res.nextSaveState;
     const nextTokens = band ? nextGacha.tokensByBand[band] ?? 0 : 0;
 
+    // B7: Pulling a weekend event gacha pool records event participation & stamps first-run/rerun
+    let nextWeekend = state.weekend;
+    if (pool.weekendOnly && pool.weekendEventId) {
+      const cal = getCalendarState();
+      const sched = resolveWeekendSchedule(cal.weekendId);
+      if (cal.isWeekend && sched.event && sched.event.eventId === pool.weekendEventId) {
+        nextWeekend = recordEventParticipation(state.weekend, cal.weekendId, sched.event);
+      }
+    }
+
     set({
       gacha: nextGacha,
       gachaTickets: nextTokens,
       ownedCosmeticIds: nextGacha.ownedCosmeticIds,
       characterLoadouts: nextGacha.loadouts,
       lastGachaPullBatch: res.results,
+      weekend: nextWeekend,
     });
 
     saveMetaRetention(
@@ -907,6 +924,7 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
         gachaTickets: nextTokens,
         ownedCosmeticIds: nextGacha.ownedCosmeticIds,
         characterLoadouts: nextGacha.loadouts,
+        weekend: nextWeekend,
       })
     );
 

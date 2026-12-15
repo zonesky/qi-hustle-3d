@@ -203,14 +203,12 @@ export function generateOrderForSlot(params: {
     weekendLimitedOrder.templates.length > 0
   ) {
     // Weekend limited orders take priority over neighborhood errands AND dark bounty override (§5.4).
-    // When holding Black Market (`shouldForceDarkBounty`), retain the limited order and boost rewards by Black Market mult!
+    // When holding Black Market (`shouldForceDarkBounty`), retain the limited order and flag `blackMarketBoosted`
+    // so `scoring.ts` applies `darkCuisineOrderMult` exactly once (no double multiplication).
     const { item: tpl, nextPrng: pTpl } = pickOne(currentPrng, weekendLimitedOrder.templates);
     currentPrng = pTpl;
     const isBlackMarket = shouldForceDarkBounty(licenseId, mods);
-    const bmMult = isBlackMarket
-      ? mods?.darkCuisineOrderMult ?? LICENSE_TUNING.blackmarket.darkCuisineOrderMult
-      : 1;
-    let limitedBonusChips = Math.round(tpl.bonusChips * bmMult);
+    let limitedBonusChips = tpl.bonusChips;
     if (mods?.bountyBonusChipsMult) {
       limitedBonusChips = Math.round(limitedBonusChips * mods.bountyBonusChipsMult);
     }

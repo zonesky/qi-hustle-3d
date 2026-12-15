@@ -464,6 +464,97 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
       typeof snap.seasonIdAtDayStart === 'string' && /^\d{4}-\d{2}$/.test(snap.seasonIdAtDayStart)
         ? snap.seasonIdAtDayStart
         : fallbackSeasonId;
+    const runMode =
+      snap.runMode === 'weekend_practice' || snap.runMode === 'weekend_cup'
+        ? snap.runMode
+        : 'main';
+    const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+    const weekendId =
+      typeof snap.weekendId === 'string' && DATE_RE.test(snap.weekendId) ? snap.weekendId : null;
+    const weekendEventId =
+      typeof snap.weekendEventId === 'string' && snap.weekendEventId.length > 0
+        ? snap.weekendEventId
+        : null;
+    const practiceStartDateTaipei =
+      typeof snap.practiceStartDateTaipei === 'string' && DATE_RE.test(snap.practiceStartDateTaipei)
+        ? snap.practiceStartDateTaipei
+        : null;
+
+    // B9: Strictly validate weekend_cup & weekend_practice snapshots so corrupted sessions
+    // NEVER fall through into main-mode settlement.
+    let validatedCupSession = null;
+    if (runMode === 'weekend_cup') {
+      const s = snap.activeCupSession as Record<string, unknown> | null | undefined;
+      const validMilestone =
+        s?.milestoneKind === 'score' ||
+        s?.milestoneKind === 'tier' ||
+        s?.milestoneKind === 'orders' ||
+        s?.milestoneKind === 'clearObstacles';
+      if (
+        !s ||
+        typeof s !== 'object' ||
+        typeof s.runId !== 'string' ||
+        !s.runId ||
+        typeof s.weekendId !== 'string' ||
+        !DATE_RE.test(s.weekendId) ||
+        typeof s.eventId !== 'string' ||
+        !s.eventId ||
+        !isDifficultyBand(s.band) ||
+        typeof s.tierLevel !== 'number' ||
+        !Number.isFinite(s.tierLevel) ||
+        !isLicenseId(s.licenseId) ||
+        typeof s.seed !== 'string' ||
+        !s.seed ||
+        !validMilestone ||
+        typeof s.milestoneTarget !== 'number' ||
+        !Number.isFinite(s.milestoneTarget) ||
+        s.milestoneTarget <= 0 ||
+        typeof s.stepLimit !== 'number' ||
+        !Number.isFinite(s.stepLimit) ||
+        s.stepLimit <= 0 ||
+        typeof s.startedAtMs !== 'number' ||
+        !Number.isFinite(s.startedAtMs)
+      ) {
+        return null;
+      }
+      validatedCupSession = {
+        runId: s.runId,
+        weekendId: s.weekendId,
+        eventId: s.eventId,
+        band: s.band,
+        tierLevel: Math.max(1, Math.floor(s.tierLevel)),
+        licenseId: s.licenseId,
+        seed: s.seed,
+        milestoneKind: s.milestoneKind as 'score' | 'tier' | 'orders' | 'clearObstacles',
+        milestoneTarget: Math.floor(s.milestoneTarget),
+        stepLimit: Math.floor(s.stepLimit),
+        startedAtMs: s.startedAtMs,
+        accumulatedPlaySec:
+          typeof s.accumulatedPlaySec === 'number' && Number.isFinite(s.accumulatedPlaySec) && s.accumulatedPlaySec >= 0
+            ? s.accumulatedPlaySec
+            : 0,
+        lastActivityAtMs:
+          typeof s.lastActivityAtMs === 'number' && Number.isFinite(s.lastActivityAtMs)
+            ? s.lastActivityAtMs
+            : s.startedAtMs,
+        obstaclesCleared:
+          typeof s.obstaclesCleared === 'number' && Number.isFinite(s.obstaclesCleared) && s.obstaclesCleared >= 0
+            ? Math.floor(s.obstaclesCleared)
+            : 0,
+        maxTierReached:
+          typeof s.maxTierReached === 'number' && Number.isFinite(s.maxTierReached) && s.maxTierReached >= 1
+            ? Math.floor(s.maxTierReached)
+            : 1,
+        ordersDelivered:
+          typeof s.ordersDelivered === 'number' && Number.isFinite(s.ordersDelivered) && s.ordersDelivered >= 0
+            ? Math.floor(s.ordersDelivered)
+            : 0,
+        isPracticeAttempt: Boolean(s.isPracticeAttempt),
+      };
+    } else if (runMode === 'weekend_practice' && !weekendId) {
+      return null;
+    }
+
     return {
       ...(snap as ActiveRunSnapshot),
       schemaVersion: CURRENT_RUN_SCHEMA_VERSION,
@@ -491,16 +582,11 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
         typeof snap.stepTickCount === 'number' && Number.isFinite(snap.stepTickCount)
           ? Math.max(0, Math.floor(snap.stepTickCount))
           : 0,
-      runMode:
-        snap.runMode === 'weekend_practice' || snap.runMode === 'weekend_cup'
-          ? snap.runMode
-          : 'main',
-      weekendId: typeof snap.weekendId === 'string' ? snap.weekendId : null,
-      weekendEventId: typeof snap.weekendEventId === 'string' ? snap.weekendEventId : null,
-      activeCupSession:
-        snap.activeCupSession && typeof snap.activeCupSession === 'object'
-          ? snap.activeCupSession
-          : null,
+      runMode,
+      weekendId,
+      weekendEventId,
+      practiceStartDateTaipei,
+      activeCupSession: validatedCupSession,
     };
   }
 
@@ -532,6 +618,7 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
       runMode: 'main',
       weekendId: null,
       weekendEventId: null,
+      practiceStartDateTaipei: null,
       activeCupSession: null,
     };
   }
@@ -556,6 +643,7 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
       runMode: 'main',
       weekendId: null,
       weekendEventId: null,
+      practiceStartDateTaipei: null,
       activeCupSession: null,
     };
   }

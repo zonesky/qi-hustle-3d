@@ -352,7 +352,7 @@ export function App() {
       <RaceWorldOverlay anchors={anchors} />
 
       {/* Diegetic Weekend Market Stalls & In-Cup Paper Slip */}
-      <WeekendMarketOverlay />
+      <WeekendMarketOverlay anchors={anchors} />
       <WeekendCupHud />
 
       {/* Ultra-Minimal Floating Corner HUD */}

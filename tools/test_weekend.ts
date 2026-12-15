@@ -44,7 +44,13 @@ import {
   settleCupRewardsIfNeeded,
 } from '../src/engine';
 import type { BoardCell, CupRecord } from '../src/types';
-import { META_SCHEMA_VERSION } from '../src/store/storeHelpers';
+import {
+  META_SCHEMA_VERSION,
+  PARKED_MAIN_RUN_KEY,
+  STORAGE_KEY,
+  buildSettlementPatch,
+} from '../src/store/storeHelpers';
+import { useGameStore } from '../src/store/useGameStore';
 
 let passed = 0;
 function test(name: string, fn: () => void | Promise<void>): Promise<void> {
@@ -312,10 +318,8 @@ async function main() {
       band: 'normal',
       weekendLimitedOrder: { eventId: 'evt_dandan_market', templates },
     });
-    assert.equal(
-      gen.order.bonusChips,
-      Math.round(normalGen.order.bonusChips * LICENSE_TUNING.blackmarket.darkCuisineOrderMult)
-    );
+    // B3: bonusChips is NOT pre-multiplied in orders.ts; Black Market darkCuisineOrderMult (x2) applies exactly once in scoring.ts
+    assert.equal(gen.order.bonusChips, normalGen.order.bonusChips);
 
     const dummyBoard: BoardCell[][] = [[
       { row: 0, col: 0, terrain: 'NORMAL', obstacle: 'NONE', itemId: gen.order.requirements[0].itemId, isLocked: false },
@@ -330,13 +334,14 @@ async function main() {
         isLocked: false,
       }))
     );
+    // Compare with identical starterId so ONLY Black Market darkCuisineOrderMult (x2) differs
     const bmScore = calculateOrderScore({
       order: gen.order,
       matchedCells,
       board: dummyBoard,
       jokers: [],
       recipeLevels: { tea: 1, alchemy: 1 },
-      starterId: 'starter_dark_alchemy',
+      starterId: 'starter_boba_king',
       licenseId: 'license_blackmarket',
       stepsLeft: 10,
       isFeverActive: false,
@@ -354,7 +359,10 @@ async function main() {
       isFeverActive: false,
       prng: createPrng('score-bm'),
     });
-    assert.ok(bmScore.breakdown.finalScore > normScore.breakdown.finalScore * 1.8);
+    assert.equal(
+      bmScore.breakdown.finalScore,
+      Math.round(normScore.breakdown.finalScore * LICENSE_TUNING.blackmarket.darkCuisineOrderMult)
+    );
 
     // Cross-edition cumulative milestones [3, 6, 10] & strict idempotency
     let prog = createDefaultWeekendProgress();
@@ -511,8 +519,8 @@ async function main() {
     assert.equal(migrated?.runMode, 'main');
   });
 
-  // Verify every event's limited order itemIds exist in ITEMS_BY_ID
-  await test('All weekend limited order templates reference valid itemIds', () => {
+  // Verify every event's limited order itemIds exist in ITEMS_BY_ID & gossip has no unlockClueId (N5)
+  await test('All weekend limited order templates reference valid itemIds and gossip has no main unlockClueId', () => {
     for (const ev of WEEKEND_EVENTS) {
       const tpls = getLimitedOrderTemplatesForEvent(ev.eventId);
       assert.ok(tpls.length > 0, `Event ${ev.eventId} must have limited order templates`);
@@ -522,6 +530,355 @@ async function main() {
         }
       }
     }
+    const gossipEps = EPISODES.filter((e) => e.category === 'weekend_gossip');
+    for (const ep of gossipEps) {
+      assert.equal(ep.rewards?.unlockClueId, undefined, `Gossip ${ep.id} must not unlock main clues`);
+    }
+  });
+
+  // Setup lightweight localStorage mock for Zustand store integration tests (B1-B10, N1-N7)
+  const memStorage = new Map<string, string>();
+  const mockLocalStorage = {
+    getItem: (k: string) => memStorage.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      memStorage.set(k, v);
+    },
+    removeItem: (k: string) => {
+      memStorage.delete(k);
+    },
+    clear: () => memStorage.clear(),
+  };
+  (globalThis as unknown as { window?: unknown }).window = {
+    localStorage: mockLocalStorage,
+    setTimeout,
+    clearTimeout,
+  };
+
+  function resetStoreForIntegration(overrides: Partial<ReturnType<typeof useGameStore.getState>> = {}) {
+    memStorage.clear();
+    useGameStore.setState({
+      phase: 'IDLE',
+      activeRunMode: 'main',
+      activeWeekendId: null,
+      activeWeekendEventId: null,
+      practiceStartDateTaipei: null,
+      activeCupSession: null,
+      pendingWeekendGossipReward: null,
+      showWeekendMarket: false,
+      showEventCodex: false,
+      showSeasonSelect: false,
+      showSeasonSummary: false,
+      showStarterSelect: false,
+      lastCupSettlement: null,
+      settlement: null,
+      highestClearDay: 3,
+      hasCompletedFirstLicensePick: true,
+      selectedDifficultyTier: 4,
+      season: {
+        ...useGameStore.getState().season,
+        seasonId: '2026-12',
+        band: 'normal',
+        selectedTier: 4,
+      },
+      weekend: createDefaultWeekendProgress(),
+      leaderboard: createDefaultLeaderboardSaveState(),
+      board: [],
+      orders: [],
+      ...overrides,
+    });
+  }
+
+  // 11. B1 & B10: Cup settlement clears board (cannot continue as main) and writes cupOutbox without touching main runs
+  await test('Store B1 & B10: Cup settlement isolates main leaderboard runs, clears board, and queues cupOutbox', () => {
+    const sat = new Date('2026-12-19T14:00:00+08:00');
+    setClockForTest(() => new Date(sat.getTime()));
+    resetStoreForIntegration();
+
+    const started = useGameStore.getState().startWeekendCupRun(sat);
+    assert.equal(started, true);
+    assert.equal(useGameStore.getState().activeRunMode, 'weekend_cup');
+    assert.ok(useGameStore.getState().board.length > 0);
+
+    // Simulate some progress and settle
+    useGameStore.setState({ stageScore: 950, stepTickCount: 12 });
+    const rec = useGameStore.getState().settleWeekendCupRun({ abandoned: false });
+    assert.ok(rec && rec.points > 0);
+
+    const after = useGameStore.getState();
+    assert.equal(after.activeRunMode, 'main');
+    assert.equal(after.board.length, 0, 'Settled cup board must be cleared when no parked main run');
+    assert.equal(after.leaderboard.runs.length, 0, 'Main leaderboard runs must remain untouched');
+    assert.equal(after.leaderboard.cupRecords?.length, 1);
+    assert.ok(
+      after.leaderboard.cupOutbox?.includes(rec!.runId),
+      'Cup runId must be recorded in cupOutbox (§6)'
+    );
+
+    // Closing market ("先看茶舖") and attempting board interaction cannot settle a main run
+    after.dismissCupSettlement();
+    useGameStore.getState().closeWeekendMarket();
+    useGameStore.getState().tapCell(0, 0);
+    assert.equal(useGameStore.getState().leaderboard.runs.length, 0);
+  });
+
+  // 12. B2: Cross-boundary Friday main run is parked on Weekend Cup/Practice start and restored on settle
+  await test('Store B2: Friday main run is parked before weekend mode and restored seamlessly on settle', () => {
+    const sat = new Date('2026-12-19T10:00:00+08:00');
+    setClockForTest(() => new Date(sat.getTime()));
+    resetStoreForIntegration({
+      day: 5,
+      stageScore: 777,
+      stepsLeft: 9,
+      licenseId: 'license_blackmarket',
+      starterId: 'starter_dark_alchemy',
+      board: [
+        [
+          { row: 0, col: 0, terrain: 'NORMAL', obstacle: 'NONE', itemId: 'tea_3', isLocked: false },
+        ],
+      ],
+      rows: 1,
+      cols: 1,
+      orders: [],
+    });
+
+    const started = useGameStore.getState().startWeekendCupRun(sat);
+    assert.equal(started, true);
+    assert.ok(memStorage.has(PARKED_MAIN_RUN_KEY), 'Friday main run must be parked');
+    assert.equal(useGameStore.getState().activeRunMode, 'weekend_cup');
+
+    // Settle Cup -> Friday main run must be restored intact!
+    useGameStore.getState().settleWeekendCupRun({ abandoned: false });
+    const restored = useGameStore.getState();
+    assert.equal(restored.activeRunMode, 'main');
+    assert.equal(restored.day, 5);
+    assert.equal(restored.stageScore, 777);
+    assert.equal(restored.stepsLeft, 9);
+    assert.equal(restored.licenseId, 'license_blackmarket');
+    assert.equal(restored.board[0]?.[0]?.itemId, 'tea_3');
+    assert.equal(memStorage.has(PARKED_MAIN_RUN_KEY), false);
+  });
+
+  // 13. B4: Cross-boundary Sunday->Monday Cup finish re-evaluates & upgrades Monday settlement claim
+  await test('Store B4: Sunday cup run finished on Monday updates Monday settlement rank/rewards without clawback', () => {
+    const sun = new Date('2026-12-20T23:55:00+08:00');
+    setClockForTest(() => new Date(sun.getTime()));
+    resetStoreForIntegration();
+
+    // Attempt 1 on Sunday with low score
+    useGameStore.getState().startWeekendCupRun(sun);
+    useGameStore.setState({ stageScore: 100, stepTickCount: 24 });
+    useGameStore.getState().settleWeekendCupRun({ abandoned: false });
+
+    // Monday 00:01: settle initial claim (low score -> participant only)
+    const mon1 = new Date('2026-12-21T00:01:00+08:00');
+    setClockForTest(() => new Date(mon1.getTime()));
+    const s1 = settleCupRewardsIfNeeded({ state: useGameStore.getState().leaderboard, now: mon1 });
+    assert.equal(s1.newlySettledClaims.length, 1);
+    const claimed = markCupClaimRewarded(s1.nextState, '2026-12-19', 'normal', mon1);
+    useGameStore.setState({ leaderboard: claimed.nextState });
+
+    // Simulate a Sunday-started cup session finishing on Monday 00:05 with a massive score (Top 3!)
+    const mon2 = new Date('2026-12-21T00:05:00+08:00');
+    setClockForTest(() => new Date(mon2.getTime()));
+    useGameStore.setState({
+      activeRunMode: 'weekend_cup',
+      activeWeekendId: '2026-12-19',
+      activeWeekendEventId: 'evt_dandan_market',
+      stageScore: 4500,
+      stepTickCount: 5,
+      activeCupSession: {
+        runId: 'sun-to-mon-top3',
+        weekendId: '2026-12-19',
+        eventId: 'evt_dandan_market',
+        band: 'normal',
+        tierLevel: 4,
+        licenseId: 'license_shaker',
+        seed: 'wkcup:2026-12-19:normal:dandan-gold-market',
+        milestoneKind: 'score',
+        milestoneTarget: 1800,
+        stepLimit: 24,
+        startedAtMs: sun.getTime(),
+        accumulatedPlaySec: 25,
+        lastActivityAtMs: mon2.getTime(),
+        obstaclesCleared: 0,
+        maxTierReached: 3,
+        ordersDelivered: 2,
+        isPracticeAttempt: false,
+      },
+    });
+    useGameStore.getState().settleWeekendCupRun({ abandoned: false });
+    const updatedClaim = useGameStore
+      .getState()
+      .leaderboard.cupClaims?.find((c) => c.weekendId === '2026-12-19' && c.band === 'normal');
+    assert.ok(updatedClaim);
+    assert.ok(updatedClaim!.rewardIds.includes('wk_cup_participant'), 'Must never claw back claimed reward');
+    assert.ok(updatedClaim!.rewardIds.includes('wk_cup_top3'), 'Upgraded Top 3 reward must be unlocked');
+    assert.equal(updatedClaim!.claimedAt, null, 'Upgraded claim must be claimable');
+  });
+
+  // 14. B5: Abandoning a Cup run counts attempt but NEVER records a score to leaderboard
+  await test('Store B5: Abandoning Weekend Cup consumes attempt but writes zero leaderboard records', () => {
+    const sat = new Date('2026-12-19T15:00:00+08:00');
+    setClockForTest(() => new Date(sat.getTime()));
+    resetStoreForIntegration();
+
+    useGameStore.getState().startWeekendCupRun(sat);
+    useGameStore.setState({ stageScore: 2000, stepTickCount: 10 });
+    const rec = useGameStore.getState().settleWeekendCupRun({ abandoned: true });
+    assert.equal(rec, null);
+    assert.equal(useGameStore.getState().weekend.participated['2026-12-19']?.cupAttempts, 1);
+    assert.equal(useGameStore.getState().leaderboard.cupRecords?.length, 0);
+    assert.equal(useGameStore.getState().lastCupSettlement, null);
+  });
+
+  // 15. B6 & B7 & B8: Practice cap keyed by start date, first-run stamp, pre-premiere fallback, and band gate
+  await test('Store B6, B7 & B8: Practice start-date cap, first-run stamp on market/practice, pre-premiere fallback, band lock gate', () => {
+    // B7: Before firstRunWeekendId (2026-12-12 < 2026-12-19) -> Free Market fallback
+    const preSched = resolveWeekendSchedule('2026-12-12');
+    assert.equal(preSched.isFreeMarketFallback, true);
+    assert.equal(preSched.event, null);
+
+    // B8: Unlocked season band blocks Cup start and opens season select
+    const sat = new Date('2026-12-19T11:00:00+08:00');
+    setClockForTest(() => new Date(sat.getTime()));
+    resetStoreForIntegration({
+      season: { ...useGameStore.getState().season, band: null },
+    });
+    const cupBlocked = useGameStore.getState().startWeekendCupRun(sat);
+    assert.equal(cupBlocked, false);
+    assert.equal(useGameStore.getState().showSeasonSelect, true);
+
+    // B7: Opening weekend market on firstRunWeekendId stamps isFirstRun = true
+    resetStoreForIntegration({ selectedDifficultyTier: 8 });
+    useGameStore.getState().openWeekendMarket();
+    assert.equal(useGameStore.getState().weekend.eventStamps.evt_dandan_market?.isFirstRun, true);
+
+    // B8: Practice clamps tier (selectedDifficultyTier=8 in normal band -> clamped to 6)
+    const sun = new Date('2026-12-20T23:50:00+08:00');
+    setClockForTest(() => new Date(sun.getTime()));
+    const pracStarted = useGameStore.getState().startWeekendPracticeRun(2, sun);
+    assert.equal(pracStarted, true);
+    assert.ok(useGameStore.getState().tierAtDayStart <= 6, 'Practice tier must be clamped to band max');
+    assert.equal(useGameStore.getState().practiceStartDateTaipei, '2026-12-20');
+
+    // B6: Settle Sunday practice on Monday -> cap ledger keyed to Sunday (2026-12-20), mode reset to main
+    const mon = new Date('2026-12-21T00:10:00+08:00');
+    setClockForTest(() => new Date(mon.getTime()));
+    const patch = buildSettlementPatch(useGameStore.getState(), true);
+    useGameStore.setState(patch);
+    assert.equal(useGameStore.getState().activeRunMode, 'main');
+    assert.equal(useGameStore.getState().weekend.practiceDaily?.dateTaipei, '2026-12-20');
+  });
+
+  // 16. B9 & N4 & N7: Corrupted Cup snapshot never falls through to main; crash resume preserves board & caps offline elapsedSec
+  await test('Store B9, N4 & N7: Corrupted cup snapshot rejected; crash resume keeps board & caps offline elapsedSec', () => {
+    const sat = new Date('2026-12-19T12:00:00+08:00');
+    setClockForTest(() => new Date(sat.getTime()));
+    resetStoreForIntegration();
+
+    // B9: Corrupted weekend_cup snapshot with null activeCupSession -> migrateRunSnapshot returns null
+    const badSnap = {
+      schemaVersion: CURRENT_RUN_SCHEMA_VERSION,
+      prngState: createPrng('bad'),
+      day: 4,
+      starterId: 'starter_boba_king',
+      licenseId: 'license_shaker',
+      board: [[]],
+      rows: 1,
+      cols: 0,
+      jokers: [],
+      stepsLeft: 10,
+      stageScore: 0,
+      targetScore: 100,
+      shopGold: 0,
+      orders: [],
+      recipeLevels: { tea: 1, alchemy: 1 },
+      feverCharge: 0,
+      flipTableUsed: false,
+      prdByproductMisses: 0,
+      prdShopRerollMisses: 0,
+      unlockedUiFeatures: [],
+      runMode: 'weekend_cup',
+      weekendId: '2026-12-19',
+      activeCupSession: null,
+      phase: 'IDLE',
+      updatedAt: sat.getTime(),
+    };
+    assert.equal(migrateRunSnapshot(badSnap), null);
+
+    // N4 & N7: Start Cup, simulate 15-minute crash/reload -> board preserved & elapsedSec <= 60s
+    useGameStore.getState().startWeekendCupRun(sat);
+    const savedBoardBefore = JSON.stringify(useGameStore.getState().board);
+    const savedRunId = useGameStore.getState().activeCupSession?.runId;
+    assert.ok(memStorage.has(STORAGE_KEY));
+
+    const fifteenMinLater = new Date(sat.getTime() + 15 * 60 * 1000);
+    setClockForTest(() => new Date(fifteenMinLater.getTime()));
+    useGameStore.getState().hydrateFromStorage();
+    assert.equal(useGameStore.getState().activeRunMode, 'weekend_cup');
+    assert.equal(useGameStore.getState().activeCupSession?.runId, savedRunId);
+    assert.equal(JSON.stringify(useGameStore.getState().board), savedBoardBefore);
+
+    const rec = useGameStore.getState().settleWeekendCupRun({ abandoned: false });
+    assert.ok(rec);
+    assert.ok(rec!.elapsedSec <= 60, `Crash gap must not inflate elapsedSec (got ${rec!.elapsedSec})`);
+  });
+
+  // 17. N1, N2, N3 & N7: Gossip slice gating, legacy weekend gacha resting, NPC milestone scaling, novice weekend D1, weekday block
+  await test('Store N1, N2, N3 & N7: Gossip gating, legacy pool rest, NPC milestone scaling, novice weekend D1 & weekday block', () => {
+    const sat = new Date('2026-12-19T12:00:00+08:00');
+    setClockForTest(() => new Date(sat.getTime()));
+    resetStoreForIntegration();
+
+    // N2: Legacy generic 'weekend' pool rests when themed event pool is active
+    assert.equal(isPoolOpen(GACHA_POOLS_BY_ID.weekend, '2026-12', sat).open, false);
+    assert.equal(isPoolOpen(GACHA_POOLS_BY_ID.weekend_dandan, '2026-12', sat).open, true);
+
+    // N1: Unowned archive replay rejected; wrong-weekend episode rejected; affinity granted on completion
+    assert.equal(
+      useGameStore.getState().watchWeekendGossip('ep_wk_dandan_01', { fromArchive: true }),
+      false
+    );
+    assert.equal(useGameStore.getState().watchWeekendGossip('ep_wk_mimi_01', { now: sat }), false);
+    // Episode 2 locked until affinity >= 1
+    assert.equal(useGameStore.getState().watchWeekendGossip('ep_wk_dandan_02', { now: sat }), false);
+    // Open Episode 1 -> affinity NOT yet granted before finishing
+    assert.equal(useGameStore.getState().watchWeekendGossip('ep_wk_dandan_01', { now: sat }), true);
+    assert.equal(useGameStore.getState().weekend.affinity.dandan ?? 0, 0);
+    // Finish Episode 1 -> affinity granted & Episode 2 unlocked!
+    useGameStore.getState().skipDialogue();
+    assert.equal(useGameStore.getState().weekend.affinity.dandan, WEEKEND_TUNING.affinityPerEpisode);
+    assert.equal(useGameStore.getState().watchWeekendGossip('ep_wk_dandan_02', { now: sat }), true);
+    useGameStore.getState().skipDialogue();
+
+    // N3: NPC cup scores for 'tier' milestone (2027-01-09) stay realistically reachable (<= 1770)
+    const tierBoard = buildCupBoardSnapshot({
+      state: createDefaultLeaderboardSaveState(),
+      weekendId: '2027-01-09',
+      band: 'normal',
+      now: new Date('2027-01-09T12:00:00+08:00'),
+    });
+    const maxNpcTierPts = Math.max(...tierBoard.rows.map((r) => r.totalPoints));
+    assert.ok(maxNpcTierPts <= 1770, `Tier NPC max (${maxNpcTierPts}) must be reachable`);
+
+    // N7: Novice (new player) on weekend enters D1 flow (not weekend market)
+    resetStoreForIntegration({
+      phase: 'TITLE_LOCKED',
+      highestClearDay: 0,
+      hasCompletedFirstLicensePick: false,
+      season: { ...useGameStore.getState().season, band: 'normal' },
+    });
+    useGameStore.getState().unlockShutter();
+    assert.equal(useGameStore.getState().showWeekendMarket, false, 'New player on weekend must run D1 first');
+
+    // N7: Weekday blocks Cup & Market entry
+    const wed = new Date('2026-12-16T12:00:00+08:00');
+    setClockForTest(() => new Date(wed.getTime()));
+    resetStoreForIntegration();
+    assert.equal(useGameStore.getState().startWeekendCupRun(wed), false);
+    useGameStore.getState().openWeekendMarket();
+    assert.equal(useGameStore.getState().showWeekendMarket, false);
+    assert.equal(useGameStore.getState().showEventCodex, true);
   });
 
   setClockForTest(null);

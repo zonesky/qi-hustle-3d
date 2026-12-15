@@ -1,8 +1,9 @@
-import { BookOpen, Calendar, Heart, Stamp, X } from 'lucide-react';
+import { Award, BookOpen, Calendar, Heart, Stamp, X } from 'lucide-react';
 import {
   CHARACTER_DISPLAY_NAMES,
   EPISODES_BY_ID,
   WEEKEND_EVENTS,
+  WEEKEND_REWARDS_BY_ID,
   WEEKEND_WORLDVIEW_COPY,
 } from '../../data';
 import {
@@ -18,6 +19,7 @@ const FEATURED_AFFINITY_CHARACTERS = ['dandan', 'mimi', 'danny', 'ahong'] as con
 export function EventCodexModal() {
   const showEventCodex = useGameStore((s) => s.showEventCodex);
   const weekend = useGameStore((s) => s.weekend);
+  const cupRecords = useGameStore((s) => s.leaderboard.cupRecords ?? []);
   const clockRevision = useGameStore((s) => s.clockRevision);
 
   const closeEventCodex = useGameStore((s) => s.closeEventCodex);
@@ -37,12 +39,13 @@ export function EventCodexModal() {
     >
       <div
         data-testid="event-codex-modal"
-        className="ui-modal-scale flex max-h-[90dvh] w-full max-w-2xl flex-col rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-4 text-[#4A3525] shadow-[0_10px_0_#4A3525] sm:p-5"
+        style={{ maxHeight: 'calc(88dvh / var(--ui-scale, 1))' }}
+        className="ui-modal-scale flex w-full max-w-2xl flex-col rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-4 text-[#4A3525] shadow-[0_10px_0_#4A3525] sm:p-5"
       >
-        <div className="flex items-center justify-between border-b-2 border-[#4A3525]/20 pb-3">
-          <div>
+        <div className="flex items-start justify-between gap-2 border-b-2 border-[#4A3525]/20 pb-3">
+          <div className="min-w-0">
             <h2 className="flex items-center gap-1.5 text-lg font-black sm:text-xl">
-              <Stamp className="h-5 w-5 text-[#C84B31]" />
+              <Stamp className="h-5 w-5 shrink-0 text-[#C84B31]" />
               <span>巷口活動集章冊</span>
             </h2>
             <p className="mt-0.5 text-xs font-bold text-[#8C5E35]">
@@ -53,10 +56,10 @@ export function EventCodexModal() {
             type="button"
             data-testid="event-codex-close-btn"
             onClick={closeEventCodex}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-xl border-2 border-[#4A3525] bg-[#F5E6D3] px-3 py-1 text-xs font-black"
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-xl border-2 border-[#4A3525] bg-[#F5E6D3] px-3 py-1.5 text-xs font-black"
           >
-            <X className="h-3.5 w-3.5" />
-            關閉
+            <X className="h-3.5 w-3.5 shrink-0" />
+            <span>關閉</span>
           </button>
         </div>
 
@@ -102,6 +105,14 @@ export function EventCodexModal() {
               {WEEKEND_EVENTS.map((ev) => {
                 const stamp = weekend.eventStamps[ev.eventId];
                 const orderTotal = weekend.limitedOrdersCompletedByEvent[ev.eventId] ?? 0;
+                // N6: Aggregate best historical cup score for this event across editions
+                const bestCupPoints = Math.max(
+                  0,
+                  ...Object.values(weekend.participated)
+                    .filter((p) => p.eventId === ev.eventId && p.cupBest)
+                    .map((p) => p.cupBest!.points),
+                  ...cupRecords.filter((r) => r.eventId === ev.eventId).map((r) => r.points)
+                );
                 return (
                   <div
                     key={ev.eventId}
@@ -114,7 +125,7 @@ export function EventCodexModal() {
                         {stamp ? (
                           <span
                             data-testid={`codex-stamp-${ev.eventId}`}
-                            className={`shrink-0 rounded-full border-2 border-[#4A3525] px-2 py-0.5 text-xs font-black ${
+                            className={`shrink-0 whitespace-nowrap rounded-full border-2 border-[#4A3525] px-2 py-0.5 text-xs font-black ${
                               stamp.isFirstRun
                                 ? 'bg-[#E85D4A] text-[#FFF8EE]'
                                 : 'bg-[#F4B942] text-[#4A3525]'
@@ -125,7 +136,7 @@ export function EventCodexModal() {
                               : WEEKEND_WORLDVIEW_COPY.rerunStampLabel}
                           </span>
                         ) : (
-                          <span className="shrink-0 rounded-full border border-[#4A3525]/40 bg-[#EDE2D0] px-2 py-0.5 text-xs font-bold text-[#6E4C32]">
+                          <span className="shrink-0 whitespace-nowrap rounded-full border border-[#4A3525]/40 bg-[#EDE2D0] px-2 py-0.5 text-xs font-bold text-[#6E4C32]">
                             尚未參與
                           </span>
                         )}
@@ -138,6 +149,10 @@ export function EventCodexModal() {
                         <span>限定訂單跨屆累計</span>
                         <span>{orderTotal} / 10 單</span>
                       </div>
+                      <div className="flex justify-between">
+                        <span>歷屆盃賽最佳分</span>
+                        <span>{bestCupPoints > 0 ? `${bestCupPoints} 分` : '尚未紀錄'}</span>
+                      </div>
                       {stamp && (
                         <div className="flex justify-between text-[#8C522B]">
                           <span>首參日期：{stamp.firstSeenWeekendId}</span>
@@ -149,6 +164,36 @@ export function EventCodexModal() {
                 );
               })}
             </div>
+          </section>
+
+          {/* N6: Owned Weekend Cup Titles & Keepsakes Shelf (§5.7) */}
+          <section data-testid="event-codex-keepsakes">
+            <div className="mb-1.5 flex items-center gap-1 text-xs font-black text-[#8C5E35]">
+              <Award className="h-3.5 w-3.5 text-[#C84B31]" />
+              週末紀念稱號與收藏小物（純紀念、零戰力）
+            </div>
+            {weekend.ownedRewardIds.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5">
+                {weekend.ownedRewardIds.map((rid) => {
+                  const def = WEEKEND_REWARDS_BY_ID[rid];
+                  if (!def) return null;
+                  return (
+                    <span
+                      key={rid}
+                      title={def.description}
+                      className="inline-flex items-center gap-1 rounded-full border border-[#4A3525] bg-[#FFF3C4] px-2.5 py-1 text-xs font-black text-[#4A3525]"
+                    >
+                      <Award className="h-3 w-3 shrink-0" style={{ color: def.accentHex }} />
+                      <span>{def.name}</span>
+                    </span>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-[#4A3525]/30 bg-[#EDE2D0]/60 px-3 py-2 text-xs font-bold text-[#6E4C32]">
+                參加週末競速盃或累積限定訂單，即可收藏紀念稱號與街坊小物！
+              </div>
+            )}
           </section>
 
           {/* Character Affinity & Gossip Archive Replay (§5.6) */}

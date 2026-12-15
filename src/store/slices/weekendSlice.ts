@@ -11,6 +11,7 @@ import {
   resolveLicenseModifiers,
 } from '../../data';
 import {
+  clampTierToBand,
   computeCupSeed,
   createPrng,
   generateOrdersForStage,
@@ -20,10 +21,11 @@ import {
   initializeStageBoard,
   markCupClaimRewarded,
   recordCupAttemptStart,
-  recordGossipEpisodeSeen,
+  recordEventParticipation,
   resolveCupLicenseId,
   resolveWeekendSchedule,
   setClockForTest,
+  settleCupRewardsIfNeeded,
 } from '../../engine';
 import type { DifficultyBand } from '../../types/season';
 import type { ActiveCupSession, CupRecord } from '../../types/weekend';
@@ -38,6 +40,7 @@ import {
   generateRunId,
   getEffectiveSpawners,
   mergeDiscoveredItems,
+  parkMainRunIfActive,
   saveMetaRetention,
   writeAtomicSnapshot,
 } from '../storeHelpers';
@@ -51,6 +54,7 @@ export type WeekendSlice = Pick<
   | 'startWeekendCupRun'
   | 'settleWeekendCupRun'
   | 'dismissCupSettlement'
+  | 'dismissPracticeSettlement'
   | 'startWeekendPracticeRun'
   | 'watchWeekendGossip'
   | 'openWeekendGacha'
@@ -60,15 +64,46 @@ export type WeekendSlice = Pick<
 
 export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => ({
   openWeekendMarket: () => {
+    const cur = get();
     const cal = getCalendarState();
+    // B4: Check pending Monday+ cup settlements whenever entering market/codex
+    const cupSettle = settleCupRewardsIfNeeded({ state: cur.leaderboard, now: getNow() });
+    let nextLeaderboard = cur.leaderboard;
+    if (cupSettle.nextState !== cur.leaderboard) {
+      nextLeaderboard = cupSettle.nextState;
+    }
+
     if (!cal.isWeekend) {
+      if (nextLeaderboard !== cur.leaderboard) {
+        saveMetaRetention(buildMetaRetentionFromState(cur, { leaderboard: nextLeaderboard }));
+      }
       set({
+        leaderboard: nextLeaderboard,
+        showWeekendMarket: false,
         showEventCodex: true,
         lastActionToast: '平日正常營業中，週末市集將於週六 00:00（台北時間）開張！',
       });
       return;
     }
+
+    // B7: Entering the weekend market records participation & stamps first-run/rerun immediately
+    const sched = resolveWeekendSchedule(cal.weekendId);
+    let nextWeekend = cur.weekend;
+    if (sched.event && !sched.isFreeMarketFallback) {
+      nextWeekend = recordEventParticipation(cur.weekend, cal.weekendId, sched.event);
+    }
+    if (nextWeekend !== cur.weekend || nextLeaderboard !== cur.leaderboard) {
+      saveMetaRetention(
+        buildMetaRetentionFromState(cur, {
+          weekend: nextWeekend,
+          leaderboard: nextLeaderboard,
+        })
+      );
+    }
+
     set({
+      weekend: nextWeekend,
+      leaderboard: nextLeaderboard,
       showWeekendMarket: true,
       showEventCodex: false,
       showRecipeBook: false,
@@ -107,7 +142,20 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
       return false;
     }
 
-    const band: DifficultyBand = cur.season.band ?? 'normal';
+    // B8: Must have a locked season band before entering Weekend Cup (never silently default to normal)
+    if (!cur.season.band) {
+      set({
+        showWeekendMarket: false,
+        showSeasonSelect: true,
+        lastActionToast: '請先選定本季難度檔位，再報名參加週末競速盃！',
+      });
+      return false;
+    }
+
+    // B2: Park any active Friday/main run before switching into Weekend Cup
+    parkMainRunIfActive(cur);
+
+    const band: DifficultyBand = cur.season.band;
     const cupTier = WEEKEND_TUNING.cupTierByBand[band];
     const eventDef = sched.event;
     const part = cur.weekend.participated[cal.weekendId];
@@ -160,6 +208,8 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
       milestoneTarget,
       stepLimit: eventDef.cup.stepLimit,
       startedAtMs: nowDate.getTime(),
+      accumulatedPlaySec: 0,
+      lastActivityAtMs: nowDate.getTime(),
       obstaclesCleared: 0,
       maxTierReached: 1,
       ordersDelivered: 0,
@@ -252,7 +302,9 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
     if (cur.activeRunMode !== 'weekend_cup' || !cur.activeCupSession) {
       return null;
     }
-    const patch = buildSettlementPatch(cur, !options?.abandoned);
+    const patch = buildSettlementPatch(cur, !options?.abandoned, {
+      abandoned: options?.abandoned,
+    });
     set(patch);
     return (patch.lastCupSettlement?.record as CupRecord | undefined) ?? null;
   },
@@ -260,6 +312,14 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
   dismissCupSettlement: () => {
     set({
       lastCupSettlement: null,
+      showWeekendMarket: getCalendarState().isWeekend,
+    });
+  },
+
+  dismissPracticeSettlement: () => {
+    set({
+      settlement: null,
+      phase: 'IDLE',
       showWeekendMarket: getCalendarState().isWeekend,
     });
   },
@@ -276,15 +336,26 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
       return false;
     }
 
+    // B2: Park any active Friday/main run before switching into Weekend Practice
+    parkMainRunIfActive(cur);
+
     const sched = resolveWeekendSchedule(cal.weekendId);
     const maxCleared = Math.max(1, cur.highestClearDay);
     const targetDay = Math.min(maxCleared, Math.max(1, Math.floor(practiceDay ?? maxCleared)));
-    const band: DifficultyBand = cur.season.band ?? 'normal';
-    const clampedTier = cur.selectedDifficultyTier;
+    const band: DifficultyBand = cur.season.band ?? 'novice';
+    // B8: Clamp practice difficulty tier strictly to band bounds
+    const clampedTier = clampTierToBand(cur.selectedDifficultyTier, band);
     const licenseId = cur.lastSelectedLicenseId ?? cur.licenseId ?? 'license_shaker';
     const licenseDef = LICENSES_BY_ID[licenseId];
     const starterId = licenseDef?.legacyStarterId ?? 'starter_boba_king';
     const mods = resolveLicenseModifiers(licenseId, starterId);
+
+    // B7: Starting weekend practice records participation & stamps first-run/rerun
+    let nextWeekend = cur.weekend;
+    if (sched.event && !sched.isFreeMarketFallback) {
+      nextWeekend = recordEventParticipation(cur.weekend, cal.weekendId, sched.event);
+      saveMetaRetention(buildMetaRetentionFromState(cur, { weekend: nextWeekend }));
+    }
 
     const stage = getStageForDay(targetDay);
     const layout = LAYOUTS_BY_ID[stage.layoutId];
@@ -329,7 +400,9 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
       activeRunMode: 'weekend_practice',
       activeWeekendId: cal.weekendId,
       activeWeekendEventId: sched.event?.eventId ?? null,
+      practiceStartDateTaipei: cal.dateTaipei,
       activeCupSession: null,
+      weekend: nextWeekend,
       showWeekendMarket: false,
       showEventCodex: false,
       showSeasonSelect: false,
@@ -400,35 +473,62 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
     const eventId = ep.triggerCondition.eventId;
     const characterId = ep.triggerCondition.characterId ?? 'bobo';
 
-    if (!options?.fromArchive && !cal.isWeekend) {
+    // N1: Enforce archive & active-weekend gating inside the store slice
+    if (options?.fromArchive) {
+      if (!cur.weekend.gossipArchive.includes(episodeId)) {
+        set({ lastActionToast: '這則八卦尚未在週末市集解鎖喔！' });
+        return false;
+      }
+      set({
+        phase: 'DIALOGUE_LOCK',
+        activeEpisode: ep,
+        dialogueLineIndex: 0,
+        pendingWeekendGossipReward: null,
+        showEventCodex: false,
+      });
+      return true;
+    }
+
+    if (!cal.isWeekend) {
       set({ lastActionToast: '八卦攤只在週末市集開張，已看過的可在活動集章冊回看！' });
       return false;
     }
 
-    let nextWeekend = cur.weekend;
-    let toastMsg: string | null = null;
-    if (!options?.fromArchive && eventId && WEEKEND_EVENTS_BY_ID[eventId]) {
-      const res = recordGossipEpisodeSeen(
-        cur.weekend,
-        cal.weekendId,
-        WEEKEND_EVENTS_BY_ID[eventId],
-        episodeId,
-        characterId
-      );
-      nextWeekend = res.progress;
-      if (res.affinityGained > 0) {
-        toastMsg = `已收錄八卦「${ep.title}」進集章冊，好感度 +${res.affinityGained}！`;
-      }
-      saveMetaRetention(buildMetaRetentionFromState(cur, { weekend: nextWeekend }));
+    const sched = resolveWeekendSchedule(cal.weekendId);
+    if (
+      !sched.event ||
+      sched.isFreeMarketFallback ||
+      !eventId ||
+      sched.event.eventId !== eventId ||
+      !sched.event.gossipEpisodeIds.includes(episodeId)
+    ) {
+      set({ lastActionToast: '這則八卦非本週末活動內容，請等待對應活動復刻！' });
+      return false;
     }
 
+    // N6: Second gossip episode unlocks once character affinity >= 1 (e.g. after 1st gossip or 1 limited order)
+    const epIndex = sched.event.gossipEpisodeIds.indexOf(episodeId);
+    const charAffinity = cur.weekend.affinity[characterId] ?? 0;
+    const alreadySeen = cur.weekend.gossipArchive.includes(episodeId);
+    if (epIndex >= 1 && !alreadySeen && charAffinity < 1) {
+      set({ lastActionToast: '先看第一則八卦或完成一筆限定單累積好感，即可解鎖進階八卦！' });
+      return false;
+    }
+
+    // N1: Grant archive & affinity upon dialogue completion/skip rather than immediately on open
     set({
       phase: 'DIALOGUE_LOCK',
       activeEpisode: ep,
       dialogueLineIndex: 0,
-      weekend: nextWeekend,
+      pendingWeekendGossipReward: WEEKEND_EVENTS_BY_ID[eventId]
+        ? {
+            weekendId: cal.weekendId,
+            eventId,
+            episodeId,
+            characterId,
+          }
+        : null,
       showEventCodex: false,
-      ...(toastMsg ? { lastActionToast: toastMsg } : {}),
     });
     return true;
   },
@@ -476,8 +576,10 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
   setMockClockIso: (iso) => {
     if (!iso) {
       setClockForTest(null);
+      const cal = getCalendarState();
       set((s) => ({
         clockRevision: s.clockRevision + 1,
+        ...(cal.isWeekend ? {} : { showWeekendMarket: false }),
         lastActionToast: '已恢復系統時間（台北時間）',
       }));
       return;
@@ -488,6 +590,7 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
     const cal = getCalendarState(fixed);
     set((s) => ({
       clockRevision: s.clockRevision + 1,
+      ...(cal.isWeekend ? {} : { showWeekendMarket: false }),
       lastActionToast: `模擬日期：${cal.dateTaipei}（${cal.isWeekend ? '週末公休' : '平日營業'}）`,
     }));
   },

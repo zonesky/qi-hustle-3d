@@ -5,6 +5,7 @@ import {
   LAYOUTS_BY_ID,
   LICENSES_BY_ID,
   SHOP_BOOSTERS_BY_ID,
+  WEEKEND_EVENTS_BY_ID,
   getDifficultyTier,
   getStageForDay,
   getUnlockedFeaturesForDay,
@@ -21,13 +22,17 @@ import {
   ensureSeasonCurrent,
   generateOrdersForStage,
   getCalendarState,
+  getNow,
   getPlayableCells,
   initializeStageBoard,
   isTierAllowed,
   lockSeasonBand,
   migrateRunSnapshot,
   normalizeBoardIceCountdowns,
+  recordEventParticipation,
+  recordGossipEpisodeSeen,
   recordSeasonRunStart,
+  resolveWeekendSchedule,
   settleCupRewardsIfNeeded,
   settleLeaderboardSeasonsIfNeeded,
   settleRaceState,
@@ -37,9 +42,11 @@ import { audioManager } from '../../audio/audioManager';
 import {
   DEFAULT_DISCOVERED_ITEMS,
   MAX_DAILY_STREET_EVENTS,
+  PARKED_MAIN_RUN_KEY,
   STORAGE_KEY,
   type GameSliceCreator,
   type GameStoreState,
+  buildClearedBoardPatch,
   buildMetaRetentionFromState,
   checkImmediateSettlement,
   extractBoardItemIds,
@@ -95,9 +102,23 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
         parsedSnap = migrateRunSnapshot(JSON.parse(raw));
+        if (!parsedSnap) {
+          // B9: Discard corrupted snapshot so it can NEVER fall through into main settlement
+          window.localStorage.removeItem(STORAGE_KEY);
+          const parkedRaw = window.localStorage.getItem(PARKED_MAIN_RUN_KEY);
+          if (parkedRaw) {
+            const parked = migrateRunSnapshot(JSON.parse(parkedRaw));
+            window.localStorage.removeItem(PARKED_MAIN_RUN_KEY);
+            if (parked && (parked.runMode ?? 'main') === 'main') {
+              parsedSnap = parked;
+              window.localStorage.setItem(STORAGE_KEY, JSON.stringify(parked));
+            }
+          }
+        }
         hasValidActiveRun = Boolean(parsedSnap);
       }
     } catch {
+      window.localStorage.removeItem(STORAGE_KEY);
       parsedSnap = null;
       hasValidActiveRun = false;
     }
@@ -280,7 +301,14 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       activeRunMode: parsedSnap.runMode ?? 'main',
       activeWeekendId: parsedSnap.weekendId ?? null,
       activeWeekendEventId: parsedSnap.weekendEventId ?? null,
-      activeCupSession: parsedSnap.activeCupSession ?? null,
+      practiceStartDateTaipei: parsedSnap.practiceStartDateTaipei ?? null,
+      activeCupSession: parsedSnap.activeCupSession
+        ? {
+            ...parsedSnap.activeCupSession,
+            // N4: Reset lastActivityAtMs on crash/reload resume so offline gap is not counted
+            lastActivityAtMs: getNow().getTime(),
+          }
+        : null,
       lastMergeFx: null,
       iceSpreadAnim: null,
     });
@@ -355,9 +383,19 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
     const isNewPlayer = !latest.hasCompletedFirstLicensePick && latest.highestClearDay === 0;
     const cal = getCalendarState();
     if (cal.isWeekend && !isNewPlayer) {
+      const sched = resolveWeekendSchedule(cal.weekendId);
+      let nextWeekend = latest.weekend;
+      if (sched.event && !sched.isFreeMarketFallback) {
+        nextWeekend = recordEventParticipation(latest.weekend, cal.weekendId, sched.event);
+        saveMetaRetention(buildMetaRetentionFromState(latest, { weekend: nextWeekend }));
+      }
+      // B1: Ensure no phantom unstarted main board is left playable if there is no valid saved run
+      const clearedPatch = !hasValidSavedRun ? buildClearedBoardPatch() : {};
       set({
+        ...clearedPatch,
         phase: 'IDLE',
         audioUnlocked: true,
+        weekend: nextWeekend,
         showSeasonSelect: false,
         showSeasonSummary: false,
         showStarterSelect: false,
@@ -594,6 +632,34 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
     const nextIdx = state.dialogueLineIndex + 1;
     if (nextIdx < state.activeEpisode.lines.length) {
       set({ dialogueLineIndex: nextIdx });
+    } else if (state.activeEpisode.category === 'weekend_gossip') {
+      // N1: Award gossip archive & affinity upon completion, and return cleanly without overwriting main save
+      let nextWeekend = state.weekend;
+      let toastMsg: string | null = null;
+      const pending = state.pendingWeekendGossipReward;
+      if (pending && WEEKEND_EVENTS_BY_ID[pending.eventId]) {
+        const res = recordGossipEpisodeSeen(
+          state.weekend,
+          pending.weekendId,
+          WEEKEND_EVENTS_BY_ID[pending.eventId],
+          pending.episodeId,
+          pending.characterId
+        );
+        nextWeekend = res.progress;
+        if (res.affinityGained > 0) {
+          toastMsg = `已收錄八卦「${state.activeEpisode.title}」進集章冊，好感度 +${res.affinityGained}！`;
+        }
+        saveMetaRetention(buildMetaRetentionFromState(state, { weekend: nextWeekend }));
+      }
+      set({
+        activeEpisode: null,
+        dialogueLineIndex: 0,
+        pendingWeekendGossipReward: null,
+        weekend: nextWeekend,
+        phase: 'IDLE',
+        showWeekendMarket: getCalendarState().isWeekend,
+        ...(toastMsg ? { lastActionToast: toastMsg } : {}),
+      });
     } else if (state.settlement) {
       set({
         activeEpisode: null,
@@ -618,6 +684,35 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
 
   skipDialogue: () => {
     const state = get();
+    if (state.activeEpisode?.category === 'weekend_gossip') {
+      let nextWeekend = state.weekend;
+      let toastMsg: string | null = null;
+      const pending = state.pendingWeekendGossipReward;
+      if (pending && WEEKEND_EVENTS_BY_ID[pending.eventId]) {
+        const res = recordGossipEpisodeSeen(
+          state.weekend,
+          pending.weekendId,
+          WEEKEND_EVENTS_BY_ID[pending.eventId],
+          pending.episodeId,
+          pending.characterId
+        );
+        nextWeekend = res.progress;
+        if (res.affinityGained > 0) {
+          toastMsg = `已收錄八卦「${state.activeEpisode.title}」進集章冊，好感度 +${res.affinityGained}！`;
+        }
+        saveMetaRetention(buildMetaRetentionFromState(state, { weekend: nextWeekend }));
+      }
+      set({
+        activeEpisode: null,
+        dialogueLineIndex: 0,
+        pendingWeekendGossipReward: null,
+        weekend: nextWeekend,
+        phase: 'IDLE',
+        showWeekendMarket: getCalendarState().isWeekend,
+        ...(toastMsg ? { lastActionToast: toastMsg } : {}),
+      });
+      return;
+    }
     if (state.settlement) {
       set({
         activeEpisode: null,
