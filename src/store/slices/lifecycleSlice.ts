@@ -20,6 +20,7 @@ import {
   drawLicenseOffers,
   ensureSeasonCurrent,
   generateOrdersForStage,
+  getCalendarState,
   getPlayableCells,
   initializeStageBoard,
   isTierAllowed,
@@ -27,6 +28,7 @@ import {
   migrateRunSnapshot,
   normalizeBoardIceCountdowns,
   recordSeasonRunStart,
+  settleCupRewardsIfNeeded,
   settleLeaderboardSeasonsIfNeeded,
   settleRaceState,
   softResetRaceSeason,
@@ -152,11 +154,14 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
     // P1-9: If reloading during licensePick, reopen RaceModal immediately so resume/abandon is never stranded
     const shouldReopenRaceModal = hydratedRacePhase === 'licensePick';
 
-    // Leaderboard monthly settlement check on boot (§5.5, idempotent)
+    // Leaderboard monthly settlement check on boot (§5.5, idempotent) + Weekend Cup settlement on Monday+ (§5.3)
     const lbSettle = settleLeaderboardSeasonsIfNeeded({
       state: meta.leaderboard,
     });
-    const hydratedLeaderboard = lbSettle.nextState;
+    const cupSettle = settleCupRewardsIfNeeded({
+      state: lbSettle.nextState,
+    });
+    const hydratedLeaderboard = cupSettle.nextState;
     const newlySettledLbClaim =
       lbSettle.newlySettledClaims.length > 0
         ? lbSettle.newlySettledClaims[lbSettle.newlySettledClaims.length - 1]
@@ -183,6 +188,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       racePhase: hydratedRacePhase,
       showRaceModal: shouldReopenRaceModal,
       leaderboard: hydratedLeaderboard,
+      weekend: meta.weekend,
       ...(newlySettledLbClaim
         ? {
             pendingLeaderboardClaimSeasonId: newlySettledLbClaim.seasonId,
@@ -271,6 +277,10 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       currentRunId: parsedSnap.currentRunId ?? generateRunId(),
       ordersDeliveredThisStage: parsedSnap.ordersDeliveredThisStage ?? 0,
       stepTickCount: parsedSnap.stepTickCount ?? 0,
+      activeRunMode: parsedSnap.runMode ?? 'main',
+      activeWeekendId: parsedSnap.weekendId ?? null,
+      activeWeekendEventId: parsedSnap.weekendEventId ?? null,
+      activeCupSession: parsedSnap.activeCupSession ?? null,
       lastMergeFx: null,
       iceSpreadAnim: null,
     });
@@ -333,6 +343,25 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
         audioUnlocked: true,
         showSeasonSelect: true,
         showStarterSelect: false,
+        activeEpisode: null,
+        activeDayGuideDay: null,
+      });
+      return;
+    }
+
+    // Weekend branching (§5.1):
+    // - New players (no cleared day & never picked a license) still run D1 tutorial first.
+    // - Returning players on Sat/Sun (Asia/Taipei) enter the Weekend Market (巷口市集) without advancing main Day.
+    const isNewPlayer = !latest.hasCompletedFirstLicensePick && latest.highestClearDay === 0;
+    const cal = getCalendarState();
+    if (cal.isWeekend && !isNewPlayer) {
+      set({
+        phase: 'IDLE',
+        audioUnlocked: true,
+        showSeasonSelect: false,
+        showSeasonSummary: false,
+        showStarterSelect: false,
+        showWeekendMarket: true,
         activeEpisode: null,
         activeDayGuideDay: null,
       });
@@ -428,6 +457,11 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
     );
 
     set({
+      activeRunMode: 'main',
+      activeWeekendId: null,
+      activeWeekendEventId: null,
+      activeCupSession: null,
+      showWeekendMarket: false,
       day: startDay,
       starterId: resolvedStarterId,
       licenseId: effectiveLicenseId,

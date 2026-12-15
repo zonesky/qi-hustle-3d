@@ -1,6 +1,7 @@
 import type { DifficultyBand } from './season';
+import type { CupRecord, CupRewardClaim, WeekendId } from './weekend';
 
-export type { DifficultyBand };
+export type { CupRecord, CupRewardClaim, DifficultyBand, WeekendId };
 
 /** Natural month in Asia/Taipei, e.g. '2026-12'. */
 export type SeasonId = string;
@@ -118,6 +119,9 @@ export interface LeaderboardSaveState {
   outbox: string[]; // pending runIds awaiting sync
   claims: SeasonRewardClaim[];
   settledSeasons: SeasonId[];
+  cupRecords?: CupRecord[];
+  cupOutbox?: string[];
+  cupClaims?: CupRewardClaim[];
 }
 
 export interface LeaderboardRunSettlementSummary {
@@ -142,13 +146,21 @@ export interface SubmitRunResult {
   entry: SeasonEntry;
 }
 
+export interface SubmitCupResult {
+  accepted: boolean;
+  duplicate: boolean;
+  bestPoints: number;
+}
+
 export interface LeaderboardService {
   submitRun(record: RunRecord): Promise<SubmitRunResult>;
+  submitCupRecord(record: CupRecord): Promise<SubmitCupResult>;
   fetchBoard(
     seasonId: SeasonId,
     band: DifficultyBand,
     boardKind?: LeaderboardBoardKind
   ): Promise<BoardSnapshot>;
+  fetchCupBoard(weekendId: WeekendId, band: DifficultyBand): Promise<BoardSnapshot>;
   fetchSelfEntry(seasonId: SeasonId, band: DifficultyBand): Promise<SeasonEntry | null>;
   fetchClaim(seasonId: SeasonId): Promise<SeasonRewardClaim | null>;
   claimReward(seasonId: SeasonId): Promise<SeasonRewardClaim>;

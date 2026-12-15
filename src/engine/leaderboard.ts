@@ -3,11 +3,14 @@ import {
   LEADERBOARD_TUNING,
   LEADERBOARD_WORLDVIEW_COPY,
   SEASON_TUNING,
+  WEEKEND_TUNING,
   type LeaderboardTuningConfig,
 } from '../data';
 import type {
   BoardRow,
   BoardSnapshot,
+  CupRecord,
+  CupRewardClaim,
   DifficultyBand,
   LeaderboardBoardKind,
   LeaderboardRewardTierId,
@@ -17,10 +20,14 @@ import type {
   SeasonEntry,
   SeasonId,
   SeasonRewardClaim,
+  SubmitCupResult,
   SubmitRunResult,
+  WeekendId,
 } from '../types/leaderboard';
 import { createPrng, nextFloat } from './prng';
 import { currentSeasonId, getNow, isDifficultyBand, isTierAllowed } from './season';
+import { isWeekendFinished } from './calendar';
+import { compareCupPerformance } from './weekend';
 
 export const LEADERBOARD_SCHEMA_VERSION = 1;
 
@@ -571,6 +578,9 @@ export function createDefaultLeaderboardSaveState(): LeaderboardSaveState {
     outbox: [],
     claims: [],
     settledSeasons: [],
+    cupRecords: [],
+    cupOutbox: [],
+    cupClaims: [],
   };
 }
 
@@ -706,6 +716,75 @@ export function migrateLeaderboardSaveState(raw: unknown): LeaderboardSaveState 
       )
     );
 
+    const cupRecords: CupRecord[] = [];
+    const seenCupRunIds = new Set<string>();
+    if (Array.isArray(r.cupRecords)) {
+      for (const item of r.cupRecords) {
+        if (!item || typeof item !== 'object') continue;
+        const cr = item as Partial<CupRecord>;
+        if (
+          typeof cr.runId !== 'string' ||
+          !cr.runId ||
+          seenCupRunIds.has(cr.runId) ||
+          typeof cr.weekendId !== 'string' ||
+          !isDifficultyBand(cr.band)
+        ) {
+          continue;
+        }
+        seenCupRunIds.add(cr.runId);
+        cupRecords.push({
+          runId: cr.runId,
+          weekendId: cr.weekendId,
+          eventId: typeof cr.eventId === 'string' ? cr.eventId : '',
+          band: cr.band,
+          tierLevel: typeof cr.tierLevel === 'number' && Number.isFinite(cr.tierLevel) ? Math.floor(cr.tierLevel) : 2,
+          licenseId: (typeof cr.licenseId === 'string' ? cr.licenseId : null) as CupRecord['licenseId'],
+          seed: typeof cr.seed === 'string' ? cr.seed : '',
+          milestoneKind:
+            cr.milestoneKind === 'orders' ||
+            cr.milestoneKind === 'clearObstacles' ||
+            cr.milestoneKind === 'tier'
+              ? cr.milestoneKind
+              : 'score',
+          milestoneValue: typeof cr.milestoneValue === 'number' && Number.isFinite(cr.milestoneValue) ? Math.max(0, Math.floor(cr.milestoneValue)) : 0,
+          milestoneTarget: typeof cr.milestoneTarget === 'number' && Number.isFinite(cr.milestoneTarget) ? Math.max(1, Math.floor(cr.milestoneTarget)) : 1,
+          stepsUsed: typeof cr.stepsUsed === 'number' && Number.isFinite(cr.stepsUsed) ? Math.max(0, Math.floor(cr.stepsUsed)) : 0,
+          elapsedSec: typeof cr.elapsedSec === 'number' && Number.isFinite(cr.elapsedSec) ? Math.max(0, Math.floor(cr.elapsedSec)) : 0,
+          points: typeof cr.points === 'number' && Number.isFinite(cr.points) ? Math.max(0, Math.floor(cr.points)) : 0,
+          finishedAt: typeof cr.finishedAt === 'string' ? cr.finishedAt : new Date(0).toISOString(),
+        });
+      }
+    }
+
+    const cupOutbox = Array.isArray(r.cupOutbox)
+      ? Array.from(new Set(r.cupOutbox.filter((id): id is string => typeof id === 'string' && seenCupRunIds.has(id))))
+      : [];
+
+    const cupClaims: CupRewardClaim[] = [];
+    const seenCupClaimKeys = new Set<string>();
+    if (Array.isArray(r.cupClaims)) {
+      for (const c of r.cupClaims) {
+        if (!c || typeof c !== 'object') continue;
+        const cc = c as Partial<CupRewardClaim>;
+        if (typeof cc.weekendId !== 'string' || !isDifficultyBand(cc.band)) continue;
+        const key = `${cc.weekendId}:${cc.band}`;
+        if (seenCupClaimKeys.has(key)) continue;
+        seenCupClaimKeys.add(key);
+        cupClaims.push({
+          weekendId: cc.weekendId,
+          eventId: typeof cc.eventId === 'string' ? cc.eventId : '',
+          band: cc.band,
+          finalRank: typeof cc.finalRank === 'number' && Number.isFinite(cc.finalRank) ? Math.floor(cc.finalRank) : null,
+          totalPlayers: typeof cc.totalPlayers === 'number' && Number.isFinite(cc.totalPlayers) ? Math.max(0, Math.floor(cc.totalPlayers)) : 0,
+          bestPoints: typeof cc.bestPoints === 'number' && Number.isFinite(cc.bestPoints) ? Math.max(0, Math.floor(cc.bestPoints)) : 0,
+          rewardIds: Array.isArray(cc.rewardIds)
+            ? cc.rewardIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+            : [],
+          claimedAt: typeof cc.claimedAt === 'string' ? cc.claimedAt : null,
+        });
+      }
+    }
+
     return {
       schema: LEADERBOARD_SCHEMA_VERSION,
       profile: { displayName, titleId, frameId },
@@ -713,6 +792,9 @@ export function migrateLeaderboardSaveState(raw: unknown): LeaderboardSaveState 
       outbox,
       claims,
       settledSeasons,
+      cupRecords,
+      cupOutbox,
+      cupClaims,
     };
   } catch (err) {
     console.warn('[leaderboard] Failed to migrate leaderboard save; rebuilding cleanly:', err);
@@ -1100,6 +1182,31 @@ export class LocalLeaderboardService implements LeaderboardService {
     });
   }
 
+  async submitCupRecord(record: CupRecord): Promise<SubmitCupResult> {
+    const res = recordCupInLeaderboardState({
+      state: this.getState(),
+      record,
+      keepInOutbox: Boolean(this.transportSubmit),
+    });
+    if (!res.duplicate) {
+      this.setState(res.nextState);
+    }
+    return {
+      accepted: res.accepted,
+      duplicate: res.duplicate,
+      bestPoints: res.bestPoints,
+    };
+  }
+
+  async fetchCupBoard(weekendId: WeekendId, band: DifficultyBand): Promise<BoardSnapshot> {
+    return buildCupBoardSnapshot({
+      state: this.getState(),
+      weekendId,
+      band,
+      now: this.nowFn(),
+    });
+  }
+
   async fetchSelfEntry(seasonId: SeasonId, band: DifficultyBand): Promise<SeasonEntry | null> {
     const entry = aggregateSeasonEntry(this.getState().runs, seasonId, band, this.tuning);
     return entry.runsPlayed > 0 ? entry : null;
@@ -1131,4 +1238,300 @@ export class LocalLeaderboardService implements LeaderboardService {
     }
     return res.claim;
   }
+}
+
+/**
+ * Record a Weekend Cup run idempotently by `runId` (§4.3, §6).
+ * Strictly isolated from main season `runs` (never affects monthly season ranking).
+ */
+export function recordCupInLeaderboardState(params: {
+  state: LeaderboardSaveState;
+  record: CupRecord;
+  keepInOutbox?: boolean;
+}): {
+  nextState: LeaderboardSaveState;
+  accepted: boolean;
+  duplicate: boolean;
+  bestPoints: number;
+} {
+  const existingRecords = params.state.cupRecords ?? [];
+  const dup = existingRecords.find((r) => r.runId === params.record.runId);
+  if (dup) {
+    const sameBucket = existingRecords.filter(
+      (r) => r.weekendId === params.record.weekendId && r.band === params.record.band
+    );
+    const best = [...sameBucket].sort(compareCupPerformance)[0];
+    return {
+      nextState: params.state,
+      accepted: true,
+      duplicate: true,
+      bestPoints: best?.points ?? 0,
+    };
+  }
+
+  const nextRecords = [...existingRecords, params.record];
+  const nextOutbox = params.keepInOutbox
+    ? Array.from(new Set([...(params.state.cupOutbox ?? []), params.record.runId]))
+    : params.state.cupOutbox ?? [];
+
+  const sameBucket = nextRecords.filter(
+    (r) => r.weekendId === params.record.weekendId && r.band === params.record.band
+  );
+  const best = [...sameBucket].sort(compareCupPerformance)[0];
+
+  return {
+    nextState: {
+      ...params.state,
+      cupRecords: nextRecords,
+      cupOutbox: nextOutbox,
+    },
+    accepted: true,
+    duplicate: false,
+    bestPoints: best?.points ?? params.record.points,
+  };
+}
+
+interface CupRankEntry {
+  playerId: string;
+  displayName: string;
+  isNpc: boolean;
+  titleId: string | null;
+  frameId: string | null;
+  points: number;
+  stepsUsed: number;
+  elapsedSec: number;
+  attempts: number;
+  npcSubtitle?: string;
+}
+
+/**
+ * Build deterministic Weekend Cup BoardSnapshot for `cup:{weekendId}:{band}` (§4.3, §5.3).
+ * Ties broken by `points DESC -> stepsUsed ASC -> elapsedSec ASC`.
+ */
+export function buildCupBoardSnapshot(params: {
+  state: LeaderboardSaveState;
+  weekendId: WeekendId;
+  band: DifficultyBand;
+  now?: Date | number;
+}): BoardSnapshot {
+  const { state, weekendId, band } = params;
+  const date = toDate(params.now);
+  const npcCount = Math.min(WEEKEND_TUNING.cupNpcCountPerBand, LEADERBOARD_NPC_ROSTER.length);
+  let prng = createPrng(`cup:${weekendId}:${band}`);
+
+  const basePointRange =
+    band === 'expert'
+      ? { min: 700, max: 2150 }
+      : band === 'normal'
+        ? { min: 550, max: 1850 }
+        : { min: 400, max: 1450 };
+
+  const entries: CupRankEntry[] = [];
+  for (let i = 0; i < npcCount; i++) {
+    const npc = LEADERBOARD_NPC_ROSTER[i];
+    const rPts = nextFloat(prng);
+    prng = rPts.nextPrng;
+    const rSteps = nextFloat(prng);
+    prng = rSteps.nextPrng;
+    const rSec = nextFloat(prng);
+    prng = rSec.nextPrng;
+
+    const points = Math.floor(
+      basePointRange.min + rPts.value * (basePointRange.max - basePointRange.min)
+    );
+    const stepsUsed = 12 + Math.floor(rSteps.value * 13); // 12..24 steps
+    const elapsedSec = 45 + Math.floor(rSec.value * 140);
+
+    entries.push({
+      playerId: `npc:${npc.id}`,
+      displayName: npc.displayName,
+      isNpc: true,
+      titleId: null,
+      frameId: null,
+      points,
+      stepsUsed,
+      elapsedSec,
+      attempts: 1 + (i % 3),
+      npcSubtitle: `街坊 · ${stepsUsed}步 ${elapsedSec}秒`,
+    });
+  }
+
+  const selfRuns = (state.cupRecords ?? []).filter(
+    (r) => r.weekendId === weekendId && r.band === band
+  );
+  const selfBest = [...selfRuns].sort(compareCupPerformance)[0] ?? null;
+
+  if (selfBest) {
+    entries.push({
+      playerId: 'self',
+      displayName: state.profile.displayName || LEADERBOARD_WORLDVIEW_COPY.defaultDisplayName,
+      isNpc: false,
+      titleId: state.profile.titleId,
+      frameId: state.profile.frameId,
+      points: selfBest.points,
+      stepsUsed: selfBest.stepsUsed,
+      elapsedSec: selfBest.elapsedSec,
+      attempts: selfRuns.length,
+      npcSubtitle: `${selfBest.stepsUsed}步 · ${selfBest.elapsedSec}秒`,
+    });
+  }
+
+  entries.sort((a, b) => {
+    const cmp = compareCupPerformance(a, b);
+    if (cmp !== 0) return cmp;
+    return a.playerId.localeCompare(b.playerId);
+  });
+
+  const rows: BoardRow[] = [];
+  let currentRank = 1;
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    if (i > 0) {
+      const prev = entries[i - 1];
+      if (compareCupPerformance(prev, e) !== 0) {
+        currentRank = i + 1;
+      }
+    }
+    rows.push({
+      rank: currentRank,
+      playerId: e.playerId,
+      displayName: e.displayName,
+      isNpc: e.isNpc,
+      titleId: e.titleId,
+      frameId: e.frameId,
+      totalPoints: e.points,
+      bestRunPoints: e.points,
+      runsPlayed: e.attempts,
+      isSelf: e.playerId === 'self',
+      npcSubtitle: e.npcSubtitle,
+    });
+  }
+
+  const selfRow = rows.find((r) => r.isSelf) ?? null;
+  const totalPlayers = rows.length;
+  const selfPercentile =
+    selfRow && totalPlayers >= LEADERBOARD_TUNING.minPlayersForPercentile
+      ? Math.max(0, Math.min(100, Math.round(((totalPlayers - selfRow.rank) / totalPlayers) * 100)))
+      : null;
+
+  return {
+    seasonId: `cup:${weekendId}:${band}`,
+    band,
+    boardKind: 'cup',
+    rows,
+    selfRow,
+    selfPercentile,
+    totalPlayers,
+    generatedAt: date.toISOString(),
+    source: 'local',
+  };
+}
+
+/**
+ * Settle finished Weekend Cup rewards on Monday+ (idempotent, never expires, §5.3).
+ */
+export function settleCupRewardsIfNeeded(params: {
+  state: LeaderboardSaveState;
+  now?: Date | number;
+}): {
+  nextState: LeaderboardSaveState;
+  newlySettledClaims: CupRewardClaim[];
+} {
+  const { state } = params;
+  const now = toDate(params.now);
+  const cupRecords = state.cupRecords ?? [];
+  if (cupRecords.length === 0) {
+    return { nextState: state, newlySettledClaims: [] };
+  }
+
+  const existingClaims = state.cupClaims ?? [];
+  const existingKeys = new Set(existingClaims.map((c) => `${c.weekendId}:${c.band}`));
+  const newlySettled: CupRewardClaim[] = [];
+
+  // Group records by weekendId:band
+  const buckets = new Map<string, CupRecord[]>();
+  for (const rec of cupRecords) {
+    const key = `${rec.weekendId}:${rec.band}`;
+    const list = buckets.get(key) ?? [];
+    list.push(rec);
+    buckets.set(key, list);
+  }
+
+  for (const [key, records] of buckets.entries()) {
+    if (existingKeys.has(key)) continue;
+    const sample = records[0];
+    if (!isWeekendFinished(sample.weekendId, now)) continue;
+
+    const snap = buildCupBoardSnapshot({
+      state,
+      weekendId: sample.weekendId,
+      band: sample.band,
+      now,
+    });
+    const finalRank = snap.selfRow?.rank ?? null;
+    const rewardIds = ['wk_cup_participant'];
+    if (finalRank !== null && finalRank <= 3) {
+      rewardIds.unshift('wk_cup_top3');
+    }
+    newlySettled.push({
+      weekendId: sample.weekendId,
+      eventId: sample.eventId,
+      band: sample.band,
+      finalRank,
+      totalPlayers: snap.totalPlayers,
+      bestPoints: snap.selfRow?.totalPoints ?? 0,
+      rewardIds,
+      claimedAt: null,
+    });
+    existingKeys.add(key);
+  }
+
+  if (newlySettled.length === 0) {
+    return { nextState: state, newlySettledClaims: [] };
+  }
+
+  return {
+    nextState: {
+      ...state,
+      cupClaims: [...existingClaims, ...newlySettled],
+    },
+    newlySettledClaims: newlySettled,
+  };
+}
+
+/**
+ * Mark a CupRewardClaim as claimed (strictly idempotent, §5.3).
+ */
+export function markCupClaimRewarded(
+  state: LeaderboardSaveState,
+  weekendId: WeekendId,
+  band: DifficultyBand,
+  now?: Date | number
+): {
+  nextState: LeaderboardSaveState;
+  claim: CupRewardClaim | null;
+  newlyClaimed: boolean;
+} {
+  const claims = state.cupClaims ?? [];
+  const idx = claims.findIndex((c) => c.weekendId === weekendId && c.band === band);
+  if (idx < 0) {
+    return { nextState: state, claim: null, newlyClaimed: false };
+  }
+  const existing = claims[idx];
+  if (existing.claimedAt !== null) {
+    return { nextState: state, claim: existing, newlyClaimed: false };
+  }
+  const updated: CupRewardClaim = {
+    ...existing,
+    claimedAt: toDate(now).toISOString(),
+  };
+  const nextClaims = claims.map((c, i) => (i === idx ? updated : c));
+  return {
+    nextState: {
+      ...state,
+      cupClaims: nextClaims,
+    },
+    claim: updated,
+    newlyClaimed: true,
+  };
 }

@@ -194,6 +194,7 @@ export interface CustomerOrder {
   rushMult?: number;
   preferredTopping?: ItemTopping;
   errand?: NeighborhoodErrand;
+  limitedOrder?: WeekendLimitedOrderMeta;
 }
 
 export type StarterId =
@@ -484,6 +485,12 @@ export interface EndlessScalingConfig {
 }
 
 import type { DifficultyBand } from './season';
+import type {
+  ActiveCupSession,
+  ActiveRunMode,
+  WeekendId,
+  WeekendLimitedOrderMeta,
+} from './weekend';
 
 export interface ActiveRunSnapshot {
   schemaVersion: number;
@@ -530,6 +537,10 @@ export interface ActiveRunSnapshot {
   currentRunId?: string;
   ordersDeliveredThisStage?: number;
   stepTickCount?: number;
+  runMode?: ActiveRunMode;
+  weekendId?: WeekendId | null;
+  weekendEventId?: string | null;
+  activeCupSession?: ActiveCupSession | null;
   phase: GamePhase;
   updatedAt: number;
 }

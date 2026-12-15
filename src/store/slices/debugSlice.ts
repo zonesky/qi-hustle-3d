@@ -359,6 +359,30 @@ export const createDebugSlice: GameSliceCreator<DebugSlice> = (set, get) => ({
         return true;
       }
 
+      case 'weekend_market': {
+        ensureRunBoard();
+        set({
+          ...CLEAR_TRANSIENT_OVERLAYS,
+          phase: 'IDLE',
+          showWeekendMarket: true,
+          showEventCodex: false,
+          lastActionToast: 'Debug 跳轉：週末巷口市集',
+        });
+        return true;
+      }
+
+      case 'event_codex': {
+        ensureRunBoard();
+        set({
+          ...CLEAR_TRANSIENT_OVERLAYS,
+          phase: 'IDLE',
+          showWeekendMarket: false,
+          showEventCodex: true,
+          lastActionToast: 'Debug 跳轉：活動集章冊',
+        });
+        return true;
+      }
+
       case 'art_sandbox': {
         set({
           ...CLEAR_TRANSIENT_OVERLAYS,

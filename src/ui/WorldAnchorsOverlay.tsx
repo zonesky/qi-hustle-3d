@@ -33,8 +33,10 @@ import {
   featureGate,
   findMergeGroupClusters,
   formatCompactNumber,
+  getCalendarState,
   getComboMultiplier,
   getPlayableCells,
+  getUpcomingWeekendSchedule,
   getWeekendStatus,
 } from '../engine';
 import type { SceneAnchorsSnapshot } from '../scene/DioramaGameController';
@@ -95,12 +97,18 @@ export function WorldAnchorsOverlay({
   const selectedOrderId = useGameStore((s) => s.selectedOrderId);
   const gachaTickets = useGameStore((s) => s.gachaTickets);
   const leaderboardClaims = useGameStore((s) => s.leaderboard.claims);
+  const activeRunMode = useGameStore((s) => s.activeRunMode);
+  const showWeekendMarket = useGameStore((s) => s.showWeekendMarket);
+  const clockRevision = useGameStore((s) => s.clockRevision);
 
   const submitOrder = useGameStore((s) => s.submitOrder);
   const raceSubmitOrder = useGameStore((s) => s.raceSubmitOrder);
   const openRaceLobby = useGameStore((s) => s.openRaceLobby);
   const openLeaderboardModal = useGameStore((s) => s.openLeaderboardModal);
+  const openWeekendMarket = useGameStore((s) => s.openWeekendMarket);
+  const openEventCodex = useGameStore((s) => s.openEventCodex);
   const setShowGachaDressing = useGameStore((s) => s.setShowGachaDressing);
+  void clockRevision;
   const refreshOrderSlot = useGameStore((s) => s.refreshOrderSlot);
   const triggerGroupMerge = useGameStore((s) => s.triggerGroupMerge);
   const drinkSpecialBrew = useGameStore((s) => s.drinkSpecialBrew);
@@ -443,6 +451,21 @@ export function WorldAnchorsOverlay({
                   }`}
                 >
                   <div className="flex flex-col items-start gap-0.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-center sm:gap-1.5">
+                    {order.limitedOrder && (
+                      <div className="flex w-full items-center justify-center gap-1 pb-0.5">
+                        <span
+                          data-testid="limited-order-badge"
+                          className="rounded-full border border-[#4A3525] bg-[#F7A072] px-1.5 py-0.5 text-xs leading-none font-black text-[#4A3525]"
+                        >
+                          活動限定
+                        </span>
+                        {order.limitedOrder.blackMarketBoosted && (
+                          <span className="rounded-full border border-[#4A3525] bg-[#E5D4F0] px-1.5 py-0.5 text-xs leading-none font-black text-[#4A3525]">
+                            黑市 ×2
+                          </span>
+                        )}
+                      </div>
+                    )}
                     {order.requirements.map((req, rIdx) => {
                       const reqItem = ITEMS_BY_ID[req.itemId];
                       const haveCount = Math.min(req.count, itemCounts.get(req.itemId) ?? 0);
@@ -619,6 +642,41 @@ export function WorldAnchorsOverlay({
                 </>
               )}
             </button>
+            {(() => {
+              const cal = getCalendarState();
+              if (cal.isWeekend) {
+                if (activeRunMode === 'weekend_cup' || showWeekendMarket) return null;
+                return (
+                  <button
+                    type="button"
+                    data-testid="weekend-market-return-anchor"
+                    onClick={openWeekendMarket}
+                    className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#F7A072]/95 px-2 py-0.5 text-xs font-black text-[#4A3525] shadow-[0_2px_0_#4A3525] hover:scale-105"
+                  >
+                    <Sparkles className="h-3 w-3 shrink-0" />
+                    <span>巷口市集</span>
+                  </button>
+                );
+              }
+              const nextEv = getUpcomingWeekendSchedule(undefined, 1)[0];
+              if (!nextEv) return null;
+              return (
+                <button
+                  type="button"
+                  data-testid="weekday-forecast-plaque"
+                  onClick={openEventCodex}
+                  className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#FFF8EE]/95 px-2 py-0.5 text-xs font-bold text-[#6E4C32] tabular-nums shadow-[0_1px_0_#4A3525] hover:bg-[#FFF3C4]"
+                  title="平日預告牌：點擊查看未來排程與活動集章冊（週末才可進市集）"
+                >
+                  <Calendar className="h-3 w-3 shrink-0 text-[#C84B31]" />
+                  <span>
+                    {isCompactMobile
+                      ? `公休預告 ${nextEv.daysUntil}天`
+                      : `預告：${nextEv.event?.title ?? '自由市集'}（${nextEv.daysUntil}天後）`}
+                  </span>
+                </button>
+              );
+            })()}
           </div>
         );
       })()}

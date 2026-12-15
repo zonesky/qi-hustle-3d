@@ -24,7 +24,7 @@ import type { DifficultyBand } from '../types/season';
 import { shuffleArray } from './prng';
 import { clampTierToBand, currentSeasonId, featureGate, isDifficultyBand } from './season';
 
-export const CURRENT_RUN_SCHEMA_VERSION = 7;
+export const CURRENT_RUN_SCHEMA_VERSION = 8;
 
 const PHASE1_SET = new Set<string>(PHASE1_LICENSE_IDS);
 const PHASE2_SET = new Set<string>(PHASE2_LICENSE_IDS);
@@ -439,6 +439,7 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
 
   if (
     snap.schemaVersion === CURRENT_RUN_SCHEMA_VERSION ||
+    snap.schemaVersion === 7 ||
     snap.schemaVersion === 6 ||
     snap.schemaVersion === 5 ||
     snap.schemaVersion === 4 ||
@@ -490,6 +491,16 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
         typeof snap.stepTickCount === 'number' && Number.isFinite(snap.stepTickCount)
           ? Math.max(0, Math.floor(snap.stepTickCount))
           : 0,
+      runMode:
+        snap.runMode === 'weekend_practice' || snap.runMode === 'weekend_cup'
+          ? snap.runMode
+          : 'main',
+      weekendId: typeof snap.weekendId === 'string' ? snap.weekendId : null,
+      weekendEventId: typeof snap.weekendEventId === 'string' ? snap.weekendEventId : null,
+      activeCupSession:
+        snap.activeCupSession && typeof snap.activeCupSession === 'object'
+          ? snap.activeCupSession
+          : null,
     };
   }
 
@@ -518,6 +529,10 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
       currentRunId: `migrated-run-${snap.updatedAt ?? 0}`,
       ordersDeliveredThisStage: 0,
       stepTickCount: 0,
+      runMode: 'main',
+      weekendId: null,
+      weekendEventId: null,
+      activeCupSession: null,
     };
   }
 
@@ -538,6 +553,10 @@ export function migrateRunSnapshot(raw: unknown, now?: Date | number): ActiveRun
       currentRunId: `migrated-run-${snap.updatedAt ?? 0}`,
       ordersDeliveredThisStage: 0,
       stepTickCount: 0,
+      runMode: 'main',
+      weekendId: null,
+      weekendEventId: null,
+      activeCupSession: null,
     };
   }
 

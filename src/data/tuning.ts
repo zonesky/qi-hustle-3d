@@ -1,5 +1,7 @@
 import type { Rarity } from '../types/cosmetics';
+import type { LicenseId } from '../types/board';
 import type { DifficultyBand, FeatureId } from '../types/season';
+import type { CupMilestoneKind } from '../types/weekend';
 import tuningRaw from './tuning.json';
 
 export interface TuningConfig {
@@ -567,4 +569,97 @@ export const LEADERBOARD_TUNING: LeaderboardTuningConfig = {
       },
     },
   ],
+};
+
+export interface WeekendTuningConfig {
+  readonly practiceEnabled: boolean;
+  readonly practiceDailyRewardCap: {
+    readonly gold: number;
+    readonly score: number;
+    readonly runs: number;
+  };
+  readonly cupAttemptsMax: number;
+  readonly cupTierByBand: Record<DifficultyBand, number>;
+  readonly cupMilestoneTargetByBand: Record<
+    CupMilestoneKind,
+    Record<DifficultyBand, number>
+  >;
+  readonly cupPoints: {
+    readonly baseScale: number;
+    readonly ratioCap: number;
+    readonly stepBonusEach: number;
+    readonly orderPointEach: number;
+    readonly obstaclePointEach: number;
+    readonly tierPointMap: Record<number, number>;
+  };
+  readonly cupLicensePool: readonly LicenseId[];
+  readonly limitedOrderMilestones: readonly [number, number, number];
+  readonly limitedOrderMilestoneRewardIds: readonly [string, string, string];
+  readonly affinityPerEpisode: number;
+  readonly affinityPerOrder: number;
+  readonly affinityTitleThresholds: readonly [number, number, number];
+  readonly maxRerunGapWeeks: number;
+  readonly eventRotation: readonly string[];
+  readonly keepWeekends: number;
+  readonly cupNpcCountPerBand: number;
+}
+
+export const WEEKEND_TUNING: WeekendTuningConfig = {
+  practiceEnabled: true,
+  practiceDailyRewardCap: {
+    gold: 30,
+    score: 1500,
+    runs: 3,
+  },
+  cupAttemptsMax: 3,
+  cupTierByBand: {
+    novice: 2,
+    normal: 4,
+    expert: 7,
+  },
+  cupMilestoneTargetByBand: {
+    score: { novice: 800, normal: 1800, expert: 3600 },
+    orders: { novice: 5, normal: 8, expert: 11 },
+    clearObstacles: { novice: 4, normal: 6, expert: 9 },
+    tier: { novice: 4, normal: 5, expert: 6 },
+  },
+  cupPoints: {
+    baseScale: 1000,
+    ratioCap: 2.5,
+    stepBonusEach: 5,
+    orderPointEach: 120,
+    obstaclePointEach: 160,
+    tierPointMap: {
+      1: 100,
+      2: 250,
+      3: 480,
+      4: 800,
+      5: 1200,
+      6: 1650,
+    },
+  },
+  cupLicensePool: [
+    'license_shaker',
+    'license_frenzy',
+    'license_blackmarket',
+    'license_toxic',
+    'license_emptytable',
+    'license_terrain',
+    'license_operator',
+    'license_capital',
+  ],
+  limitedOrderMilestones: [3, 6, 10],
+  limitedOrderMilestoneRewardIds: ['wk_order_m3', 'wk_order_m6', 'wk_order_m10'],
+  affinityPerEpisode: 10,
+  affinityPerOrder: 2,
+  affinityTitleThresholds: [10, 25, 45],
+  maxRerunGapWeeks: 6,
+  eventRotation: [
+    'evt_dandan_market',
+    'evt_mimi_tipsy_date',
+    'evt_danny_cat_patrol',
+    'evt_ahong_bento_rush',
+  ],
+  keepWeekends: 12,
+  cupNpcCountPerBand: 15,
 };

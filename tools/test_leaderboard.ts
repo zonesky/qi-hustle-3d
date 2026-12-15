@@ -10,6 +10,7 @@ import {
   LEADERBOARD_WORLDVIEW_COPY,
 } from '../src/data';
 import {
+  CURRENT_RUN_SCHEMA_VERSION,
   LocalLeaderboardService,
   aggregateSeasonEntry,
   buildRankedBoardSnapshot,
@@ -312,7 +313,7 @@ async function runTests() {
       updatedAt: 1700000000000,
     });
     assert.ok(migratedSnap);
-    assert.equal(migratedSnap.schemaVersion, 7);
+    assert.equal(migratedSnap.schemaVersion, CURRENT_RUN_SCHEMA_VERSION);
     assert.equal(migratedSnap.ordersDeliveredThisStage, 0);
     assert.equal(migratedSnap.stepTickCount, 0);
     assert.ok(typeof migratedSnap.currentRunId === 'string' && migratedSnap.currentRunId.length > 0);

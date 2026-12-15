@@ -387,8 +387,10 @@ export function calculateOrderScore(params: CalculateScoreParams): CalculateScor
   }
 
   const hasDarkCuisine = orderItems.some((it) => it.line === 'dark_cuisine');
+  const isBlackMarketLimited = Boolean(order.limitedOrder?.blackMarketBoosted);
   const darkOrderMult = mods.darkCuisineOrderMult ?? 1.0;
-  const darkDeliveryMult = hasDarkCuisine && darkOrderMult !== 1 ? darkOrderMult : 1.0;
+  const darkDeliveryMult =
+    (hasDarkCuisine || isBlackMarketLimited) && darkOrderMult !== 1 ? darkOrderMult : 1.0;
   if (darkDeliveryMult !== 1) {
     terrainMult *= darkDeliveryMult;
   }
@@ -646,8 +648,10 @@ export function estimateOrderScore(
   }
 
   const hasDarkCuisine = orderItems.some((it) => it.line === 'dark_cuisine');
+  const isBlackMarketLimited = Boolean(order.limitedOrder?.blackMarketBoosted);
   const darkOrderMult = mods.darkCuisineOrderMult ?? 1.0;
-  const darkDeliveryMult = hasDarkCuisine && darkOrderMult !== 1 ? darkOrderMult : 1.0;
+  const darkDeliveryMult =
+    (hasDarkCuisine || isBlackMarketLimited) && darkOrderMult !== 1 ? darkOrderMult : 1.0;
   const starterMult = darkDeliveryMult;
   const terrainMult = cellTerrainMult * starterMult;
 

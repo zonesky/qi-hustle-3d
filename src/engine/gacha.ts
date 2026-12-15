@@ -19,6 +19,8 @@ import type {
 import type { DifficultyBand } from '../types/season';
 import { createPrng, nextFloat, pickOne } from './prng';
 import { getNow, isWeekend } from './season';
+import { getCalendarState } from './calendar';
+import { resolveWeekendSchedule } from './weekend';
 
 const ALL_BANDS: readonly DifficultyBand[] = ['novice', 'normal', 'expert'];
 const RARITY_DESC: readonly Rarity[] = ['SSR', 'SR', 'R', 'N'];
@@ -93,6 +95,7 @@ export function createDefaultGachaSaveState(): GachaSaveState {
     tokensByBand: createZeroBandNumbers(),
     shardsByBand: createZeroBandNumbers(),
     pityByBand: createEmptyPityByBand(),
+    pityByPoolBand: {},
     pullHistory: [],
     firstObtainedSeason,
     pullCounter: 0,
@@ -216,12 +219,32 @@ export function migrateGachaSaveState(raw: {
       ? Math.floor(gacha.pullCounter)
       : pullHistory.length;
 
+  const pityByPoolBand: Record<string, GachaPityState> = {};
+  if (gacha?.pityByPoolBand && typeof gacha.pityByPoolBand === 'object') {
+    for (const [key, p] of Object.entries(gacha.pityByPoolBand)) {
+      if (key && p && typeof p === 'object') {
+        pityByPoolBand[key] = {
+          sinceSrPlus:
+            typeof p.sinceSrPlus === 'number' && Number.isFinite(p.sinceSrPlus) && p.sinceSrPlus >= 0
+              ? Math.floor(p.sinceSrPlus)
+              : 0,
+          sinceSsr:
+            typeof p.sinceSsr === 'number' && Number.isFinite(p.sinceSsr) && p.sinceSsr >= 0
+              ? Math.floor(p.sinceSsr)
+              : 0,
+          featuredGuaranteed: Boolean(p.featuredGuaranteed),
+        };
+      }
+    }
+  }
+
   return {
     ownedCosmeticIds: Array.from(ownedSet),
     loadouts,
     tokensByBand: normalizeBandNumbers(gacha?.tokensByBand),
     shardsByBand: normalizeBandNumbers(gacha?.shardsByBand),
     pityByBand: normalizePityByBand(gacha?.pityByBand),
+    pityByPoolBand,
     pullHistory,
     firstObtainedSeason,
     pullCounter,
@@ -377,6 +400,17 @@ export function isPoolOpen(
   if (pool.weekendOnly) {
     if (!isWeekend(now)) {
       return { open: false, mode: 'resting', reason: '公休中，週六開張' };
+    }
+    if (pool.weekendEventId) {
+      const cal = getCalendarState(now);
+      const sched = resolveWeekendSchedule(cal.weekendId);
+      if (sched.event?.eventId !== pool.weekendEventId) {
+        return {
+          open: false,
+          mode: 'resting',
+          reason: '本週末輪休中，復刻時自動開張且保底保留',
+        };
+      }
     }
     return { open: true, mode: 'weekend' };
   }
@@ -574,7 +608,11 @@ export function executeGachaPull(params: ExecuteGachaPullParams): ExecuteGachaPu
   const nextShardsByBand: Record<DifficultyBand, number> = {
     ...saveState.shardsByBand,
   };
-  const pity: GachaPityState = { ...saveState.pityByBand[band] };
+  const usePoolBandPity = pool.kind === 'weekend' && Boolean(pool.weekendEventId);
+  const poolBandKey = `${pool.id}:${band}`;
+  const pity: GachaPityState = usePoolBandPity
+    ? { ...(saveState.pityByPoolBand?.[poolBandKey] ?? createEmptyPityState()) }
+    : { ...saveState.pityByBand[band] };
 
   const atIso = (
     now instanceof Date ? now : typeof now === 'number' ? new Date(now) : getNow()
@@ -701,10 +739,18 @@ export function executeGachaPull(params: ExecuteGachaPullParams): ExecuteGachaPu
     });
   }
 
-  const nextPityByBand: Record<DifficultyBand, GachaPityState> = {
-    ...saveState.pityByBand,
-    [band]: pity,
-  };
+  const nextPityByBand: Record<DifficultyBand, GachaPityState> = usePoolBandPity
+    ? saveState.pityByBand
+    : {
+        ...saveState.pityByBand,
+        [band]: pity,
+      };
+  const nextPityByPoolBand: Record<string, GachaPityState> = usePoolBandPity
+    ? {
+        ...(saveState.pityByPoolBand ?? {}),
+        [poolBandKey]: pity,
+      }
+    : { ...(saveState.pityByPoolBand ?? {}) };
 
   const nextHistory = [...saveState.pullHistory, ...records].slice(-tuning.pullHistoryCap);
 
@@ -718,6 +764,7 @@ export function executeGachaPull(params: ExecuteGachaPullParams): ExecuteGachaPu
       tokensByBand: nextTokensByBand,
       shardsByBand: nextShardsByBand,
       pityByBand: nextPityByBand,
+      pityByPoolBand: nextPityByPoolBand,
       pullHistory: nextHistory,
       firstObtainedSeason: nextFirstObtained,
       pullCounter: counter,

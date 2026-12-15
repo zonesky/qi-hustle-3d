@@ -10,9 +10,12 @@ import { useGameStore } from './store/useGameStore';
 import { CornerHud } from './ui/CornerHud';
 import { DebugOverlay } from './ui/DebugOverlay';
 import { RaceWorldOverlay } from './ui/RaceWorldOverlay';
+import { WeekendCupHud } from './ui/WeekendCupHud';
+import { WeekendMarketOverlay } from './ui/WeekendMarketOverlay';
 import { WorldAnchorsOverlay } from './ui/WorldAnchorsOverlay';
 import { DayGuideModal } from './ui/modals/DayGuideModal';
 import { DialogueModal } from './ui/modals/DialogueModal';
+import { EventCodexModal } from './ui/modals/EventCodexModal';
 import { GachaDressingModal } from './ui/modals/GachaDressingModal';
 import { LeaderboardModal } from './ui/modals/LeaderboardModal';
 import { LeaderboardSettleModal } from './ui/modals/LeaderboardSettleModal';
@@ -348,6 +351,10 @@ export function App() {
       {/* Diegetic In-Race World HUD (3D-Anchored Milestone Wooden Tag & Dual Progress Strips) */}
       <RaceWorldOverlay anchors={anchors} />
 
+      {/* Diegetic Weekend Market Stalls & In-Cup Paper Slip */}
+      <WeekendMarketOverlay />
+      <WeekendCupHud />
+
       {/* Ultra-Minimal Floating Corner HUD */}
       {!isRacing && (
         <CornerHud
@@ -369,6 +376,7 @@ export function App() {
       <LeaderboardSettleModal />
       <RaceModal />
       <RecipeBookModal />
+      <EventCodexModal />
       <DayGuideModal />
 
       {/* DEV / ?debug=1 Debug Drawer & window.__qiGame bridge */}

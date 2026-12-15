@@ -708,6 +708,19 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       hintPair: null,
       lastActionToast: toast,
       phase: 'IDLE',
+      ...(state.activeRunMode === 'weekend_cup' && state.activeCupSession
+        ? {
+            activeCupSession: {
+              ...state.activeCupSession,
+              obstaclesCleared:
+                state.activeCupSession.obstaclesCleared + res.clearedObstacles.length,
+              maxTierReached: Math.max(
+                state.activeCupSession.maxTierReached,
+                res.resultItemId ? ITEMS_BY_ID[res.resultItemId]?.level ?? 0 : 0
+              ),
+            },
+          }
+        : {}),
     });
 
     if (isMergeAction) {
@@ -915,6 +928,19 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       hintPair: null,
       lastActionToast: toast,
       phase: 'IDLE',
+      ...(state.activeRunMode === 'weekend_cup' && state.activeCupSession
+        ? {
+            activeCupSession: {
+              ...state.activeCupSession,
+              obstaclesCleared:
+                state.activeCupSession.obstaclesCleared + res.clearedObstacles.length,
+              maxTierReached: Math.max(
+                state.activeCupSession.maxTierReached,
+                res.resultItemId ? ITEMS_BY_ID[res.resultItemId]?.level ?? 0 : 0
+              ),
+            },
+          }
+        : {}),
     });
 
     get().advanceCoachEvent('group_merge');
@@ -1095,6 +1121,15 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       highlightedSpawnerId: null,
       lastActionToast: brewErrandToast ?? sl.toast ?? skillToast,
       phase: 'IDLE',
+      ...(state.activeRunMode === 'weekend_cup' && state.activeCupSession
+        ? {
+            activeCupSession: {
+              ...state.activeCupSession,
+              obstaclesCleared:
+                state.activeCupSession.obstaclesCleared + res.clearedObstacles.length,
+            },
+          }
+        : {}),
     });
 
     get().advanceCoachEvent('special_brew');

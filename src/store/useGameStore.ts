@@ -31,6 +31,7 @@ import { createEconomySlice } from './slices/economySlice';
 import { createDebugSlice } from './slices/debugSlice';
 import { createRaceSlice } from './slices/raceSlice';
 import { createLeaderboardSlice } from './slices/leaderboardSlice';
+import { createWeekendSlice } from './slices/weekendSlice';
 import { audioManager } from '../audio/audioManager';
 
 export type { GameStoreState, InspectTarget, SettlementSummary };
@@ -124,6 +125,16 @@ export const useGameStore = create<GameStoreState>((...args) => ({
   leaderboardDefaultTab: 'season',
   showLeaderboardSettleModal: false,
   pendingLeaderboardClaimSeasonId: null,
+  weekend: initMeta.weekend,
+  activeRunMode: 'main',
+  activeWeekendId: null,
+  activeWeekendEventId: null,
+  activeCupSession: null,
+  showWeekendMarket: false,
+  showEventCodex: false,
+  gachaInitialPoolId: null,
+  clockRevision: 0,
+  lastCupSettlement: null,
 
   pendingQueue: [],
   pendingStreetRewards: [],
@@ -177,4 +188,5 @@ export const useGameStore = create<GameStoreState>((...args) => ({
   ...createDebugSlice(...args),
   ...createRaceSlice(...args),
   ...createLeaderboardSlice(...args),
+  ...createWeekendSlice(...args),
 }));

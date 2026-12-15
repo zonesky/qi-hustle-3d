@@ -15,6 +15,8 @@ export type DebugJumpTargetId =
   | 'gacha'
   | 'recipe_book'
   | 'day_guide'
+  | 'weekend_market'
+  | 'event_codex'
   | 'art_sandbox'
   | 'diorama_3d';
 

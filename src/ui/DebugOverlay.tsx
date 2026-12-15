@@ -1,6 +1,5 @@
 import { useEffect } from 'react';
 import { JOKERS, LEADERBOARD_WORLDVIEW_COPY } from '../data';
-import { setClockForTest } from '../engine';
 import { useGameStore } from '../store/useGameStore';
 import type { DebugJumpTargetId } from '../types/debug';
 
@@ -30,6 +29,8 @@ const JUMP_TARGETS: Array<{ id: DebugJumpTargetId; label: string }> = [
   { id: 'gacha', label: '衣櫃與扭蛋' },
   { id: 'recipe_book', label: '靈茶圖鑑' },
   { id: 'day_guide', label: '每日營業指南' },
+  { id: 'weekend_market', label: '週末巷口市集' },
+  { id: 'event_codex', label: '活動集章冊' },
 ];
 
 interface DebugOverlayProps {
@@ -63,14 +64,7 @@ export function DebugOverlay({ open, onClose }: DebugOverlayProps) {
       jumpSection: runJump,
       jumpDay: (day: number) => useGameStore.getState().debugJumpDay(day),
       setMockDate: (iso: string | null) => {
-        if (!iso) {
-          setClockForTest(null);
-          useGameStore.setState({ lastActionToast: null });
-        } else {
-          const fixed = new Date(iso);
-          setClockForTest(() => new Date(fixed.getTime()));
-          useGameStore.setState({ lastActionToast: `模擬日期：${iso.slice(0, 10)}` });
-        }
+        useGameStore.getState().setMockClockIso(iso);
       },
     };
 
@@ -173,6 +167,34 @@ export function DebugOverlay({ open, onClose }: DebugOverlayProps) {
               className="cursor-pointer rounded-xl border border-[#4A3525] bg-[#FFE0B5] px-2.5 py-1.5 font-bold"
             >
               注入上月榜單並觸發月結算
+            </button>
+            <button
+              type="button"
+              onClick={() => useGameStore.getState().setMockClockIso('2026-12-16T12:00:00+08:00')}
+              className="cursor-pointer rounded-xl border border-[#4A3525] bg-[#E8D5BE] px-2.5 py-1.5 font-bold"
+            >
+              假時鐘：平日（週三 12/16）
+            </button>
+            <button
+              type="button"
+              onClick={() => useGameStore.getState().setMockClockIso('2026-12-19T12:00:00+08:00')}
+              className="cursor-pointer rounded-xl border border-[#4A3525] bg-[#FFF3C4] px-2.5 py-1.5 font-bold"
+            >
+              假時鐘：首發週末（週六 12/19）
+            </button>
+            <button
+              type="button"
+              onClick={() => useGameStore.getState().setMockClockIso('2027-01-16T12:00:00+08:00')}
+              className="cursor-pointer rounded-xl border border-[#4A3525] bg-[#FFE0B5] px-2.5 py-1.5 font-bold"
+            >
+              假時鐘：復刻週末（週六 01/16）
+            </button>
+            <button
+              type="button"
+              onClick={() => useGameStore.getState().setMockClockIso(null)}
+              className="cursor-pointer rounded-xl border border-[#4A3525] bg-[#F5E6D3] px-2.5 py-1.5 font-bold"
+            >
+              恢復真實系統時間
             </button>
             <button
               type="button"

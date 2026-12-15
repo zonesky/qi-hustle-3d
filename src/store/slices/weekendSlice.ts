@@ -1,0 +1,501 @@
+import {
+  DEFAULT_MAX_JOKER_SLOTS,
+  EPISODES_BY_ID,
+  LAYOUTS_BY_ID,
+  LICENSES_BY_ID,
+  WEEKEND_EVENTS_BY_ID,
+  WEEKEND_TUNING,
+  getDifficultyTier,
+  getStageForDay,
+  getUnlockedFeaturesForDay,
+  resolveLicenseModifiers,
+} from '../../data';
+import {
+  computeCupSeed,
+  createPrng,
+  generateOrdersForStage,
+  getCalendarState,
+  getLimitedOrderTemplatesForEvent,
+  getNow,
+  initializeStageBoard,
+  markCupClaimRewarded,
+  recordCupAttemptStart,
+  recordGossipEpisodeSeen,
+  resolveCupLicenseId,
+  resolveWeekendSchedule,
+  setClockForTest,
+} from '../../engine';
+import type { DifficultyBand } from '../../types/season';
+import type { ActiveCupSession, CupRecord } from '../../types/weekend';
+import {
+  DEFAULT_DISCOVERED_ITEMS,
+  STORAGE_KEY,
+  type GameSliceCreator,
+  type GameStoreState,
+  buildMetaRetentionFromState,
+  buildSettlementPatch,
+  extractBoardItemIds,
+  generateRunId,
+  getEffectiveSpawners,
+  mergeDiscoveredItems,
+  saveMetaRetention,
+  writeAtomicSnapshot,
+} from '../storeHelpers';
+
+export type WeekendSlice = Pick<
+  GameStoreState,
+  | 'openWeekendMarket'
+  | 'closeWeekendMarket'
+  | 'openEventCodex'
+  | 'closeEventCodex'
+  | 'startWeekendCupRun'
+  | 'settleWeekendCupRun'
+  | 'dismissCupSettlement'
+  | 'startWeekendPracticeRun'
+  | 'watchWeekendGossip'
+  | 'openWeekendGacha'
+  | 'claimWeekendCupReward'
+  | 'setMockClockIso'
+>;
+
+export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => ({
+  openWeekendMarket: () => {
+    const cal = getCalendarState();
+    if (!cal.isWeekend) {
+      set({
+        showEventCodex: true,
+        lastActionToast: '平日正常營業中，週末市集將於週六 00:00（台北時間）開張！',
+      });
+      return;
+    }
+    set({
+      showWeekendMarket: true,
+      showEventCodex: false,
+      showRecipeBook: false,
+      showGachaDressing: false,
+      showLeaderboardModal: false,
+    });
+  },
+
+  closeWeekendMarket: () => {
+    set({ showWeekendMarket: false });
+  },
+
+  openEventCodex: () => {
+    set({
+      showEventCodex: true,
+      showRecipeBook: false,
+      showGachaDressing: false,
+      showLeaderboardModal: false,
+    });
+  },
+
+  closeEventCodex: () => {
+    set({ showEventCodex: false });
+  },
+
+  startWeekendCupRun: (now) => {
+    const cur = get();
+    const cal = getCalendarState(now);
+    if (!cal.isWeekend) {
+      set({ lastActionToast: '週末競速盃只在週六日（台北時間）開放喔！' });
+      return false;
+    }
+    const sched = resolveWeekendSchedule(cal.weekendId);
+    if (!sched.event || sched.isFreeMarketFallback) {
+      set({ lastActionToast: '本週末為自由市集，暫無競速盃賽程。' });
+      return false;
+    }
+
+    const band: DifficultyBand = cur.season.band ?? 'normal';
+    const cupTier = WEEKEND_TUNING.cupTierByBand[band];
+    const eventDef = sched.event;
+    const part = cur.weekend.participated[cal.weekendId];
+    const attemptsUsed = part?.cupAttempts ?? 0;
+    const isPracticeAttempt = attemptsUsed >= WEEKEND_TUNING.cupAttemptsMax;
+
+    const licenseId = resolveCupLicenseId(cal.weekendId, band, eventDef);
+    const licenseDef = LICENSES_BY_ID[licenseId];
+    const starterId = licenseDef?.legacyStarterId ?? 'starter_boba_king';
+    const mods = resolveLicenseModifiers(licenseId, starterId);
+
+    const seed = computeCupSeed(cal.weekendId, band, eventDef.cup.seedSalt);
+    const prng0 = createPrng(seed);
+    // Use Day 4 layout (balanced obstacles & both spawners) for fair Cup boards
+    const cupTemplateDay = 4;
+    const stage = getStageForDay(cupTemplateDay);
+    const layout = LAYOUTS_BY_ID[stage.layoutId];
+    const effectiveSpawners = getEffectiveSpawners(cupTemplateDay, starterId, licenseId);
+    const built = initializeStageBoard({
+      layout,
+      activeSpawners: stage.activeSpawners,
+      starterId,
+      licenseId,
+      licenseModifiers: mods,
+      prng: prng0,
+    });
+    // Cup board stays pure (no weekend limited orders inside Cup, §5.4)
+    const ord = generateOrdersForStage({
+      day: cupTemplateDay,
+      activeSpawners: effectiveSpawners,
+      prng: built.prng,
+      licenseId,
+      licenseModifiers: mods,
+      band,
+      weekendLimitedOrder: null,
+    });
+
+    const milestoneTarget = WEEKEND_TUNING.cupMilestoneTargetByBand[eventDef.cup.milestone][band];
+    const runId = generateRunId();
+    const nowDate = now instanceof Date ? now : typeof now === 'number' ? new Date(now) : getNow();
+    const cupSession: ActiveCupSession = {
+      runId,
+      weekendId: cal.weekendId,
+      eventId: eventDef.eventId,
+      band,
+      tierLevel: cupTier,
+      licenseId,
+      seed,
+      milestoneKind: eventDef.cup.milestone,
+      milestoneTarget,
+      stepLimit: eventDef.cup.stepLimit,
+      startedAtMs: nowDate.getTime(),
+      obstaclesCleared: 0,
+      maxTierReached: 1,
+      ordersDelivered: 0,
+      isPracticeAttempt,
+    };
+
+    // Count attempt immediately on start (prevents reroll scumming; crash-safe via atomic snapshot, §5.3)
+    const nextWeekend = recordCupAttemptStart(
+      cur.weekend,
+      cal.weekendId,
+      eventDef,
+      isPracticeAttempt
+    );
+    saveMetaRetention(buildMetaRetentionFromState(cur, { weekend: nextWeekend }));
+
+    set({
+      phase: 'IDLE',
+      activeRunMode: 'weekend_cup',
+      activeWeekendId: cal.weekendId,
+      activeWeekendEventId: eventDef.eventId,
+      activeCupSession: cupSession,
+      weekend: nextWeekend,
+      showWeekendMarket: false,
+      showEventCodex: false,
+      showSeasonSelect: false,
+      showSeasonSummary: false,
+      showStarterSelect: false,
+      lastCupSettlement: null,
+      settlement: null,
+      day: cupTemplateDay,
+      starterId,
+      licenseId,
+      offeredLicenseIds: [licenseId],
+      tierAtDayStart: cupTier,
+      bandAtDayStart: band,
+      seasonIdAtDayStart: cal.seasonId,
+      orderRefreshesLeft: mods.freeOrderRefreshesPerStage ?? 0,
+      prngState: ord.nextPrng,
+      board: built.board,
+      rows: built.rows,
+      cols: built.cols,
+      jokers: [],
+      stepsLeft: eventDef.cup.stepLimit,
+      stageScore: 0,
+      targetScore:
+        eventDef.cup.milestone === 'score'
+          ? milestoneTarget
+          : Math.round(stage.targetScore * getDifficultyTier(cupTier).targetScoreMult),
+      shopGold: 0,
+      orders: ord.orders,
+      bountyRefreshCount: 0,
+      usedErrandKindsToday: [],
+      recipeLevels: { tea: 1, alchemy: 1 },
+      feverCharge: 0,
+      flipTableUsed: false,
+      prdByproductMisses: 0,
+      prdShopRerollMisses: 0,
+      unlockedUiFeatures: getUnlockedFeaturesForDay(7),
+      discoveredItemIds: mergeDiscoveredItems(
+        cur.discoveredItemIds.length > 0 ? cur.discoveredItemIds : DEFAULT_DISCOVERED_ITEMS,
+        extractBoardItemIds(built.board)
+      ),
+      maxJokerSlots: DEFAULT_MAX_JOKER_SLOTS,
+      pendingBoosters: [],
+      activeInsuranceSteps: 0,
+      teaBrickCharges: 0,
+      streetEventsTriggeredToday: 0,
+      overdraftStepsUsed: 0,
+      comboCount: 0,
+      stepRefundsThisStage: 0,
+      darkDeliveryStepBonusesThisRun: 0,
+      cheerCupTriggeredForStreak: false,
+      freeMovesLeft: 3,
+      currentRunId: runId,
+      ordersDeliveredThisStage: 0,
+      stepTickCount: 0,
+      activeEpisode: null,
+      activeDayGuideDay: null,
+      lastActionToast: isPracticeAttempt
+        ? `已進入「${eventDef.cup.title}」練習局（不入榜）`
+        : `開打「${eventDef.cup.title}」！指定執照：${licenseDef?.name ?? licenseId}`,
+    });
+
+    writeAtomicSnapshot(get());
+    return true;
+  },
+
+  settleWeekendCupRun: (options) => {
+    const cur = get();
+    if (cur.activeRunMode !== 'weekend_cup' || !cur.activeCupSession) {
+      return null;
+    }
+    const patch = buildSettlementPatch(cur, !options?.abandoned);
+    set(patch);
+    return (patch.lastCupSettlement?.record as CupRecord | undefined) ?? null;
+  },
+
+  dismissCupSettlement: () => {
+    set({
+      lastCupSettlement: null,
+      showWeekendMarket: getCalendarState().isWeekend,
+    });
+  },
+
+  startWeekendPracticeRun: (practiceDay, now) => {
+    const cur = get();
+    if (!WEEKEND_TUNING.practiceEnabled) {
+      set({ lastActionToast: '本週末嚴格公休，補班練習暫未開放。' });
+      return false;
+    }
+    const cal = getCalendarState(now);
+    if (!cal.isWeekend) {
+      set({ lastActionToast: '平日請直接正常營業推進主線！' });
+      return false;
+    }
+
+    const sched = resolveWeekendSchedule(cal.weekendId);
+    const maxCleared = Math.max(1, cur.highestClearDay);
+    const targetDay = Math.min(maxCleared, Math.max(1, Math.floor(practiceDay ?? maxCleared)));
+    const band: DifficultyBand = cur.season.band ?? 'normal';
+    const clampedTier = cur.selectedDifficultyTier;
+    const licenseId = cur.lastSelectedLicenseId ?? cur.licenseId ?? 'license_shaker';
+    const licenseDef = LICENSES_BY_ID[licenseId];
+    const starterId = licenseDef?.legacyStarterId ?? 'starter_boba_king';
+    const mods = resolveLicenseModifiers(licenseId, starterId);
+
+    const stage = getStageForDay(targetDay);
+    const layout = LAYOUTS_BY_ID[stage.layoutId];
+    const prng0 = createPrng(`wk-practice-${cal.weekendId}-${Date.now()}`);
+    const effectiveSpawners = getEffectiveSpawners(targetDay, starterId, licenseId);
+    const built = initializeStageBoard({
+      layout,
+      activeSpawners: stage.activeSpawners,
+      starterId,
+      licenseId,
+      licenseModifiers: mods,
+      prng: prng0,
+    });
+
+    const limitedTemplates = sched.event
+      ? getLimitedOrderTemplatesForEvent(sched.event.eventId)
+      : [];
+    const weekendLimitedOrder =
+      sched.event && limitedTemplates.length > 0
+        ? { eventId: sched.event.eventId, templates: limitedTemplates }
+        : null;
+
+    const ord = generateOrdersForStage({
+      day: targetDay,
+      activeSpawners: effectiveSpawners,
+      prng: built.prng,
+      licenseId,
+      licenseModifiers: mods,
+      band,
+      weekendLimitedOrder,
+    });
+
+    const tierCfg = getDifficultyTier(clampedTier);
+    const baseSteps = Math.max(1, stage.maxSteps + tierCfg.stepModifier);
+    const adjustedSteps = Math.max(1, Math.round(baseSteps * (mods.stageStepsMultiplier ?? 1)));
+    const adjustedTarget = Math.round(
+      stage.targetScore * tierCfg.targetScoreMult * (mods.stageTargetScoreMultiplier ?? 1)
+    );
+
+    set({
+      phase: 'IDLE',
+      activeRunMode: 'weekend_practice',
+      activeWeekendId: cal.weekendId,
+      activeWeekendEventId: sched.event?.eventId ?? null,
+      activeCupSession: null,
+      showWeekendMarket: false,
+      showEventCodex: false,
+      showSeasonSelect: false,
+      showSeasonSummary: false,
+      showStarterSelect: false,
+      settlement: null,
+      lastCupSettlement: null,
+      day: targetDay,
+      starterId,
+      licenseId,
+      offeredLicenseIds: [licenseId],
+      tierAtDayStart: clampedTier,
+      bandAtDayStart: band,
+      seasonIdAtDayStart: cal.seasonId,
+      orderRefreshesLeft: mods.freeOrderRefreshesPerStage ?? 0,
+      prngState: ord.nextPrng,
+      board: built.board,
+      rows: built.rows,
+      cols: built.cols,
+      jokers: [],
+      stepsLeft: adjustedSteps,
+      stageScore: 0,
+      targetScore: adjustedTarget,
+      shopGold: 0,
+      orders: ord.orders,
+      bountyRefreshCount: 0,
+      usedErrandKindsToday: [],
+      recipeLevels: { tea: 1, alchemy: 1 },
+      feverCharge: 0,
+      flipTableUsed: false,
+      prdByproductMisses: 0,
+      prdShopRerollMisses: 0,
+      unlockedUiFeatures: getUnlockedFeaturesForDay(7),
+      discoveredItemIds: mergeDiscoveredItems(
+        cur.discoveredItemIds.length > 0 ? cur.discoveredItemIds : DEFAULT_DISCOVERED_ITEMS,
+        extractBoardItemIds(built.board)
+      ),
+      maxJokerSlots: DEFAULT_MAX_JOKER_SLOTS,
+      pendingBoosters: [],
+      activeInsuranceSteps: 0,
+      teaBrickCharges: 0,
+      streetEventsTriggeredToday: 0,
+      overdraftStepsUsed: 0,
+      comboCount: 0,
+      stepRefundsThisStage: 0,
+      darkDeliveryStepBonusesThisRun: 0,
+      cheerCupTriggeredForStreak: false,
+      freeMovesLeft: 3,
+      currentRunId: generateRunId(),
+      ordersDeliveredThisStage: 0,
+      stepTickCount: 0,
+      activeEpisode: null,
+      activeDayGuideDay: null,
+      lastActionToast: sched.event
+        ? `已進入補班練習（Day ${targetDay}）！懸賞槽已換上「${sched.event.title}」限定訂單。`
+        : `已進入自由市集補班練習（Day ${targetDay}，不推進主線天數）。`,
+    });
+
+    writeAtomicSnapshot(get());
+    return true;
+  },
+
+  watchWeekendGossip: (episodeId, options) => {
+    const cur = get();
+    const ep = EPISODES_BY_ID[episodeId];
+    if (!ep) return false;
+    const cal = getCalendarState(options?.now);
+    const eventId = ep.triggerCondition.eventId;
+    const characterId = ep.triggerCondition.characterId ?? 'bobo';
+
+    if (!options?.fromArchive && !cal.isWeekend) {
+      set({ lastActionToast: '八卦攤只在週末市集開張，已看過的可在活動集章冊回看！' });
+      return false;
+    }
+
+    let nextWeekend = cur.weekend;
+    let toastMsg: string | null = null;
+    if (!options?.fromArchive && eventId && WEEKEND_EVENTS_BY_ID[eventId]) {
+      const res = recordGossipEpisodeSeen(
+        cur.weekend,
+        cal.weekendId,
+        WEEKEND_EVENTS_BY_ID[eventId],
+        episodeId,
+        characterId
+      );
+      nextWeekend = res.progress;
+      if (res.affinityGained > 0) {
+        toastMsg = `已收錄八卦「${ep.title}」進集章冊，好感度 +${res.affinityGained}！`;
+      }
+      saveMetaRetention(buildMetaRetentionFromState(cur, { weekend: nextWeekend }));
+    }
+
+    set({
+      phase: 'DIALOGUE_LOCK',
+      activeEpisode: ep,
+      dialogueLineIndex: 0,
+      weekend: nextWeekend,
+      showEventCodex: false,
+      ...(toastMsg ? { lastActionToast: toastMsg } : {}),
+    });
+    return true;
+  },
+
+  openWeekendGacha: (poolId) => {
+    const cal = getCalendarState();
+    const sched = resolveWeekendSchedule(cal.weekendId);
+    const resolvedPoolId = poolId ?? sched.event?.gachaPoolId ?? 'weekend';
+    set({
+      showGachaDressing: true,
+      gachaDefaultTab: 'gacha',
+      gachaInitialPoolId: resolvedPoolId,
+      showWeekendMarket: false,
+    });
+  },
+
+  claimWeekendCupReward: (weekendId, band) => {
+    const cur = get();
+    const res = markCupClaimRewarded(cur.leaderboard, weekendId, band, getNow());
+    if (!res.claim) return null;
+    if (!res.newlyClaimed) return res.claim;
+
+    const ownedSet = new Set(cur.weekend.ownedRewardIds);
+    for (const rid of res.claim.rewardIds) {
+      ownedSet.add(rid);
+    }
+    const nextWeekend = {
+      ...cur.weekend,
+      ownedRewardIds: Array.from(ownedSet),
+    };
+    set({
+      leaderboard: res.nextState,
+      weekend: nextWeekend,
+      lastActionToast: `已領取 ${weekendId} 週末競速盃紀念獎勵！`,
+    });
+    saveMetaRetention(
+      buildMetaRetentionFromState(get(), {
+        leaderboard: res.nextState,
+        weekend: nextWeekend,
+      })
+    );
+    return res.claim;
+  },
+
+  setMockClockIso: (iso) => {
+    if (!iso) {
+      setClockForTest(null);
+      set((s) => ({
+        clockRevision: s.clockRevision + 1,
+        lastActionToast: '已恢復系統時間（台北時間）',
+      }));
+      return;
+    }
+    const fixed = new Date(iso);
+    if (Number.isNaN(fixed.getTime())) return;
+    setClockForTest(() => new Date(fixed.getTime()));
+    const cal = getCalendarState(fixed);
+    set((s) => ({
+      clockRevision: s.clockRevision + 1,
+      lastActionToast: `模擬日期：${cal.dateTaipei}（${cal.isWeekend ? '週末公休' : '平日營業'}）`,
+    }));
+  },
+});
+
+/** Clear active snapshot helper if needed when returning to market. */
+export function clearActiveRunStorage(): void {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    window.localStorage.removeItem(STORAGE_KEY);
+  }
+}
