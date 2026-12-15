@@ -11,6 +11,8 @@ import {
   SHOP_BOOSTERS_BY_ID,
   SHOP_RENOVATIONS,
   SLOT_UNLOCK_COST,
+  WEEKEND_EVENTS_BY_ID,
+  WEEKEND_REWARDS_BY_ID,
   getDifficultyTier,
   getGachaPoolById,
   getRecipeUpgradeCost,
@@ -32,16 +34,21 @@ import {
   fulfillOrder,
   generateOrderForSlot,
   generateOrdersForStage,
+  getCalendarState,
   getComboMultiplier,
   getEffectiveJokerPrice,
   getEffectiveShopRerollCost,
+  getLimitedOrderTemplatesForEvent,
   getOrderComboIncrement,
   getOverdraftConfig,
   grantGachaTokens,
   initializeStageBoard,
+  recordEventParticipation,
   recordLicenseMilestone,
+  recordLimitedOrderCompletion,
   recordSeasonRunStart,
   reorderJokers as engineReorderJokers,
+  resolveWeekendSchedule,
   rollShopJokers,
   validateEquipCosmetic,
 } from '../../engine';
@@ -60,6 +67,7 @@ import {
   mergeDiscoveredItems,
   pushScoreAnimTimer,
   saveMetaRetention,
+  touchCupSessionActivity,
   writeAtomicSnapshot,
 } from '../storeHelpers';
 
@@ -102,7 +110,10 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       (state.phase !== 'IDLE' && state.phase !== 'DRAGGING') ||
       state.showSeasonSelect ||
       state.showSeasonSummary ||
-      state.showStarterSelect
+      state.showStarterSelect ||
+      state.showWeekendMarket ||
+      state.lastCupSettlement !== null ||
+      state.board.length === 0
     ) {
       return;
     }
@@ -112,6 +123,14 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
     const currentComboMult = getComboMultiplier(state.comboCount, state.jokers);
     const activeSpawners = getEffectiveSpawners(state.day, state.starterId, state.licenseId);
     const emptyCellsAtDeliver = countEmptyPlayableCells(state.board);
+    const weekendLimitedOrder =
+      (state.activeRunMode === 'weekend_practice' || state.activeRunMode === 'weekend_advance') &&
+      state.activeWeekendEventId
+        ? {
+            eventId: state.activeWeekendEventId,
+            templates: getLimitedOrderTemplatesForEvent(state.activeWeekendEventId),
+          }
+        : null;
     const res = fulfillOrder({
       board: state.board,
       orders: state.orders,
@@ -131,6 +150,7 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       bountyRefreshCount: state.bountyRefreshCount,
       usedErrandKindsToday: state.usedErrandKindsToday,
       band: state.bandAtDayStart,
+      weekendLimitedOrder,
       prng: state.prngState,
     });
 
@@ -270,6 +290,65 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       saveMetaRetention(buildMetaRetentionFromState(state, { licenseMeta: nextLicenseMeta }));
     }
 
+    // Track Weekend Limited Order completion (cross-edition milestones + affinity, §5.4)
+    let nextWeekend = state.weekend;
+    let nextGacha = state.gacha;
+    let limitedOrderBonusGold = 0;
+    let limitedOrderToast: string | null = null;
+    if (
+      (state.activeRunMode === 'weekend_practice' || state.activeRunMode === 'weekend_advance') &&
+      targetOrderBefore?.limitedOrder
+    ) {
+      const lo = targetOrderBefore.limitedOrder;
+      const evDef = WEEKEND_EVENTS_BY_ID[lo.eventId];
+      const wkId = state.activeWeekendId ?? getCalendarState().weekendId;
+      if (evDef) {
+        const loRes = recordLimitedOrderCompletion(
+          nextWeekend,
+          wkId,
+          evDef,
+          lo.characterId
+        );
+        nextWeekend = loRes.progress;
+        const milestoneMsgs: string[] = [];
+        const activeBand = state.bandAtDayStart ?? state.season.band;
+        for (const m of loRes.newlyClaimedMilestones) {
+          const rDef = WEEKEND_REWARDS_BY_ID[m.rewardId];
+          if (rDef?.goldAmount) {
+            limitedOrderBonusGold += rDef.goldAmount;
+          }
+          if (rDef?.tokenAmount && activeBand) {
+            const gr = grantGachaTokens(nextGacha, {
+              activeBand,
+              targetBand: activeBand,
+              amount: rDef.tokenAmount,
+              source: `weekend_order_m${m.count}`,
+            });
+            if (gr.ok) nextGacha = gr.nextSaveState;
+          }
+          milestoneMsgs.push(`達 ${m.count} 單領「${rDef?.name ?? m.rewardId}」`);
+        }
+        limitedOrderToast =
+          milestoneMsgs.length > 0
+            ? `🏮 限定訂單累計 ${loRes.totalForEvent} 單！${milestoneMsgs.join('、')}`
+            : `🏮 限定訂單完成（累計 ${loRes.totalForEvent} 單，好感 +${loRes.affinityGained}）`;
+        saveMetaRetention(
+          buildMetaRetentionFromState(state, {
+            weekend: nextWeekend,
+            gacha: nextGacha,
+          })
+        );
+      }
+    }
+
+    const nextActiveCupSession =
+      state.activeRunMode === 'weekend_cup' && state.activeCupSession
+        ? {
+            ...touchCupSessionActivity(state.activeCupSession)!,
+            ordersDelivered: state.activeCupSession.ordersDelivered + 1,
+          }
+        : state.activeCupSession;
+
     const bonusSteps = (breakdown.toppingBonusSteps ?? 0) + silverNeedleSteps;
     const bonusGold = breakdown.toppingBonusGold ?? 0;
     const bonusFever = breakdown.toppingBonusFever ?? 0;
@@ -286,6 +365,22 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
         ? state.feverCharge
         : Math.min(100, state.feverCharge + orderFeverGain + orderCheerFever);
 
+    const isWeekendGoldTrackedMode =
+      state.activeRunMode === 'weekend_practice' || state.activeRunMode === 'weekend_advance';
+    const repeatableGoldGain = bonusGold + errandRes.rewardGold;
+    // S4: In weekend_practice & weekend_advance, track repeatable in-run gold and one-time milestone gold
+    // separately instead of adding directly to shopGold so daily cap (practice) and win-only rules (advance)
+    // cannot be bypassed via in-run topping bonuses.
+    const nextShopGold = isWeekendGoldTrackedMode
+      ? state.shopGold
+      : state.shopGold + repeatableGoldGain + limitedOrderBonusGold;
+    const nextWeekendRepeatableGold = isWeekendGoldTrackedMode
+      ? (state.weekendRepeatableGoldThisRun ?? 0) + repeatableGoldGain
+      : state.weekendRepeatableGoldThisRun ?? 0;
+    const nextWeekendMilestoneGold = isWeekendGoldTrackedMode
+      ? (state.weekendMilestoneGoldThisRun ?? 0) + limitedOrderBonusGold
+      : state.weekendMilestoneGoldThisRun ?? 0;
+
     if (breakdown.jokerSteps.length === 0) {
       set({
         board: res.board,
@@ -298,8 +393,16 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
         darkDeliveryStepBonusesThisRun: nextDarkDeliveryStepBonuses,
         cheerCupTriggeredForStreak: nextCheerCupTriggered,
         licenseMeta: nextLicenseMeta,
+        weekend: nextWeekend,
+        gacha: nextGacha,
+        gachaTickets: state.season.band
+          ? nextGacha.tokensByBand[state.season.band] ?? state.gachaTickets
+          : state.gachaTickets,
+        activeCupSession: nextActiveCupSession,
         stepsLeft: state.stepsLeft + bonusSteps,
-        shopGold: state.shopGold + bonusGold + errandRes.rewardGold,
+        shopGold: nextShopGold,
+        weekendRepeatableGoldThisRun: nextWeekendRepeatableGold,
+        weekendMilestoneGoldThisRun: nextWeekendMilestoneGold,
         stageScore: state.stageScore + breakdown.finalScore + errandRes.rewardScore,
         ordersDeliveredThisStage: state.ordersDeliveredThisStage + 1,
         feverCharge: nextFeverCharge,
@@ -314,7 +417,11 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
         draggingFrom: null,
         dragHoveredOrderId: null,
         selectedOrderId: null,
-        ...(errandToast ? { lastActionToast: errandToast } : {}),
+        ...(limitedOrderToast
+          ? { lastActionToast: limitedOrderToast }
+          : errandToast
+            ? { lastActionToast: errandToast }
+            : {}),
       });
       scheduleClearLastScoreBreakdown(() => {
         set({ lastScoreBreakdown: null });
@@ -335,8 +442,16 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       darkDeliveryStepBonusesThisRun: nextDarkDeliveryStepBonuses,
       cheerCupTriggeredForStreak: nextCheerCupTriggered,
       licenseMeta: nextLicenseMeta,
+      weekend: nextWeekend,
+      gacha: nextGacha,
+      gachaTickets: state.season.band
+        ? nextGacha.tokensByBand[state.season.band] ?? state.gachaTickets
+        : state.gachaTickets,
+      activeCupSession: nextActiveCupSession,
       stepsLeft: state.stepsLeft + bonusSteps,
-      shopGold: state.shopGold + bonusGold + errandRes.rewardGold,
+      shopGold: nextShopGold,
+      weekendRepeatableGoldThisRun: nextWeekendRepeatableGold,
+      weekendMilestoneGoldThisRun: nextWeekendMilestoneGold,
       stageScore: state.stageScore + errandRes.rewardScore,
       ordersDeliveredThisStage: state.ordersDeliveredThisStage + 1,
       feverCharge: nextFeverCharge,
@@ -348,7 +463,11 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       draggingFrom: null,
       dragHoveredOrderId: null,
       selectedOrderId: null,
-      ...(errandToast ? { lastActionToast: errandToast } : {}),
+      ...(limitedOrderToast
+        ? { lastActionToast: limitedOrderToast }
+        : errandToast
+          ? { lastActionToast: errandToast }
+          : {}),
       phase: 'RESOLVING_MERGE',
       scoreAnimStage: 'BASE',
       activeJokerHighlightIndex: null,
@@ -440,6 +559,14 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
     const nextBountyRefreshCount = isBounty
       ? state.bountyRefreshCount + 1
       : state.bountyRefreshCount;
+    const weekendLimitedOrder =
+      (state.activeRunMode === 'weekend_practice' || state.activeRunMode === 'weekend_advance') &&
+      state.activeWeekendEventId
+        ? {
+            eventId: state.activeWeekendEventId,
+            templates: getLimitedOrderTemplatesForEvent(state.activeWeekendEventId),
+          }
+        : null;
     const replacement = generateOrderForSlot({
       slotType: targetOrder.slotType,
       day: state.day,
@@ -457,6 +584,7 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
         state.usedErrandKindsToday[state.usedErrandKindsToday.length - 1] ??
         null,
       band: state.bandAtDayStart,
+      weekendLimitedOrder,
     });
 
     audioManager.playSfx('sfx_ui_click');
@@ -806,12 +934,23 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
     const nextGacha = res.nextSaveState;
     const nextTokens = band ? nextGacha.tokensByBand[band] ?? 0 : 0;
 
+    // B7: Pulling a weekend event gacha pool records event participation & stamps first-run/rerun
+    let nextWeekend = state.weekend;
+    if (pool.weekendOnly && pool.weekendEventId) {
+      const cal = getCalendarState();
+      const sched = resolveWeekendSchedule(cal.weekendId);
+      if (cal.isWeekend && sched.event && sched.event.eventId === pool.weekendEventId) {
+        nextWeekend = recordEventParticipation(state.weekend, cal.weekendId, sched.event);
+      }
+    }
+
     set({
       gacha: nextGacha,
       gachaTickets: nextTokens,
       ownedCosmeticIds: nextGacha.ownedCosmeticIds,
       characterLoadouts: nextGacha.loadouts,
       lastGachaPullBatch: res.results,
+      weekend: nextWeekend,
     });
 
     saveMetaRetention(
@@ -820,6 +959,7 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
         gachaTickets: nextTokens,
         ownedCosmeticIds: nextGacha.ownedCosmeticIds,
         characterLoadouts: nextGacha.loadouts,
+        weekend: nextWeekend,
       })
     );
 

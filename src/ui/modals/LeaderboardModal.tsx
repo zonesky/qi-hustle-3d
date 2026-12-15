@@ -28,6 +28,7 @@ import {
   computeDisplayRankStats,
   currentSeasonId,
   detectClockRollback,
+  getCalendarState,
   formatSeasonLabel,
   getNow,
 } from '../../engine';
@@ -102,10 +103,12 @@ export function LeaderboardModal() {
 
   const lockedBand: DifficultyBand = season.band ?? 'normal';
   const [selectedBand, setSelectedBand] = useState<DifficultyBand>(lockedBand);
-  const [activeTab, setActiveTab] = useState<'season' | 'bestrun' | 'honor'>(defaultTab);
+  const [activeTab, setActiveTab] = useState<'season' | 'bestrun' | 'cup' | 'honor'>(defaultTab);
   const [snapshot, setSnapshot] = useState<BoardSnapshot | null>(null);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
+  const clockRevision = useGameStore((s) => s.clockRevision);
+  const claimWeekendCupReward = useGameStore((s) => s.claimWeekendCupReward);
 
   useEffect(() => {
     if (!showLeaderboardModal) return;
@@ -124,14 +127,21 @@ export function LeaderboardModal() {
       getLockedBand: () => useGameStore.getState().season.band,
       now: () => getNow(),
     });
-    const seasonId = currentSeasonId();
-    void service.fetchBoard(seasonId, selectedBand, activeTab).then((snap) => {
-      if (!cancelled) setSnapshot(snap);
-    });
+    if (activeTab === 'cup') {
+      const cal = getCalendarState();
+      void service.fetchCupBoard(cal.weekendId, selectedBand).then((snap) => {
+        if (!cancelled) setSnapshot(snap);
+      });
+    } else {
+      const seasonId = currentSeasonId();
+      void service.fetchBoard(seasonId, selectedBand, activeTab).then((snap) => {
+        if (!cancelled) setSnapshot(snap);
+      });
+    }
     return () => {
       cancelled = true;
     };
-  }, [showLeaderboardModal, selectedBand, activeTab, leaderboard, season.band]);
+  }, [showLeaderboardModal, selectedBand, activeTab, leaderboard, season.band, clockRevision]);
 
   const ownedRewardIds = useMemo(
     () => getOwnedLeaderboardRewardIds(leaderboard.claims),
@@ -258,6 +268,7 @@ export function LeaderboardModal() {
                 [
                   { id: 'season', label: '本季總榜' },
                   { id: 'bestrun', label: '單局最高' },
+                  { id: 'cup', label: '週末盃賽榜' },
                   { id: 'honor', label: unclaimedCount > 0 ? `榮譽牆 (${unclaimedCount})` : '榮譽牆' },
                 ] as const
               ).map((tab) => (
@@ -389,7 +400,24 @@ export function LeaderboardModal() {
                           {primaryScore.toLocaleString('en-US')}
                         </div>
                         <div className="text-xs font-bold text-[#8C5E35]">
-                          {activeTab === 'bestrun' ? '單局最高分' : `單局 ${row.bestRunPoints.toLocaleString('en-US')}`}
+                          {activeTab === 'cup' && (leaderboard.cupClaims ?? []).some((c) => c.claimedAt === null) && (
+                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-[#4A3525] bg-[#FFF3C4] px-3 py-2 text-xs font-bold">
+                          <span>🏆 有已結算的週末競速盃獎勵可補領！</span>
+                          {(leaderboard.cupClaims ?? [])
+                            .filter((c) => c.claimedAt === null)
+                            .map((c) => (
+                              <button
+                                key={`${c.weekendId}:${c.band}`}
+                                type="button"
+                                onClick={() => claimWeekendCupReward(c.weekendId, c.band)}
+                                className="cursor-pointer rounded-lg border border-[#4A3525] bg-[#F4B942] px-2.5 py-1 text-xs font-black text-[#4A3525]"
+                              >
+                                領取 {c.weekendId} 盃賽獎
+                              </button>
+                            ))}
+                        </div>
+                      )}
+                      {activeTab === 'bestrun' ? '單局最高分' : activeTab === 'cup' ? '週末盃賽分' : `單局 ${row.bestRunPoints.toLocaleString('en-US')}`}
                         </div>
                       </div>
                     </div>
@@ -472,7 +500,11 @@ export function LeaderboardModal() {
                         ).toLocaleString('en-US')}
                       </div>
                       <div className="text-xs font-bold text-[#6E4C32]">
-                        {activeTab === 'bestrun' ? '我的最高單局' : '我的本季榜分'}
+                        {activeTab === 'bestrun'
+                          ? '我的最高單局'
+                          : activeTab === 'cup'
+                            ? '我的盃賽最佳分'
+                            : '我的本季榜分'}
                       </div>
                     </div>
                   </div>

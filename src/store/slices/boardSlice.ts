@@ -40,6 +40,7 @@ import { audioManager, resolveStageBgm } from '../../audio/audioManager';
 import {
   type GameSliceCreator,
   type GameStoreState,
+  applyInRunRepeatableGold,
   applySoftlockCheck,
   buildMetaRetentionFromState,
   checkImmediateSettlement,
@@ -48,6 +49,7 @@ import {
   getEffectiveSpawners,
   mergeDiscoveredItems,
   saveMetaRetention,
+  touchCupSessionActivity,
   writeAtomicSnapshot,
 } from '../storeHelpers';
 
@@ -192,6 +194,9 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       state.showSeasonSelect ||
       state.showSeasonSummary ||
       state.showStarterSelect ||
+      state.showWeekendMarket ||
+      state.lastCupSettlement !== null ||
+      state.board.length === 0 ||
       state.iceSpreadAnim
     ) {
       return;
@@ -221,6 +226,9 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       state.showSeasonSelect ||
       state.showSeasonSummary ||
       state.showStarterSelect ||
+      state.showWeekendMarket ||
+      state.lastCupSettlement !== null ||
+      state.board.length === 0 ||
       state.iceSpreadAnim
     ) {
       return;
@@ -393,7 +401,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
         activeInsuranceSteps: nextInsuranceSteps,
         stepTickCount: nextTick,
         stageScore: nextStageScore,
-        shopGold: state.shopGold + errandRes.rewardGold,
+        ...applyInRunRepeatableGold(state, errandRes.rewardGold),
         comboCount: comboTapRes.nextComboCount,
         cheerCupTriggeredForStreak:
           comboTapRes.nextComboCount === 0 ? false : state.cheerCupTriggeredForStreak,
@@ -463,6 +471,9 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       state.showSeasonSelect ||
       state.showSeasonSummary ||
       state.showStarterSelect ||
+      state.showWeekendMarket ||
+      state.lastCupSettlement !== null ||
+      state.board.length === 0 ||
       state.iceSpreadAnim
     ) {
       return;
@@ -674,7 +685,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       usedErrandKindsToday: errandUsedKinds,
       prngState: errandPrng,
       stageScore: state.stageScore + res.mergeScoreDelta + errandRewardScore,
-      shopGold: state.shopGold + errandRewardGold,
+      ...applyInRunRepeatableGold(state, errandRewardGold),
       stepsLeft: nextStepsLeft,
       freeMovesLeft: nextFreeMovesLeft,
       overdraftStepsUsed: nextOverdraftUsed,
@@ -708,6 +719,19 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       hintPair: null,
       lastActionToast: toast,
       phase: 'IDLE',
+      ...(state.activeRunMode === 'weekend_cup' && state.activeCupSession
+        ? {
+            activeCupSession: {
+              ...touchCupSessionActivity(state.activeCupSession)!,
+              obstaclesCleared:
+                state.activeCupSession.obstaclesCleared + res.clearedObstacles.length,
+              maxTierReached: Math.max(
+                state.activeCupSession.maxTierReached,
+                res.resultItemId ? ITEMS_BY_ID[res.resultItemId]?.level ?? 0 : 0
+              ),
+            },
+          }
+        : {}),
     });
 
     if (isMergeAction) {
@@ -732,6 +756,9 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       state.showSeasonSelect ||
       state.showSeasonSummary ||
       state.showStarterSelect ||
+      state.showWeekendMarket ||
+      state.lastCupSettlement !== null ||
+      state.board.length === 0 ||
       state.iceSpreadAnim
     ) {
       return;
@@ -890,7 +917,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       usedErrandKindsToday: gmUsedKinds,
       prngState: gmPrng,
       stageScore: state.stageScore + res.mergeScoreDelta + gmRewardScore,
-      shopGold: state.shopGold + gmRewardGold,
+      ...applyInRunRepeatableGold(state, gmRewardGold),
       stepsLeft: nextStepsLeft,
       comboCount: res.nextComboCount,
       cheerCupTriggeredForStreak: nextGmCheerTriggered,
@@ -915,6 +942,19 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       hintPair: null,
       lastActionToast: toast,
       phase: 'IDLE',
+      ...(state.activeRunMode === 'weekend_cup' && state.activeCupSession
+        ? {
+            activeCupSession: {
+              ...touchCupSessionActivity(state.activeCupSession)!,
+              obstaclesCleared:
+                state.activeCupSession.obstaclesCleared + res.clearedObstacles.length,
+              maxTierReached: Math.max(
+                state.activeCupSession.maxTierReached,
+                res.resultItemId ? ITEMS_BY_ID[res.resultItemId]?.level ?? 0 : 0
+              ),
+            },
+          }
+        : {}),
     });
 
     get().advanceCoachEvent('group_merge');
@@ -975,7 +1015,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
     set({
       board: sl.board,
       orders: recycleErrand.orders,
-      shopGold: state.shopGold + res.goldEarned,
+      ...applyInRunRepeatableGold(state, res.goldEarned),
       flipTableUsed: sl.flipTableUsed,
       softlockWarning: sl.softlockWarning,
       draggingFrom: null,
@@ -1082,7 +1122,7 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       usedErrandKindsToday: brewErrand ? brewErrand.usedErrandKindsToday : state.usedErrandKindsToday,
       prngState: brewErrand ? brewErrand.prng : res.prng,
       stageScore: state.stageScore + (brewErrand?.rewardScore ?? 0),
-      shopGold: state.shopGold + (brewErrand?.rewardGold ?? 0),
+      ...applyInRunRepeatableGold(state, brewErrand?.rewardGold ?? 0),
       stepsLeft: nextStepsLeft,
       freeMovesLeft: nextFreeMovesLeft,
       feverCharge: nextFeverCharge,
@@ -1095,6 +1135,15 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       highlightedSpawnerId: null,
       lastActionToast: brewErrandToast ?? sl.toast ?? skillToast,
       phase: 'IDLE',
+      ...(state.activeRunMode === 'weekend_cup' && state.activeCupSession
+        ? {
+            activeCupSession: {
+              ...touchCupSessionActivity(state.activeCupSession)!,
+              obstaclesCleared:
+                state.activeCupSession.obstaclesCleared + res.clearedObstacles.length,
+            },
+          }
+        : {}),
     });
 
     get().advanceCoachEvent('special_brew');

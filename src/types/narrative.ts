@@ -52,11 +52,18 @@ export interface DialogueLine {
 
 export interface StoryEpisode {
   id: string;
-  category: 'stage_intro' | 'stage_clear' | 'renovation_gossip' | 'prank_event';
+  category:
+    | 'stage_intro'
+    | 'stage_clear'
+    | 'renovation_gossip'
+    | 'prank_event'
+    | 'weekend_gossip';
   triggerCondition: {
     day?: number;
     renovationId?: string;
     unlockedClueId?: string;
+    eventId?: string;
+    characterId?: string;
   };
   title: string;
   summary: string;

@@ -5,6 +5,7 @@ import {
   LAYOUTS_BY_ID,
   LICENSES_BY_ID,
   SHOP_BOOSTERS_BY_ID,
+  WEEKEND_EVENTS_BY_ID,
   getDifficultyTier,
   getStageForDay,
   getUnlockedFeaturesForDay,
@@ -20,13 +21,20 @@ import {
   drawLicenseOffers,
   ensureSeasonCurrent,
   generateOrdersForStage,
+  getCalendarState,
+  getLimitedOrderTemplatesForEvent,
+  getNow,
   getPlayableCells,
   initializeStageBoard,
   isTierAllowed,
   lockSeasonBand,
   migrateRunSnapshot,
   normalizeBoardIceCountdowns,
+  recordEventParticipation,
+  recordGossipEpisodeSeen,
   recordSeasonRunStart,
+  resolveWeekendSchedule,
+  settleCupRewardsIfNeeded,
   settleLeaderboardSeasonsIfNeeded,
   settleRaceState,
   softResetRaceSeason,
@@ -38,15 +46,20 @@ import {
   STORAGE_KEY,
   type GameSliceCreator,
   type GameStoreState,
+  applyInRunRepeatableGold,
+  buildClearedBoardPatch,
   buildMetaRetentionFromState,
   checkImmediateSettlement,
+  clearRestoredMainPhaseStorage,
   extractBoardItemIds,
   generateRunId,
   getEffectiveSpawners,
   isMidDayInProgress,
   loadMetaRetention,
   loadMetaUnlocked,
+  loadRestoredMainPhasePatch,
   mergeDiscoveredItems,
+  restoreParkedMainRunPatch,
   saveCoachCompletedDays,
   saveMetaRetention,
   writeAtomicSnapshot,
@@ -89,15 +102,53 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
     const meta = loadMetaRetention();
     let hasValidActiveRun = false;
     let parsedSnap: ReturnType<typeof migrateRunSnapshot> = null;
+    let restoredPhasePatch: Partial<GameStoreState> | null = null;
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
         parsedSnap = migrateRunSnapshot(JSON.parse(raw));
+        if (!parsedSnap) {
+          // B9 / R2 / S3: Discard corrupted snapshot so it can NEVER fall through into main settlement,
+          // and recover ANY parked main state (board, shop_or_settle, or starter_select) safely.
+          window.localStorage.removeItem(STORAGE_KEY);
+          const recovered = restoreParkedMainRunPatch(0);
+          if (recovered) {
+            if (recovered.board && recovered.board.length > 0) {
+              const recoveredRaw = window.localStorage.getItem(STORAGE_KEY);
+              parsedSnap = recoveredRaw ? migrateRunSnapshot(JSON.parse(recoveredRaw)) : null;
+            } else {
+              restoredPhasePatch = recovered;
+            }
+          }
+        }
         hasValidActiveRun = Boolean(parsedSnap);
       }
     } catch {
+      window.localStorage.removeItem(STORAGE_KEY);
       parsedSnap = null;
       hasValidActiveRun = false;
+    }
+
+    // S3: If no active board snapshot exists, check for a persisted restored non-board main phase
+    // (`shop_or_settle` or `starter_select`) or a leftover parked main run.
+    if (!parsedSnap && !restoredPhasePatch) {
+      restoredPhasePatch = loadRestoredMainPhasePatch();
+      if (!restoredPhasePatch) {
+        const recovered = restoreParkedMainRunPatch(0);
+        if (recovered) {
+          if (recovered.board && recovered.board.length > 0) {
+            try {
+              const recoveredRaw = window.localStorage.getItem(STORAGE_KEY);
+              parsedSnap = recoveredRaw ? migrateRunSnapshot(JSON.parse(recoveredRaw)) : null;
+              hasValidActiveRun = Boolean(parsedSnap);
+            } catch {
+              parsedSnap = null;
+            }
+          } else {
+            restoredPhasePatch = recovered;
+          }
+        }
+      }
     }
 
     // Checkpoint 1 (App boot): ensureSeasonCurrent (defer settlement if an active day is in progress)
@@ -152,11 +203,14 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
     // P1-9: If reloading during licensePick, reopen RaceModal immediately so resume/abandon is never stranded
     const shouldReopenRaceModal = hydratedRacePhase === 'licensePick';
 
-    // Leaderboard monthly settlement check on boot (§5.5, idempotent)
+    // Leaderboard monthly settlement check on boot (§5.5, idempotent) + Weekend Cup settlement on Monday+ (§5.3)
     const lbSettle = settleLeaderboardSeasonsIfNeeded({
       state: meta.leaderboard,
     });
-    const hydratedLeaderboard = lbSettle.nextState;
+    const cupSettle = settleCupRewardsIfNeeded({
+      state: lbSettle.nextState,
+    });
+    const hydratedLeaderboard = cupSettle.nextState;
     const newlySettledLbClaim =
       lbSettle.newlySettledClaims.length > 0
         ? lbSettle.newlySettledClaims[lbSettle.newlySettledClaims.length - 1]
@@ -183,6 +237,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       racePhase: hydratedRacePhase,
       showRaceModal: shouldReopenRaceModal,
       leaderboard: hydratedLeaderboard,
+      weekend: meta.weekend,
       ...(newlySettledLbClaim
         ? {
             pendingLeaderboardClaimSeasonId: newlySettledLbClaim.seasonId,
@@ -213,7 +268,12 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       );
     }
 
-    if (!parsedSnap) return;
+    if (!parsedSnap) {
+      if (restoredPhasePatch) {
+        set(restoredPhasePatch);
+      }
+      return;
+    }
     const resolvedLicenseId = parsedSnap.licenseId ?? mapLegacyStarterToLicenseId(parsedSnap.starterId);
     const mods = resolveLicenseModifiers(resolvedLicenseId, parsedSnap.starterId);
     set({
@@ -271,6 +331,21 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       currentRunId: parsedSnap.currentRunId ?? generateRunId(),
       ordersDeliveredThisStage: parsedSnap.ordersDeliveredThisStage ?? 0,
       stepTickCount: parsedSnap.stepTickCount ?? 0,
+      activeRunMode: parsedSnap.runMode ?? 'main',
+      activeWeekendId: parsedSnap.weekendId ?? null,
+      activeWeekendEventId: parsedSnap.weekendEventId ?? null,
+      practiceStartDateTaipei: parsedSnap.practiceStartDateTaipei ?? null,
+      advanceStartDateTaipei: parsedSnap.advanceStartDateTaipei ?? null,
+      weekendRepeatableGoldThisRun: parsedSnap.weekendRepeatableGoldThisRun ?? 0,
+      weekendMilestoneGoldThisRun: parsedSnap.weekendMilestoneGoldThisRun ?? 0,
+      pendingPostWeekendRestore: null,
+      activeCupSession: parsedSnap.activeCupSession
+        ? {
+            ...parsedSnap.activeCupSession,
+            // N4: Reset lastActivityAtMs on crash/reload resume so offline gap is not counted
+            lastActivityAtMs: getNow().getTime(),
+          }
+        : null,
       lastMergeFx: null,
       iceSpreadAnim: null,
     });
@@ -339,6 +414,54 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       return;
     }
 
+    // S3: Preserve hydrated non-board restored main phase (`SHOP_PHASE` / `STAGE_SETTLE` / `starter_select`)
+    const hasRestoredMainPhase =
+      Boolean(loadRestoredMainPhasePatch()) ||
+      latest.phase === 'SHOP_PHASE' ||
+      (latest.phase === 'STAGE_SETTLE' &&
+        latest.settlement !== null &&
+        !latest.settlement.isWeekendPractice &&
+        !latest.settlement.isWeekendAdvance) ||
+      (latest.showStarterSelect && latest.offeredLicenseIds.length > 0);
+
+    // Weekend branching (§5.1):
+    // - New players (no cleared day & never picked a license) still run D1 tutorial first.
+    // - Returning players on Sat/Sun (Asia/Taipei) enter the Weekend Market (巷口市集) without advancing main Day.
+    const isNewPlayer = !latest.hasCompletedFirstLicensePick && latest.highestClearDay === 0;
+    const cal = getCalendarState();
+    if (cal.isWeekend && !isNewPlayer) {
+      const sched = resolveWeekendSchedule(cal.weekendId);
+      let nextWeekend = latest.weekend;
+      if (sched.event && !sched.isFreeMarketFallback) {
+        nextWeekend = recordEventParticipation(latest.weekend, cal.weekendId, sched.event);
+        saveMetaRetention(buildMetaRetentionFromState(latest, { weekend: nextWeekend }));
+      }
+      // B1 / S3: Do not wipe a hydrated restored main phase (shop/settle/draft); otherwise clear phantom board
+      const clearedPatch = !hasValidSavedRun && !hasRestoredMainPhase ? buildClearedBoardPatch() : {};
+      set({
+        ...clearedPatch,
+        phase: hasRestoredMainPhase ? latest.phase : 'IDLE',
+        audioUnlocked: true,
+        weekend: nextWeekend,
+        showSeasonSelect: false,
+        showSeasonSummary: false,
+        showStarterSelect: latest.showStarterSelect,
+        showWeekendMarket: true,
+        activeEpisode: null,
+        activeDayGuideDay: null,
+      });
+      return;
+    }
+
+    if (hasRestoredMainPhase) {
+      set({
+        audioUnlocked: true,
+        showSeasonSelect: false,
+        showSeasonSummary: false,
+      });
+      return;
+    }
+
     // All bands (novice/normal/expert) proceed to License Draft before Day 1 dialogue (§3.3)
     const isFirstRun = !latest.hasCompletedFirstLicensePick;
     const drawSeedPrng = createPrng(`qi-hustle-license-${Date.now()}`);
@@ -394,6 +517,18 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       licenseModifiers: mods,
       prng: prng0,
     });
+    // Rule 4 (Issue #18 comment 7724257881): New player weekend D1 tutorial counts as today's 1 weekend mainline advance
+    const cal = getCalendarState();
+    const isWeekendNewPlayerD1 =
+      cal.isWeekend && startDay === 1 && curState.highestClearDay === 0;
+    const wkSched = isWeekendNewPlayerD1 ? resolveWeekendSchedule(cal.weekendId) : null;
+    const wkLimitedTemplates =
+      wkSched?.event ? getLimitedOrderTemplatesForEvent(wkSched.event.eventId) : [];
+    const weekendLimitedOrder =
+      isWeekendNewPlayerD1 && wkSched?.event && wkLimitedTemplates.length > 0
+        ? { eventId: wkSched.event.eventId, templates: wkLimitedTemplates }
+        : null;
+
     const ord = generateOrdersForStage({
       day: startDay,
       activeSpawners: effectiveSpawners,
@@ -401,6 +536,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       licenseId: effectiveLicenseId,
       licenseModifiers: mods,
       band: activeBand,
+      weekendLimitedOrder,
     });
     const metaUnlocked = loadMetaUnlocked();
     const features = metaUnlocked
@@ -427,7 +563,18 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       })
     );
 
+    clearRestoredMainPhaseStorage();
     set({
+      activeRunMode: isWeekendNewPlayerD1 ? 'weekend_advance' : 'main',
+      activeWeekendId: isWeekendNewPlayerD1 ? cal.weekendId : null,
+      activeWeekendEventId: isWeekendNewPlayerD1 ? (wkSched?.event?.eventId ?? null) : null,
+      practiceStartDateTaipei: null,
+      advanceStartDateTaipei: isWeekendNewPlayerD1 ? cal.dateTaipei : null,
+      weekendRepeatableGoldThisRun: 0,
+      weekendMilestoneGoldThisRun: 0,
+      pendingPostWeekendRestore: null,
+      activeCupSession: null,
+      showWeekendMarket: false,
       day: startDay,
       starterId: resolvedStarterId,
       licenseId: effectiveLicenseId,
@@ -560,6 +707,34 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
     const nextIdx = state.dialogueLineIndex + 1;
     if (nextIdx < state.activeEpisode.lines.length) {
       set({ dialogueLineIndex: nextIdx });
+    } else if (state.activeEpisode.category === 'weekend_gossip') {
+      // N1: Award gossip archive & affinity upon completion, and return cleanly without overwriting main save
+      let nextWeekend = state.weekend;
+      let toastMsg: string | null = null;
+      const pending = state.pendingWeekendGossipReward;
+      if (pending && WEEKEND_EVENTS_BY_ID[pending.eventId]) {
+        const res = recordGossipEpisodeSeen(
+          state.weekend,
+          pending.weekendId,
+          WEEKEND_EVENTS_BY_ID[pending.eventId],
+          pending.episodeId,
+          pending.characterId
+        );
+        nextWeekend = res.progress;
+        if (res.affinityGained > 0) {
+          toastMsg = `已收錄八卦「${state.activeEpisode.title}」進集章冊，好感度 +${res.affinityGained}！`;
+        }
+        saveMetaRetention(buildMetaRetentionFromState(state, { weekend: nextWeekend }));
+      }
+      set({
+        activeEpisode: null,
+        dialogueLineIndex: 0,
+        pendingWeekendGossipReward: null,
+        weekend: nextWeekend,
+        phase: 'IDLE',
+        showWeekendMarket: getCalendarState().isWeekend,
+        ...(toastMsg ? { lastActionToast: toastMsg } : {}),
+      });
     } else if (state.settlement) {
       set({
         activeEpisode: null,
@@ -584,6 +759,35 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
 
   skipDialogue: () => {
     const state = get();
+    if (state.activeEpisode?.category === 'weekend_gossip') {
+      let nextWeekend = state.weekend;
+      let toastMsg: string | null = null;
+      const pending = state.pendingWeekendGossipReward;
+      if (pending && WEEKEND_EVENTS_BY_ID[pending.eventId]) {
+        const res = recordGossipEpisodeSeen(
+          state.weekend,
+          pending.weekendId,
+          WEEKEND_EVENTS_BY_ID[pending.eventId],
+          pending.episodeId,
+          pending.characterId
+        );
+        nextWeekend = res.progress;
+        if (res.affinityGained > 0) {
+          toastMsg = `已收錄八卦「${state.activeEpisode.title}」進集章冊，好感度 +${res.affinityGained}！`;
+        }
+        saveMetaRetention(buildMetaRetentionFromState(state, { weekend: nextWeekend }));
+      }
+      set({
+        activeEpisode: null,
+        dialogueLineIndex: 0,
+        pendingWeekendGossipReward: null,
+        weekend: nextWeekend,
+        phase: 'IDLE',
+        showWeekendMarket: getCalendarState().isWeekend,
+        ...(toastMsg ? { lastActionToast: toastMsg } : {}),
+      });
+      return;
+    }
     if (state.settlement) {
       set({
         activeEpisode: null,
@@ -677,7 +881,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
     if (state.phase !== 'IDLE') return;
 
     if (state.pendingStreetRewards.length > 0) {
-      let nextGold = state.shopGold;
+      let streetGoldGain = 0;
       let nextFever = state.feverCharge;
       let nextScore = state.stageScore;
       let nextCount = state.streetEventsTriggeredToday;
@@ -688,7 +892,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
         applied = true;
         nextCount += 1;
         if (rewardType === 'thief') {
-          nextGold += 2;
+          streetGoldGain += 2;
           lastToast = '趕走夜市小偷！獲得 +2 零用錢';
         } else {
           nextFever = Math.min(100, nextFever + 20);
@@ -703,9 +907,10 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
             : 'sfx_store_chime'
         );
       }
+      const goldPatch = applyInRunRepeatableGold(state, streetGoldGain);
       set({
         pendingStreetRewards: [],
-        shopGold: nextGold,
+        ...goldPatch,
         feverCharge: nextFever,
         stageScore: nextScore,
         streetEventsTriggeredToday: nextCount,
@@ -918,8 +1123,9 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
     const nextCount = state.streetEventsTriggeredToday + 1;
     if (type === 'thief') {
       audioManager.playSfx('sfx_coin_cascade');
+      const goldPatch = applyInRunRepeatableGold(state, 2);
       set({
-        shopGold: state.shopGold + 2,
+        ...goldPatch,
         streetEventsTriggeredToday: nextCount,
         lastActionToast: '趕走夜市小偷！獲得 +2 零用錢',
       });

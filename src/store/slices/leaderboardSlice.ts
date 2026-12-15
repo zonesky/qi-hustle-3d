@@ -9,6 +9,7 @@ import {
   currentSeasonId,
   getNow,
   markClaimRewarded,
+  settleCupRewardsIfNeeded,
   settleLeaderboardSeasonsIfNeeded,
 } from '../../engine';
 import type { DifficultyBand, RunRecord, SeasonId, SeasonRewardClaim } from '../../types/leaderboard';
@@ -71,8 +72,14 @@ export const createLeaderboardSlice: GameSliceCreator<LeaderboardSlice> = (set, 
 
   return {
     openLeaderboardModal: (defaultTab = 'season') => {
-      // Trigger monthly settlement check and non-blocking outbox flush on board open (§5.5, §6.3)
+      // Trigger monthly settlement check, Monday+ cup settlement (B4), and non-blocking outbox flush
       get().settleLeaderboardIfNeeded();
+      const cur = get();
+      const cupSettle = settleCupRewardsIfNeeded({ state: cur.leaderboard, now: getNow() });
+      if (cupSettle.nextState !== cur.leaderboard) {
+        set({ leaderboard: cupSettle.nextState });
+        saveMetaRetention(buildMetaRetentionFromState(get(), { leaderboard: cupSettle.nextState }));
+      }
       void get().flushLeaderboardOutbox();
       set({
         showLeaderboardModal: true,

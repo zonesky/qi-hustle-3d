@@ -1075,7 +1075,12 @@ async function main() {
         await page.waitForSelector('[data-testid="race-license-pick-modal"]', { timeout: 25000 });
         await page.locator('[data-testid^="race-license-option-"]').first().click({ timeout: 25000 });
         await page.waitForSelector('[data-testid="race-milestone-tag"]', { timeout: 25000 });
-        await page.waitForTimeout(400);
+        await page
+          .waitForFunction(
+            () => (window.__qiGame?.store.getState().race.activeSession?.elapsedMs ?? 0) > 0,
+            { timeout: 5000 }
+          )
+          .catch(() => undefined);
         const weekendTimedCheck = await page.evaluate(() => {
           const sess = window.__qiGame?.store.getState().race.activeSession;
           return {
@@ -1264,6 +1269,154 @@ async function main() {
       const mobileLeaderboardCheck = await runLeaderboardE2E(390, 844, 'mobile');
       const mobile360LeaderboardCheck = await runLeaderboardE2E(360, 800, 'mobile360');
 
+      // 8. Weekend Special Gameplay & Event Rerun Visual + Non-Overlap E2E (Issue #18, V1/V2/N7)
+      const runWeekendE2E = async (width: number, height: number, label: string) => {
+        const ctx = await browser.newContext({
+          viewport: { width, height },
+          deviceScaleFactor: width >= 1200 ? 1 : 2,
+        });
+        const p = await ctx.newPage();
+        p.on('console', (msg) => {
+          if (msg.type() === 'error') consoleErrors.push(`[weekend-${label}] ${msg.text()}`);
+        });
+        p.on('pageerror', (err) => {
+          pageErrors.push(`[weekend-${label}] ${err.message}`);
+        });
+
+        await p.goto(`${BASE_URL}/?debug=1&jump=day_1`, { waitUntil: 'networkidle' });
+        await p.waitForSelector('canvas', { timeout: 25000 });
+        await p.waitForTimeout(450);
+
+        // 8a. Weekday forecast plaque check (2026-12-16 Wed)
+        await p.evaluate(() => {
+          const st = window.__qiGame?.store;
+          st?.getState().setMockClockIso('2026-12-16T12:00:00+08:00');
+          st?.setState({
+            showWeekendMarket: false,
+            showEventCodex: false,
+            highestClearDay: 3,
+            hasCompletedFirstLicensePick: true,
+          });
+        });
+        await p.waitForSelector('[data-testid="weekday-forecast-plaque"]', { timeout: 15000 });
+        await p.waitForTimeout(200);
+        const forecastCheck = await p.evaluate(() => {
+          const vw = window.innerWidth;
+          const vh = window.innerHeight;
+          const f = document.querySelector('[data-testid="weekday-forecast-plaque"]')?.getBoundingClientRect();
+          const r = document.querySelector('[data-testid="race-board-anchor"]')?.getBoundingClientRect();
+          const l = document.querySelector('[data-testid="leaderboard-board-anchor"]')?.getBoundingClientRect();
+          const hitR = Boolean(f && r && f.left < r.right && f.right > r.left && f.top < r.bottom && f.bottom > r.top);
+          const hitL = Boolean(f && l && f.left < l.right && f.right > l.left && f.top < l.bottom && f.bottom > l.top);
+          return {
+            inViewport: Boolean(f && f.left >= 0 && f.top >= 0 && f.right <= vw + 1 && f.bottom <= vh + 1),
+            noOverlapWithRace: !hitR && !hitL,
+            noOverflow: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+          };
+        });
+
+        // 8b. Weekend Market scene-anchored stall tags check (2026-12-19 Sat)
+        await p.evaluate(() => {
+          const st = window.__qiGame?.store;
+          st?.getState().setMockClockIso('2026-12-19T12:00:00+08:00');
+          st?.getState().openWeekendMarket();
+        });
+        await p.waitForSelector('[data-testid="weekend-closed-plaque"]', { timeout: 15000 });
+        await p.waitForSelector('[data-testid="weekend-stall-cup"]', { timeout: 15000 });
+        await p.waitForTimeout(200);
+        const marketCheck = await p.evaluate(() => {
+          const vw = window.innerWidth;
+          const vh = window.innerHeight;
+          const ids = [
+            'weekend-closed-plaque',
+            'weekend-stall-cup',
+            'weekend-stall-orders',
+            'weekend-stall-gacha',
+            'weekend-stall-gossip',
+          ];
+          const rects = ids.map((id) => ({
+            id,
+            rect: document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect() ?? null,
+          }));
+          const allInViewport = rects.every(
+            ({ rect }) =>
+              rect &&
+              rect.width > 0 &&
+              rect.height > 0 &&
+              rect.left >= 0 &&
+              rect.top >= 0 &&
+              rect.right <= vw + 1 &&
+              rect.bottom <= vh + 1
+          );
+          let noOverlap = true;
+          for (let i = 0; i < rects.length; i++) {
+            for (let j = i + 1; j < rects.length; j++) {
+              const a = rects[i].rect;
+              const b = rects[j].rect;
+              if (a && b && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) {
+                noOverlap = false;
+              }
+            }
+          }
+          const orderBubblesHidden =
+            document.querySelectorAll('[data-testid^="order-bubble-"]').length === 0;
+          return {
+            allInViewport,
+            noOverlap,
+            orderBubblesHidden,
+            noOverflow: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+          };
+        });
+
+        // 8c. Open Event Codex modal & verify header + close button stay inside viewport & single-line
+        await p.locator('[data-testid="weekend-open-codex-btn"]').click();
+        await p.waitForSelector('[data-testid="event-codex-modal"]', { timeout: 15000 });
+        await p.waitForTimeout(200);
+        const codexCheck = await p.evaluate(() => {
+          const vw = window.innerWidth;
+          const vh = window.innerHeight;
+          const m = document.querySelector('[data-testid="event-codex-modal"]')?.getBoundingClientRect();
+          const c = document.querySelector('[data-testid="event-codex-close-btn"]')?.getBoundingClientRect();
+          return {
+            modalInViewport: Boolean(m && m.top >= 0 && m.bottom <= vh + 1 && m.left >= 0 && m.right <= vw + 1),
+            closeBtnInViewport: Boolean(c && c.top >= 0 && c.right <= vw + 1 && c.height <= 44),
+            noOverflow: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+          };
+        });
+        await p.locator('[data-testid="event-codex-close-btn"]').click();
+        await p.waitForTimeout(150);
+
+        // 8d. Click Cup stall tag -> open detail modal -> start Weekend Cup -> verify Cup HUD & Recycle Bin inside viewport
+        await p.locator('[data-testid="weekend-stall-cup"]').click();
+        await p.waitForSelector('[data-testid="weekend-stall-detail-modal"]', { timeout: 15000 });
+        await p.locator('[data-testid="weekend-start-cup-btn"]').click();
+        await p.waitForSelector('[data-testid="weekend-cup-hud"]', { timeout: 15000 });
+        await p.waitForTimeout(250);
+        const cupHudCheck = await p.evaluate(() => {
+          const vw = window.innerWidth;
+          const vh = window.innerHeight;
+          const hud = document.querySelector('[data-testid="weekend-cup-hud"]')?.getBoundingClientRect();
+          const bin = document.querySelector('[data-testid="recycle-bin-label"]')?.getBoundingClientRect();
+          return {
+            hudInViewport: Boolean(hud && hud.left >= 0 && hud.right <= vw + 1 && hud.top >= 0 && hud.bottom <= vh + 1),
+            recycleBinInViewport: !bin || (bin.left >= 0 && bin.right <= vw + 1 && bin.bottom <= vh + 1),
+            noOverflow: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+          };
+        });
+
+        await ctx.close();
+        return {
+          forecastCheck,
+          marketCheck,
+          codexCheck,
+          cupHudCheck,
+        };
+      };
+
+      const desktopWeekendCheck = await runWeekendE2E(1920, 1080, 'desktop');
+      const mobileWeekendCheck = await runWeekendE2E(390, 844, 'mobile');
+      const mobile360WeekendCheck = await runWeekendE2E(360, 800, 'mobile360');
+
       const report = {
         consoleErrors,
         pageErrors,
@@ -1289,6 +1442,9 @@ async function main() {
         desktopLeaderboardCheck,
         mobileLeaderboardCheck,
         mobile360LeaderboardCheck,
+        desktopWeekendCheck,
+        mobileWeekendCheck,
+        mobile360WeekendCheck,
       };
       console.log(JSON.stringify(report, null, 2));
 
@@ -1411,7 +1567,23 @@ async function main() {
         !mobile360LeaderboardCheck.noOverflow ||
         !mobile360LeaderboardCheck.settleSlipOk ||
         !mobile360LeaderboardCheck.settleModalNoOverflow ||
-        !mobile360LeaderboardCheck.ownedLbCosmetic
+        !mobile360LeaderboardCheck.ownedLbCosmetic ||
+        ![desktopWeekendCheck, mobileWeekendCheck, mobile360WeekendCheck].every(
+          (w) =>
+            w.forecastCheck.inViewport &&
+            w.forecastCheck.noOverlapWithRace &&
+            w.forecastCheck.noOverflow &&
+            w.marketCheck.allInViewport &&
+            w.marketCheck.noOverlap &&
+            w.marketCheck.orderBubblesHidden &&
+            w.marketCheck.noOverflow &&
+            w.codexCheck.modalInViewport &&
+            w.codexCheck.closeBtnInViewport &&
+            w.codexCheck.noOverflow &&
+            w.cupHudCheck.hudInViewport &&
+            w.cupHudCheck.recycleBinInViewport &&
+            w.cupHudCheck.noOverflow
+        )
       ) {
         process.exitCode = 1;
       }

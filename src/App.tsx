@@ -10,9 +10,12 @@ import { useGameStore } from './store/useGameStore';
 import { CornerHud } from './ui/CornerHud';
 import { DebugOverlay } from './ui/DebugOverlay';
 import { RaceWorldOverlay } from './ui/RaceWorldOverlay';
+import { WeekendCupHud } from './ui/WeekendCupHud';
+import { WeekendMarketOverlay } from './ui/WeekendMarketOverlay';
 import { WorldAnchorsOverlay } from './ui/WorldAnchorsOverlay';
 import { DayGuideModal } from './ui/modals/DayGuideModal';
 import { DialogueModal } from './ui/modals/DialogueModal';
+import { EventCodexModal } from './ui/modals/EventCodexModal';
 import { GachaDressingModal } from './ui/modals/GachaDressingModal';
 import { LeaderboardModal } from './ui/modals/LeaderboardModal';
 import { LeaderboardSettleModal } from './ui/modals/LeaderboardSettleModal';
@@ -43,6 +46,7 @@ export function App() {
   }, []);
 
   const phase = useGameStore((s) => s.phase);
+  const activeRunMode = useGameStore((s) => s.activeRunMode);
   const day = useGameStore((s) => s.day);
   const board = useGameStore((s) => s.board);
   const rows = useGameStore((s) => s.rows);
@@ -284,6 +288,15 @@ export function App() {
     return () => cancelAnimationFrame(raf);
   }, [phase]);
 
+  // N4: Periodic 5s heartbeat for Weekend Cup active play time (tracks thinking time while excluding crash/offline gaps)
+  useEffect(() => {
+    if (activeRunMode !== 'weekend_cup' || phase !== 'IDLE') return;
+    const interval = window.setInterval(() => {
+      useGameStore.getState().tickCupPlayTime();
+    }, 5000);
+    return () => window.clearInterval(interval);
+  }, [activeRunMode, phase]);
+
   // ENV_TICK pendingQueue flush
   useEffect(() => {
     if (phase !== 'ENV_TICK') return;
@@ -348,6 +361,10 @@ export function App() {
       {/* Diegetic In-Race World HUD (3D-Anchored Milestone Wooden Tag & Dual Progress Strips) */}
       <RaceWorldOverlay anchors={anchors} />
 
+      {/* Diegetic Weekend Market Stalls & In-Cup Paper Slip */}
+      <WeekendMarketOverlay anchors={anchors} />
+      <WeekendCupHud />
+
       {/* Ultra-Minimal Floating Corner HUD */}
       {!isRacing && (
         <CornerHud
@@ -369,6 +386,7 @@ export function App() {
       <LeaderboardSettleModal />
       <RaceModal />
       <RecipeBookModal />
+      <EventCodexModal />
       <DayGuideModal />
 
       {/* DEV / ?debug=1 Debug Drawer & window.__qiGame bridge */}

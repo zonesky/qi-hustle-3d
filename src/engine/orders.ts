@@ -27,6 +27,7 @@ import type {
   StarterId,
 } from '../types/board';
 import type { DifficultyBand } from '../types/season';
+import type { WeekendLimitedOrderTemplate } from '../types/weekend';
 import { cloneBoard, getPlayableCells } from './board';
 import {
   getEffectiveTerrainCooldown,
@@ -163,6 +164,10 @@ export function generateOrderForSlot(params: {
   usedErrandKindsToday?: readonly ErrandKind[];
   lastErrandKind?: ErrandKind | null;
   band?: DifficultyBand | null;
+  weekendLimitedOrder?: {
+    eventId: string;
+    templates: readonly WeekendLimitedOrderTemplate[];
+  } | null;
 }): { order: CustomerOrder; nextPrng: PrngState; pickedErrandKind?: ErrandKind } {
   const {
     slotType,
@@ -177,6 +182,7 @@ export function generateOrderForSlot(params: {
     usedErrandKindsToday = [],
     lastErrandKind = null,
     band = 'normal',
+    weekendLimitedOrder = null,
   } = params;
   const mods = licenseModifiers ?? (licenseId ? resolveLicenseModifiers(licenseId) : undefined);
   const allowedLines = getAllowedItemLines(activeSpawners);
@@ -190,6 +196,50 @@ export function generateOrderForSlot(params: {
   const customerPool = availableCustomers.length > 0 ? availableCustomers : CUSTOMERS;
   const { item: customer, nextPrng: p1 } = pickOne(currentPrng, customerPool);
   currentPrng = p1;
+
+  if (
+    slotType === 'bounty' &&
+    weekendLimitedOrder &&
+    weekendLimitedOrder.templates.length > 0
+  ) {
+    // Weekend limited orders take priority over neighborhood errands AND dark bounty override (§5.4).
+    // When holding Black Market (`shouldForceDarkBounty`), retain the limited order and flag `blackMarketBoosted`
+    // so `scoring.ts` applies `darkCuisineOrderMult` exactly once (no double multiplication).
+    const { item: tpl, nextPrng: pTpl } = pickOne(currentPrng, weekendLimitedOrder.templates);
+    currentPrng = pTpl;
+    const isBlackMarket = shouldForceDarkBounty(licenseId, mods);
+    let limitedBonusChips = tpl.bonusChips;
+    if (mods?.bountyBonusChipsMult) {
+      limitedBonusChips = Math.round(limitedBonusChips * mods.bountyBonusChipsMult);
+    }
+    let rushStepsLeft: number | undefined;
+    let rushMult: number | undefined;
+    if (mods?.bountyAlwaysRush) {
+      rushStepsLeft = LICENSE_TUNING.bounty.rushSteps;
+      rushMult = mods.rushOrderMultOverride ?? LICENSE_TUNING.bounty.rushMult;
+    }
+    return {
+      order: {
+        id: `wk_order_${tpl.id}_${currentPrng.calls}_${orderIndex}`,
+        slotType: 'bounty',
+        customerId: tpl.customerId,
+        customerName: tpl.customerName,
+        requirements: tpl.requirements.map((r) => ({ ...r })),
+        bonusChips: limitedBonusChips,
+        fulfilled: false,
+        ...(rushStepsLeft !== undefined ? { rushStepsLeft, rushMult } : {}),
+        ...(tpl.preferredTopping ? { preferredTopping: tpl.preferredTopping } : {}),
+        limitedOrder: {
+          templateId: tpl.id,
+          eventId: weekendLimitedOrder.eventId,
+          characterId: tpl.characterId,
+          title: tpl.title,
+          ...(isBlackMarket ? { blackMarketBoosted: true } : {}),
+        },
+      },
+      nextPrng: currentPrng,
+    };
+  }
 
   if (
     slotType === 'bounty' &&
@@ -365,6 +415,10 @@ export function generateOrdersForStage(params: {
   licenseId?: LicenseId | null;
   licenseModifiers?: LicenseModifiers;
   band?: DifficultyBand | null;
+  weekendLimitedOrder?: {
+    eventId: string;
+    templates: readonly WeekendLimitedOrderTemplate[];
+  } | null;
 }): { orders: CustomerOrder[]; nextPrng: PrngState } {
   const slots: OrderSlotType[] = ['quick', 'main', 'bounty'];
   const orders: CustomerOrder[] = [];
@@ -381,6 +435,7 @@ export function generateOrdersForStage(params: {
       licenseId: params.licenseId,
       licenseModifiers: params.licenseModifiers,
       band: params.band,
+      weekendLimitedOrder: params.weekendLimitedOrder,
     });
     orders.push(res.order);
     currentPrng = res.nextPrng;
@@ -533,6 +588,10 @@ export function fulfillOrder(params: {
   bountyRefreshCount?: number;
   usedErrandKindsToday?: readonly ErrandKind[];
   band?: DifficultyBand | null;
+  weekendLimitedOrder?: {
+    eventId: string;
+    templates: readonly WeekendLimitedOrderTemplate[];
+  } | null;
   prng: PrngState;
 }): FulfillOrderResult {
   const bountyRefreshCount = params.bountyRefreshCount ?? 0;
@@ -617,6 +676,7 @@ export function fulfillOrder(params: {
     usedErrandKindsToday,
     lastErrandKind: usedErrandKindsToday[usedErrandKindsToday.length - 1] ?? null,
     band,
+    weekendLimitedOrder: params.weekendLimitedOrder,
   });
 
   const nextUsedErrandKinds = replacement.pickedErrandKind

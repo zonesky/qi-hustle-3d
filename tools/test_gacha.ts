@@ -665,8 +665,8 @@ test('13. 內容與世界觀檢核：常駐池 ≥24 件、全槽位 ≥2、全�
     assert.ok(fs.existsSync(assetFsPath), `Missing asset file: ${assetFsPath}`);
   }
 
-  // Weekend pool closed on weekday (Monday), open on Saturday
-  const weekendPool = getGachaPoolById('weekend');
+  // Weekend pool closed on weekday (Monday), open on Saturday (themed event pool for 2026-12-19)
+  const weekendPool = getGachaPoolById('weekend_dandan');
   const monday = new Date('2026-12-14T12:00:00+08:00');
   const saturday = new Date('2026-12-19T12:00:00+08:00');
   const sWk = makeStateWithTokens('normal', 10);

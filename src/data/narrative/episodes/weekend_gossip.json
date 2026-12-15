@@ -1,0 +1,300 @@
+[
+  {
+    "id": "ep_wk_dandan_01",
+    "category": "weekend_gossip",
+    "triggerCondition": { "eventId": "evt_dandan_market", "characterId": "dandan" },
+    "title": "旦旦的違停紅單收藏冊",
+    "summary": "公休市集裡，旦旦分享她拿靈石貼飛劍紅單的荒唐日常與師父八卦。",
+    "lines": [
+      {
+        "speakerId": "bobo",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "公休日好不容易不用算學貸，結果門口還是被飛劍停滿了。",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "dandan",
+        "expression": "sparkle",
+        "bubble": "money",
+        "text": "別擔心！城管貼我紅單，我就拿靈石反貼回去當停車費！",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "crying",
+        "bubble": "exclamation",
+        "text": "嗚哇！城管竟然還幫妳指揮交通，這世界也太現實了吧！",
+        "sfx": "sfx_char_pop"
+      },
+      {
+        "speakerId": "dandan",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "哈哈，不過我昨晚在夜市看到妳師父買鹽酥雞，下次幫妳盯緊！",
+        "cameraFocus": "counter"
+      }
+    ]
+  },
+  {
+    "id": "ep_wk_dandan_02",
+    "category": "weekend_gossip",
+    "triggerCondition": { "eventId": "evt_dandan_market", "characterId": "dandan" },
+    "title": "黑卡金主的省錢心法",
+    "summary": "旦旦教波波怎麼用市集折價券，結果自己不小心把攤位全包了。",
+    "lines": [
+      {
+        "speakerId": "bobo",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "洞府月租下週又要扣款，我想趁公休來市集撿點便宜材料。",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "dandan",
+        "expression": "sparkle",
+        "bubble": "money",
+        "text": "這我最懂了！買下整條街的攤位，老闆就會算我九五折喔！",
+        "sfx": "sfx_coin_cascade"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "rage_shake",
+        "bubble": "anger",
+        "text": "這根本不是省錢，這只是金主炫富的另一種說法吧！",
+        "sfx": "sfx_char_gasp"
+      },
+      {
+        "speakerId": "dandan",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "好啦不鬧妳，這批珍珠算我請客，週一開張一起衝業績！",
+        "cameraFocus": "counter"
+      }
+    ]
+  },
+  {
+    "id": "ep_wk_mimi_01",
+    "category": "weekend_gossip",
+    "triggerCondition": { "eventId": "evt_mimi_tipsy_date", "characterId": "mimi" },
+    "title": "五十八度保溫杯的秘密",
+    "summary": "米米約波波逛公休夜市，微醺之餘抖出劍仙假髮與內門八卦。",
+    "lines": [
+      {
+        "speakerId": "bobo",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "平日搖茶搖到手快抽筋，週末只想找個地方放空喝熱茶。",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "mimi",
+        "expression": "blush_drunk",
+        "bubble": "music",
+        "text": "來喝一口我的養生熱茶吧，只是順手加了一點五十八度靈酒！",
+        "sfx": "sfx_char_pop"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "crying",
+        "bubble": "exclamation",
+        "text": "才打開蓋子整條巷子就酒氣衝天，妳這是移動酒廠吧！",
+        "sfx": "sfx_char_gasp"
+      },
+      {
+        "speakerId": "mimi",
+        "expression": "blush_drunk",
+        "bubble": "heart",
+        "text": "嘿嘿別生氣，聽說高冷劍仙的假髮其實也在這夜市買的喔！",
+        "cameraFocus": "counter"
+      }
+    ]
+  },
+  {
+    "id": "ep_wk_mimi_02",
+    "category": "weekend_gossip",
+    "triggerCondition": { "eventId": "evt_mimi_tipsy_date", "characterId": "mimi" },
+    "title": "公休夜市的微醺約定",
+    "summary": "米米帶波波去吃夜市甜湯，順便吐槽對面連鎖丹藥行的假傳單。",
+    "lines": [
+      {
+        "speakerId": "mimi",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "宗門最近查加班查超嚴，連我下班想偷喝兩口都要躲巷子。",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "exclamation",
+        "text": "對面丹藥行還發傳單說喝丹藥能直接飛升，根本是詐騙吧！",
+        "sfx": "sfx_char_pop"
+      },
+      {
+        "speakerId": "mimi",
+        "expression": "blush_drunk",
+        "bubble": "anger",
+        "text": "嗝！我昨天拿傳單折紙鶴，紙鶴飛一半還嫌字太蠢直接墜機！",
+        "sfx": "sfx_char_gasp"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "哈哈還是米米陪逛街最開心，下次公休再一起吃甜湯！",
+        "cameraFocus": "counter"
+      }
+    ]
+  },
+  {
+    "id": "ep_wk_danny_01",
+    "category": "weekend_gossip",
+    "triggerCondition": { "eventId": "evt_danny_cat_patrol", "characterId": "danny" },
+    "title": "肩上靈貓的市集大逃亡",
+    "summary": "丹尼的招財靈貓在公休市集失蹤，結果竟然躲在茶舖紙箱裡睡覺。",
+    "lines": [
+      {
+        "speakerId": "danny",
+        "expression": "crying",
+        "bubble": "sweat",
+        "text": "慘了！我一轉頭付錢，肩上的招財靈貓就溜進市集紙箱堆了！",
+        "sfx": "sfx_char_meow",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "exclamation",
+        "text": "丹尼別慌！靈貓最愛聞靈茶香，我們沿著茶舖門口找找看！",
+        "sfx": "sfx_char_pop"
+      },
+      {
+        "speakerId": "danny",
+        "expression": "deadpan",
+        "bubble": "anger",
+        "text": "找到啦！主子居然踩著我的高級道袍翻肚皮呼呼大睡！",
+        "sfx": "sfx_char_meow"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "還好沒走丟，順便送丹尼一包貓薄荷當主子的點心吧！",
+        "cameraFocus": "counter"
+      }
+    ]
+  },
+  {
+    "id": "ep_wk_danny_02",
+    "category": "weekend_gossip",
+    "triggerCondition": { "eventId": "evt_danny_cat_patrol", "characterId": "danny" },
+    "title": "靈貓撿回來的發電玉簡",
+    "summary": "招財靈貓從巷尾叼回半塊破玉簡，裡面竟寫著上界無薪實習條款。",
+    "lines": [
+      {
+        "speakerId": "danny",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "我剛想幫主子擦爪子，結果主子從紙箱底叼出這塊怪玉簡。",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "crying",
+        "bubble": "exclamation",
+        "text": "上面寫著「飛升即享上界全年無休發電實習」？這啥鬼東西！",
+        "sfx": "sfx_char_gasp"
+      },
+      {
+        "speakerId": "danny",
+        "expression": "petrified",
+        "bubble": "sweat",
+        "text": "難怪宗門天天催我們考檢定，原來飛升上去還要當電池喔！",
+        "sfx": "sfx_char_petrify"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "算了別想那麼多，週末還是摸貓喝靈茶比較實際啦！",
+        "cameraFocus": "counter"
+      }
+    ]
+  },
+  {
+    "id": "ep_wk_ahong_01",
+    "category": "weekend_gossip",
+    "triggerCondition": { "eventId": "evt_ahong_bento_rush", "characterId": "ahong" },
+    "title": "公休日的雞腿便當保衛戰",
+    "summary": "阿宏好不容易放假想搶限量雞腿便當，卻在排隊時遇到熟客點單。",
+    "lines": [
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "忙了一整週，我今天唯一的心願就是準時買到特大雞腿便當。",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "exclamation",
+        "text": "結果便當老闆說只要幫街坊搖三杯靈茶，就多送兩顆滷蛋！",
+        "sfx": "sfx_char_pop"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "rage_shake",
+        "bubble": "anger",
+        "text": "為什麼連公休日都要搖雪克杯啊！我的休假靈氣在流失啦！",
+        "sfx": "sfx_shaker_shake"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "乖啦阿宏，波波幫你一起搖，等下滷蛋分我半顆就好！",
+        "cameraFocus": "counter"
+      }
+    ]
+  },
+  {
+    "id": "ep_wk_ahong_02",
+    "category": "weekend_gossip",
+    "triggerCondition": { "eventId": "evt_ahong_bento_rush", "characterId": "ahong" },
+    "title": "師父欠條背面的暗號",
+    "summary": "阿宏整理公休帳本時，發現師父欠條背面畫著夜市攤位地圖。",
+    "lines": [
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "我趁公休核對學貸帳本，結果在師父欠條背面發現一張怪地圖。",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "exclamation",
+        "text": "上面標滿全城鹽酥雞攤位，還寫著「飛升前必吃清單」耶！",
+        "sfx": "sfx_char_pop"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "rage_shake",
+        "bubble": "anger",
+        "text": "可惡！我們在這裡還貸款，他居然到處試吃鹽酥雞評分！",
+        "sfx": "sfx_char_gasp"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "沒關係，等茶舖越做越旺，我們總有一天去把師父抓回來！",
+        "cameraFocus": "counter"
+      }
+    ]
+  }
+]

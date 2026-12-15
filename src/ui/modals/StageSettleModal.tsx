@@ -15,6 +15,7 @@ export function StageSettleModal() {
   const proceedToShop = useGameStore((s) => s.proceedToShop);
   const restartRun = useGameStore((s) => s.restartRun);
   const openLeaderboardModal = useGameStore((s) => s.openLeaderboardModal);
+  const dismissPracticeSettlement = useGameStore((s) => s.dismissPracticeSettlement);
 
   if (phase !== 'STAGE_SETTLE' || !settlement) return null;
 
@@ -39,8 +40,42 @@ export function StageSettleModal() {
         </div>
 
         <h2 className="text-xl font-black">
-          {settlement.won ? `Day ${settlement.day} 打烊大吉！` : `Day ${settlement.day} 靈石不足`}
+          {settlement.isWeekendPractice
+            ? `補班練習（Day ${settlement.day}）結算`
+            : settlement.isWeekendAdvance
+              ? settlement.won
+                ? `週末主線推進（Day ${settlement.day}）通關！`
+                : `週末主線推進（Day ${settlement.day}）靈石不足`
+              : settlement.won
+                ? `Day ${settlement.day} 打烊大吉！`
+                : `Day ${settlement.day} 靈石不足`}
         </h2>
+
+        {settlement.isWeekendPractice && (
+          <div
+            data-testid="practice-settle-notice"
+            className="mt-2 w-full rounded-xl border border-[#4A3525]/40 bg-[#E8F4D8] px-3 py-1.5 text-center text-xs font-bold text-[#4A3525]"
+          >
+            補班練習不推進主線天數、不計入賽季主榜
+            {settlement.practiceCapReached ? '（今日練習獎勵已達上限）' : ''}
+          </div>
+        )}
+
+        {settlement.isWeekendAdvance && (
+          <div
+            data-testid="weekend-advance-settle-notice"
+            className="mt-2 w-full rounded-xl border-2 border-[#4A3525] bg-[#FFF3C4] px-3 py-1.5 text-center text-xs font-black text-[#4A3525] shadow-[0_2px_0_#4A3525]"
+          >
+            <div>週末推進，不計賽季主榜</div>
+            <div className="mt-0.5 font-bold text-[#6E4C32]">
+              {settlement.won && settlement.weekendAdvanceQuotaConsumed
+                ? '已推進主線進度並消耗今日 1 次推進額度'
+                : settlement.won
+                  ? '今日推進額度先前已消耗，未重複推進'
+                  : '未通關不消耗今日推進額度，可重試本關'}
+            </div>
+          </div>
+        )}
 
         {unlockNotices.length > 0 && (
           <div
@@ -149,17 +184,29 @@ export function StageSettleModal() {
           data-testid="settle-continue-btn"
           onClick={() => {
             audioManager.playSfx('sfx_ui_click');
-            if (settlement.won) {
+            if (settlement.isWeekendPractice || settlement.isWeekendAdvance) {
+              dismissPracticeSettlement();
+            } else if (settlement.won) {
               proceedToShop();
             } else {
               restartRun();
             }
           }}
           className={`mt-5 w-full cursor-pointer rounded-2xl border-2 border-[#4A3525] py-3 text-base font-black shadow-[0_4px_0_#4A3525] transition-transform hover:scale-[1.02] active:translate-y-0.5 ${
-            settlement.won ? 'bg-[#F4B942]' : 'bg-[#F7A072]'
+            settlement.isWeekendPractice
+              ? 'bg-[#C9E4A6]'
+              : settlement.isWeekendAdvance
+                ? 'bg-[#F4B942]'
+                : settlement.won
+                  ? 'bg-[#F4B942]'
+                  : 'bg-[#F7A072]'
           }`}
         >
-          {settlement.won ? '前往批發夜市補貨' : '重新開張挑戰'}
+          {settlement.isWeekendPractice || settlement.isWeekendAdvance
+            ? '返回週末巷口市集'
+            : settlement.won
+              ? '前往批發夜市補貨'
+              : '重新開張挑戰'}
         </button>
       </div>
     </div>

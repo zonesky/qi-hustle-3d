@@ -9,6 +9,7 @@ import day04Json from './episodes/day_04.json';
 import day05Json from './episodes/day_05.json';
 import day06Json from './episodes/day_06.json';
 import day07Json from './episodes/day_07.json';
+import weekendGossipJson from './episodes/weekend_gossip.json';
 
 export const WORLDVIEW_RULES = worldviewRulesJson as WorldviewRules;
 export const CHARACTERS = charactersJson as CharacterCard[];
@@ -22,6 +23,7 @@ export const EPISODES: StoryEpisode[] = [
   ...(day05Json as StoryEpisode[]),
   ...(day06Json as StoryEpisode[]),
   ...(day07Json as StoryEpisode[]),
+  ...(weekendGossipJson as StoryEpisode[]),
 ];
 
 export const CHARACTERS_BY_ID: Record<string, CharacterCard> = Object.fromEntries(

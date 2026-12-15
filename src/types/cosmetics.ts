@@ -88,6 +88,8 @@ export interface GachaPool {
   openSeasonIds?: string[];
   seasonSchedule?: SeasonPoolSchedule;
   weekendOnly?: boolean;
+  /** Optional weekend event ID binding so this pool opens only during that event's weekend. */
+  weekendEventId?: string;
 }
 
 export interface GachaPityState {
@@ -118,6 +120,8 @@ export interface GachaSaveState {
   tokensByBand: Record<DifficultyBand, number>;
   shardsByBand: Record<DifficultyBand, number>;
   pityByBand: Record<DifficultyBand, GachaPityState>;
+  /** Optional per-(poolId:band) pity ledger for weekend rerun pools (preserved across reruns, no cross-band transfer). */
+  pityByPoolBand?: Record<string, GachaPityState>;
   pullHistory: GachaPullRecord[];
   firstObtainedSeason: Record<string, string>;
   pullCounter: number;

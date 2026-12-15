@@ -19,3 +19,4 @@ export * from './renovations';
 export * from './raceMilestones';
 export * from './raceOpponents';
 export * from './leaderboard';
+export * from './weekendEvents';

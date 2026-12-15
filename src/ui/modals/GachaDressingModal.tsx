@@ -167,6 +167,9 @@ function PaperDollPreview({
 export function GachaDressingModal() {
   const showGachaDressing = useGameStore((s) => s.showGachaDressing);
   const gachaDefaultTab = useGameStore((s) => s.gachaDefaultTab);
+  const gachaInitialPoolId = useGameStore((s) => s.gachaInitialPoolId);
+  const clockRevision = useGameStore((s) => s.clockRevision);
+  void clockRevision;
   const gacha = useGameStore((s) => s.gacha);
   const lastGachaPullBatch = useGameStore((s) => s.lastGachaPullBatch);
   const shopGold = useGameStore((s) => s.shopGold);
@@ -199,11 +202,14 @@ export function GachaDressingModal() {
   useEffect(() => {
     if (showGachaDressing) {
       setTab(gachaDefaultTab);
+      if (gachaInitialPoolId) {
+        setSelectedPoolId(gachaInitialPoolId);
+      }
       setShowDisclosure(false);
       setResultRecords(null);
       setAnimatingCapsule(false);
     }
-  }, [showGachaDressing, gachaDefaultTab]);
+  }, [showGachaDressing, gachaDefaultTab, gachaInitialPoolId]);
 
   // Brief capsule reveal animation timer (skippable, never affects settled state)
   useEffect(() => {
@@ -228,7 +234,15 @@ export function GachaDressingModal() {
   const bandCfg = activeBand ? getDifficultyBandConfig(activeBand) : null;
   const activeTokens = activeBand ? gacha.tokensByBand[activeBand] ?? 0 : 0;
   const activeShards = activeBand ? gacha.shardsByBand[activeBand] ?? 0 : 0;
-  const activePity = activeBand ? gacha.pityByBand[activeBand] : null;
+  const activePity = activeBand
+    ? selectedPool.kind === 'weekend' && selectedPool.weekendEventId
+      ? gacha.pityByPoolBand?.[`${selectedPool.id}:${activeBand}`] ?? {
+          sinceSrPlus: 0,
+          sinceSsr: 0,
+          featuredGuaranteed: false,
+        }
+      : gacha.pityByBand[activeBand]
+    : null;
   const srPityMax = activeBand ? GACHA_TUNING.srPityByBand[activeBand] : GACHA_TUNING.srPityByBand.normal;
   const ssrPityMax = activeBand ? GACHA_TUNING.ssrPityByBand[activeBand] : GACHA_TUNING.ssrPityByBand.normal;
 
