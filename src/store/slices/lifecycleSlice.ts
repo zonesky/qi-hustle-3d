@@ -14,17 +14,22 @@ import {
   resolveLicenseModifiers,
 } from '../../data';
 import {
+  applyEpisodeCompletion,
   applyThunderStrike,
   clampTierToBand,
   cloneBoard,
   createPrng,
+  deferWeekendEpisode,
   drawLicenseOffers,
   ensureSeasonCurrent,
   generateOrdersForStage,
   getCalendarState,
   getLimitedOrderTemplatesForEvent,
+  getNextBusinessDayToPlay,
   getNow,
   getPlayableCells,
+  getWeekIndexOfMonth,
+  getWeekendChapterSlotEpisode,
   initializeStageBoard,
   isTierAllowed,
   lockSeasonBand,
@@ -33,6 +38,8 @@ import {
   recordEventParticipation,
   recordGossipEpisodeSeen,
   recordSeasonRunStart,
+  resolveEpisodesDetailed,
+  resolveEpisodesToPlay,
   resolveWeekendSchedule,
   settleCupRewardsIfNeeded,
   settleLeaderboardSeasonsIfNeeded,
@@ -75,6 +82,8 @@ export type LifecycleSlice = Pick<
   | 'rerollOfferedLicenses'
   | 'advanceDialogue'
   | 'skipDialogue'
+  | 'watchStoryEpisode'
+  | 'triggerWeekendStoryLogin'
   | 'restartRun'
   | 'enqueueEvent'
   | 'flushPendingQueue'
@@ -543,7 +552,31 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       ? getUnlockedFeaturesForDay(7)
       : getUnlockedFeaturesForDay(startDay);
 
-    const introEp = stage.introEpisodeId ? EPISODES_BY_ID[stage.introEpisodeId] : null;
+    const bDayForIntro = startDay === 1 && curState.narrativeProgress.lastBusinessDayCompleted === 0
+      ? 1
+      : getNextBusinessDayToPlay(curState.narrativeProgress);
+    const weekIdx = getWeekIndexOfMonth(cal.dateTaipei);
+    const resolvedIntro = resolveEpisodesToPlay({
+      seasonId: curState.season.seasonId,
+      businessDay: bDayForIntro,
+      phase: 'dayStart',
+      weekday: cal.weekday,
+      weekIndex: weekIdx,
+      progress: curState.narrativeProgress,
+    })[0] ?? null;
+    const introEp =
+      resolvedIntro ??
+      (stage.introEpisodeId && !curState.narrativeProgress.seenEpisodeIds.includes(stage.introEpisodeId)
+        ? EPISODES_BY_ID[stage.introEpisodeId] ?? null
+        : null);
+
+    let nextNarrativeProgress = curState.narrativeProgress;
+    if (isWeekendNewPlayerD1 && (cal.weekday === 6 || cal.weekday === 0)) {
+      const scheduledWkEp = getWeekendChapterSlotEpisode(weekIdx, cal.weekday as 6 | 0);
+      if (scheduledWkEp) {
+        nextNarrativeProgress = deferWeekendEpisode(nextNarrativeProgress, scheduledWkEp.id);
+      }
+    }
     const clampedTier = clampTierToBand(curState.selectedDifficultyTier, activeBand);
     const tierCfg = getDifficultyTier(clampedTier);
     const baseSteps = Math.max(1, stage.maxSteps + tierCfg.stepModifier);
@@ -560,6 +593,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       buildMetaRetentionFromState(curState, {
         season: nextSeason,
         selectedDifficultyTier: clampedTier,
+        narrativeProgress: nextNarrativeProgress,
       })
     );
 
@@ -637,7 +671,9 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       settlement: null,
       showSeasonSelect: false,
       showStarterSelect: false,
+      narrativeProgress: nextNarrativeProgress,
       activeEpisode: introEp ?? null,
+      activeEpisodeFromArchive: false,
       dialogueLineIndex: 0,
       activeDayGuideDay: !introEp && hasGuidesForDay(startDay) ? startDay : null,
       phase: introEp ? 'DIALOGUE_LOCK' : 'IDLE',
@@ -693,26 +729,42 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
     const state = get();
     if (!state.activeEpisode) {
       if (state.settlement) {
-        set({ phase: 'STAGE_SETTLE', dialogueLineIndex: 0 });
+        set({ phase: 'STAGE_SETTLE', dialogueLineIndex: 0, activeEpisodeFromArchive: false });
         return;
       }
       const openGuide =
         hasGuidesForDay(state.day) && !state.seenGuideDays.includes(state.day)
           ? state.day
           : null;
-      set({ phase: 'IDLE', dialogueLineIndex: 0, activeDayGuideDay: openGuide });
+      set({
+        phase: 'IDLE',
+        dialogueLineIndex: 0,
+        activeEpisodeFromArchive: false,
+        activeDayGuideDay: openGuide,
+      });
       writeAtomicSnapshot(get());
       return;
     }
+    const ep = state.activeEpisode;
+    const fromArchive = state.activeEpisodeFromArchive;
     const nextIdx = state.dialogueLineIndex + 1;
-    if (nextIdx < state.activeEpisode.lines.length) {
+    if (nextIdx < ep.lines.length) {
       set({ dialogueLineIndex: nextIdx });
-    } else if (state.activeEpisode.category === 'weekend_gossip') {
-      // N1: Award gossip archive & affinity upon completion, and return cleanly without overwriting main save
+      return;
+    }
+
+    const comp = applyEpisodeCompletion(state.narrativeProgress, ep, {
+      seasonId: state.season.seasonId,
+      skipped: false,
+      fromArchive,
+    });
+    const nextNarrative = comp.progress;
+
+    if (ep.category === 'weekend_gossip' || ep.category === 'weekend_date') {
       let nextWeekend = state.weekend;
       let toastMsg: string | null = null;
       const pending = state.pendingWeekendGossipReward;
-      if (pending && WEEKEND_EVENTS_BY_ID[pending.eventId]) {
+      if (!fromArchive && pending && WEEKEND_EVENTS_BY_ID[pending.eventId]) {
         const res = recordGossipEpisodeSeen(
           state.weekend,
           pending.weekendId,
@@ -722,48 +774,98 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
         );
         nextWeekend = res.progress;
         if (res.affinityGained > 0) {
-          toastMsg = `已收錄八卦「${state.activeEpisode.title}」進集章冊，好感度 +${res.affinityGained}！`;
+          toastMsg = `已收錄八卦「${ep.title}」進集章冊，好感度 +${res.affinityGained}！`;
         }
-        saveMetaRetention(buildMetaRetentionFromState(state, { weekend: nextWeekend }));
+      } else if (!fromArchive && comp.achievementPointsGained > 0) {
+        toastMsg = `完成「${ep.title}」，成就點 +${comp.achievementPointsGained}！`;
       }
+      saveMetaRetention(
+        buildMetaRetentionFromState(state, {
+          weekend: nextWeekend,
+          narrativeProgress: nextNarrative,
+        })
+      );
       set({
         activeEpisode: null,
+        activeEpisodeFromArchive: false,
         dialogueLineIndex: 0,
         pendingWeekendGossipReward: null,
         weekend: nextWeekend,
+        narrativeProgress: nextNarrative,
         phase: 'IDLE',
-        showWeekendMarket: getCalendarState().isWeekend,
+        showWeekendMarket: fromArchive ? false : getCalendarState().isWeekend,
         ...(toastMsg ? { lastActionToast: toastMsg } : {}),
       });
     } else if (state.settlement) {
+      let toastMsg: string | null = null;
+      if (!fromArchive && comp.unlockedClueId) {
+        toastMsg = `解鎖主線線索！可至圖鑑查看。`;
+      } else if (!fromArchive && comp.achievementPointsGained > 0) {
+        toastMsg = `完成「${ep.title}」，成就點 +${comp.achievementPointsGained}！`;
+      }
+      saveMetaRetention(
+        buildMetaRetentionFromState(state, {
+          narrativeProgress: nextNarrative,
+        })
+      );
       set({
         activeEpisode: null,
+        activeEpisodeFromArchive: false,
         dialogueLineIndex: 0,
+        narrativeProgress: nextNarrative,
         phase: 'STAGE_SETTLE',
+        ...(toastMsg ? { lastActionToast: toastMsg } : {}),
       });
     } else {
+      saveMetaRetention(
+        buildMetaRetentionFromState(state, {
+          narrativeProgress: nextNarrative,
+        })
+      );
       const openGuide =
-        hasGuidesForDay(state.day) && !state.seenGuideDays.includes(state.day)
+        !fromArchive && hasGuidesForDay(state.day) && !state.seenGuideDays.includes(state.day)
           ? state.day
           : null;
       set({
         activeEpisode: null,
+        activeEpisodeFromArchive: false,
         dialogueLineIndex: 0,
+        narrativeProgress: nextNarrative,
         phase: 'IDLE',
         activeDayGuideDay: openGuide,
       });
-      writeAtomicSnapshot(get());
-      get().flushPendingQueue();
+      if (!fromArchive) {
+        writeAtomicSnapshot(get());
+        get().flushPendingQueue();
+      }
     }
   },
 
   skipDialogue: () => {
     const state = get();
-    if (state.activeEpisode?.category === 'weekend_gossip') {
+    const ep = state.activeEpisode;
+    const fromArchive = state.activeEpisodeFromArchive;
+    if (!ep) {
+      if (state.settlement) {
+        set({ phase: 'STAGE_SETTLE', dialogueLineIndex: 0, activeEpisodeFromArchive: false });
+        return;
+      }
+      set({ phase: 'IDLE', dialogueLineIndex: 0, activeEpisodeFromArchive: false });
+      return;
+    }
+
+    const comp = applyEpisodeCompletion(state.narrativeProgress, ep, {
+      seasonId: state.season.seasonId,
+      skipped: !fromArchive,
+      fromArchive,
+    });
+    const nextNarrative = comp.progress;
+
+    if (ep.category === 'weekend_gossip' || ep.category === 'weekend_date') {
       let nextWeekend = state.weekend;
       let toastMsg: string | null = null;
       const pending = state.pendingWeekendGossipReward;
-      if (pending && WEEKEND_EVENTS_BY_ID[pending.eventId]) {
+      if (!fromArchive && pending && WEEKEND_EVENTS_BY_ID[pending.eventId]) {
         const res = recordGossipEpisodeSeen(
           state.weekend,
           pending.weekendId,
@@ -773,41 +875,120 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
         );
         nextWeekend = res.progress;
         if (res.affinityGained > 0) {
-          toastMsg = `已收錄八卦「${state.activeEpisode.title}」進集章冊，好感度 +${res.affinityGained}！`;
+          toastMsg = `已收錄八卦「${ep.title}」進集章冊，好感度 +${res.affinityGained}！`;
         }
-        saveMetaRetention(buildMetaRetentionFromState(state, { weekend: nextWeekend }));
       }
+      saveMetaRetention(
+        buildMetaRetentionFromState(state, {
+          weekend: nextWeekend,
+          narrativeProgress: nextNarrative,
+        })
+      );
       set({
         activeEpisode: null,
+        activeEpisodeFromArchive: false,
         dialogueLineIndex: 0,
         pendingWeekendGossipReward: null,
         weekend: nextWeekend,
+        narrativeProgress: nextNarrative,
         phase: 'IDLE',
-        showWeekendMarket: getCalendarState().isWeekend,
+        showWeekendMarket: fromArchive ? false : getCalendarState().isWeekend,
         ...(toastMsg ? { lastActionToast: toastMsg } : {}),
       });
       return;
     }
+
+    saveMetaRetention(
+      buildMetaRetentionFromState(state, {
+        narrativeProgress: nextNarrative,
+      })
+    );
+
     if (state.settlement) {
       set({
         activeEpisode: null,
+        activeEpisodeFromArchive: false,
         dialogueLineIndex: 0,
+        narrativeProgress: nextNarrative,
         phase: 'STAGE_SETTLE',
+        ...(!fromArchive ? { lastActionToast: '已跳過劇情（圖鑑標記「未讀」，隨時可回看補讀）' } : {}),
       });
       return;
     }
     const openGuide =
-      hasGuidesForDay(state.day) && !state.seenGuideDays.includes(state.day)
+      !fromArchive && hasGuidesForDay(state.day) && !state.seenGuideDays.includes(state.day)
         ? state.day
         : null;
     set({
       activeEpisode: null,
+      activeEpisodeFromArchive: false,
       dialogueLineIndex: 0,
+      narrativeProgress: nextNarrative,
       phase: 'IDLE',
       activeDayGuideDay: openGuide,
+      ...(!fromArchive ? { lastActionToast: '已跳過劇情（圖鑑標記「未讀」，隨時可回看補讀）' } : {}),
     });
-    writeAtomicSnapshot(get());
-    get().flushPendingQueue();
+    if (!fromArchive) {
+      writeAtomicSnapshot(get());
+      get().flushPendingQueue();
+    }
+  },
+
+  watchStoryEpisode: (episodeId, options) => {
+    const state = get();
+    const ep = EPISODES_BY_ID[episodeId];
+    if (!ep) return false;
+    const fromArchive = options?.fromArchive ?? state.narrativeProgress.seenEpisodeIds.includes(episodeId);
+    set({
+      phase: 'DIALOGUE_LOCK',
+      activeEpisode: ep,
+      activeEpisodeFromArchive: fromArchive,
+      dialogueLineIndex: 0,
+      pendingWeekendGossipReward: null,
+      showRecipeBook: false,
+      showEventCodex: false,
+    });
+    return true;
+  },
+
+  triggerWeekendStoryLogin: (options) => {
+    const state = get();
+    const cal = getCalendarState(options?.now);
+    const weekIndex = getWeekIndexOfMonth(cal.dateTaipei);
+    const hasPlayedAdvanceToday =
+      options?.hasPlayedAdvanceToday ??
+      Boolean(state.weekend.weekendMainlineAdvance?.[cal.dateTaipei]);
+    const res = resolveEpisodesDetailed({
+      seasonId: state.season.seasonId,
+      businessDay: getNextBusinessDayToPlay(state.narrativeProgress),
+      phase: 'weekendLogin',
+      weekday: cal.weekday,
+      weekIndex,
+      progress: state.narrativeProgress,
+      hasPlayedAdvanceToday,
+    });
+
+    if (res.deferredEpisodeIds.length > 0) {
+      let nextNarrative = state.narrativeProgress;
+      for (const id of res.deferredEpisodeIds) {
+        nextNarrative = deferWeekendEpisode(nextNarrative, id);
+      }
+      saveMetaRetention(buildMetaRetentionFromState(state, { narrativeProgress: nextNarrative }));
+      set({ narrativeProgress: nextNarrative });
+      return null;
+    }
+
+    const ep = res.episodes[0] ?? null;
+    if (!ep) return null;
+    set({
+      phase: 'DIALOGUE_LOCK',
+      activeEpisode: ep,
+      activeEpisodeFromArchive: false,
+      dialogueLineIndex: 0,
+      pendingWeekendGossipReward: null,
+      showWeekendMarket: false,
+    });
+    return ep;
   },
 
   restartRun: () => {

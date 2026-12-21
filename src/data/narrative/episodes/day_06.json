@@ -2,6 +2,9 @@
   {
     "id": "ep_day_06_intro",
     "category": "stage_intro",
+    "chapterId": "ch3",
+    "businessDay": 13,
+    "slot": "intro",
     "triggerCondition": { "day": 6 },
     "title": "妖獸團購襲擊：外門夜市大混戰",
     "summary": "大胃王妖獸團組團打卡坐垮紅塑膠凳，丹尼出動貓咪與好友飛劍共鬥支援。",
@@ -43,6 +46,9 @@
   {
     "id": "ep_day_06_clear",
     "category": "stage_clear",
+    "chapterId": "ch3",
+    "businessDay": 13,
+    "slot": "clear",
     "triggerCondition": { "day": 6 },
     "title": "夜市團購平安落幕",
     "summary": "靠飛劍支援與連擊撐過四萬靈石大團單，還意外煉出焦香雷劈珍珠。",

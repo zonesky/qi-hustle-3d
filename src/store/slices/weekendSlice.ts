@@ -14,16 +14,21 @@ import {
   clampTierToBand,
   computeCupSeed,
   createPrng,
+  deferWeekendEpisode,
   generateOrdersForStage,
   getCalendarState,
   getLimitedOrderTemplatesForEvent,
+  getNextBusinessDayToPlay,
   getNow,
+  getWeekIndexOfMonth,
+  getWeekendChapterSlotEpisode,
   getWeekendMainlineAdvanceStatus,
   initializeStageBoard,
   markCupClaimRewarded,
   recordCupAttemptStart,
   recordEventParticipation,
   resolveCupLicenseId,
+  resolveEpisodesToPlay,
   resolveWeekendSchedule,
   setClockForTest,
   settleCupRewardsIfNeeded,
@@ -600,11 +605,25 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
     const starterId = licenseDef?.legacyStarterId ?? 'starter_boba_king';
     const mods = resolveLicenseModifiers(licenseId, starterId);
 
+    // 2026-12-15 revised Spec: starting a weekend advance run defers today's gossip/date episode to rerun pool
+    let nextNarrativeProgress = cur.narrativeProgress;
+    const weekIdx = getWeekIndexOfMonth(cal.dateTaipei);
+    if (cal.weekday === 6 || cal.weekday === 0) {
+      const scheduledWkEp = getWeekendChapterSlotEpisode(weekIdx, cal.weekday as 6 | 0);
+      if (scheduledWkEp) {
+        nextNarrativeProgress = deferWeekendEpisode(nextNarrativeProgress, scheduledWkEp.id);
+      }
+    }
     let nextWeekend = cur.weekend;
     if (sched.event && !sched.isFreeMarketFallback) {
       nextWeekend = recordEventParticipation(cur.weekend, cal.weekendId, sched.event);
-      saveMetaRetention(buildMetaRetentionFromState(cur, { weekend: nextWeekend }));
     }
+    saveMetaRetention(
+      buildMetaRetentionFromState(cur, {
+        weekend: nextWeekend,
+        narrativeProgress: nextNarrativeProgress,
+      })
+    );
 
     const stage = getStageForDay(targetDay);
     const layout = LAYOUTS_BY_ID[stage.layoutId];
@@ -648,10 +667,24 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
     const features = metaUnlocked
       ? getUnlockedFeaturesForDay(7)
       : getUnlockedFeaturesForDay(targetDay);
-    const introEp = stage.introEpisodeId ? EPISODES_BY_ID[stage.introEpisodeId] : null;
+    const narrativeBDay = getNextBusinessDayToPlay(nextNarrativeProgress);
+    const resolvedIntro = resolveEpisodesToPlay({
+      seasonId: cur.season.seasonId,
+      businessDay: narrativeBDay,
+      phase: 'dayStart',
+      weekday: cal.weekday,
+      weekIndex: weekIdx,
+      progress: nextNarrativeProgress,
+    })[0] ?? null;
+    const introEp =
+      resolvedIntro ??
+      (stage.introEpisodeId && !nextNarrativeProgress.seenEpisodeIds.includes(stage.introEpisodeId)
+        ? EPISODES_BY_ID[stage.introEpisodeId] ?? null
+        : null);
 
     set({
       phase: introEp ? 'DIALOGUE_LOCK' : 'IDLE',
+      narrativeProgress: nextNarrativeProgress,
       activeRunMode: 'weekend_advance',
       activeWeekendId: cal.weekendId,
       activeWeekendEventId: sched.event?.eventId ?? null,
@@ -715,6 +748,7 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
       ordersDeliveredThisStage: 0,
       stepTickCount: 0,
       activeEpisode: introEp ?? null,
+      activeEpisodeFromArchive: false,
       dialogueLineIndex: 0,
       activeDayGuideDay: null,
       lastActionToast: `週末主線推進（Day ${targetDay}）開張！通關推進進度，本局不計入賽季主榜。`,
@@ -752,6 +786,7 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
       set({
         phase: 'DIALOGUE_LOCK',
         activeEpisode: ep,
+        activeEpisodeFromArchive: true,
         dialogueLineIndex: 0,
         pendingWeekendGossipReward: null,
         showEventCodex: false,
@@ -789,6 +824,7 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
     set({
       phase: 'DIALOGUE_LOCK',
       activeEpisode: ep,
+      activeEpisodeFromArchive: false,
       dialogueLineIndex: 0,
       pendingWeekendGossipReward: WEEKEND_EVENTS_BY_ID[eventId]
         ? {

@@ -444,8 +444,9 @@ async function main() {
 
   // 8. Gossip Archive, Affinity, and Worldview Copy Guardrail (<= 35 chars/line)
   await test('Gossip archive replay, affinity accumulation, and <= 35-char worldview copy guardrail', () => {
+    const eventGossipEps = EPISODES.filter((e) => e.category === 'weekend_gossip' && Boolean(e.triggerCondition.eventId));
+    assert.equal(eventGossipEps.length, 8);
     const gossipEps = EPISODES.filter((e) => e.category === 'weekend_gossip');
-    assert.equal(gossipEps.length, 8);
     for (const ep of gossipEps) {
       for (const line of ep.lines) {
         assert.ok(
@@ -484,7 +485,7 @@ async function main() {
 
     // Schema versions bumped cleanly
     assert.equal(CURRENT_RUN_SCHEMA_VERSION, 8);
-    assert.equal(META_SCHEMA_VERSION, 5);
+    assert.equal(META_SCHEMA_VERSION, 6);
 
     // Corrupted weekend block rebuilds cleanly
     const recovered = migrateWeekendProgress('corrupted-string' as unknown);

@@ -2,6 +2,9 @@
   {
     "id": "ep_day_05_intro",
     "category": "stage_intro",
+    "chapterId": "ch2",
+    "businessDay": 9,
+    "slot": "intro",
     "triggerCondition": { "day": 5 },
     "title": "寒冰停電夜：靈力費催繳與結冰便當",
     "summary": "師父欠繳靈力費導致聚靈陣斷電，店裡降到零下十度，朋友們冒雪來送暖。",
@@ -43,6 +46,11 @@
   {
     "id": "ep_day_05_clear",
     "category": "stage_clear",
+    "chapterId": "ch2",
+    "businessDay": 9,
+    "slot": "clear",
+    "foreshadow": { "clueId": "clue_ascension_battery", "beat": "plant" },
+    "isGossipTeaser": true,
     "triggerCondition": { "day": 5 },
     "title": "地板下的飛升黑幕玉簡",
     "summary": "修好聚靈陣時挖出師父藏在地板的玉簡，揭露外門打工仔飛升其實是去上界當電池。",
@@ -72,7 +80,6 @@
       }
     ],
     "rewards": {
-      "unlockClueId": "clue_ascension_battery",
       "achievementPoints": 100
     }
   }

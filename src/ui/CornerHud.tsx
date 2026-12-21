@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Volume2, VolumeX, BookOpen, Shirt, Settings, Flame, Bug, Compass, Footprints, Coins, Gem, Calendar, Sparkles } from 'lucide-react';
 import { audioManager } from '../audio';
 import { getDifficultyBandConfig } from '../data';
-import { formatCompactNumber, getWeekendStatus } from '../engine';
+import { formatCompactNumber, getChapterForBusinessDay, getNextBusinessDayToPlay, getWeekendStatus } from '../engine';
 import { useGameStore } from '../store/useGameStore';
 
 interface CornerHudProps {
@@ -25,6 +25,7 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
   const tierAtDayStart = useGameStore((s) => s.tierAtDayStart);
   const bandAtDayStart = useGameStore((s) => s.bandAtDayStart);
   const season = useGameStore((s) => s.season);
+  const narrativeProgress = useGameStore((s) => s.narrativeProgress);
 
   const activateFever = useGameStore((s) => s.activateFever);
   const setShowGachaDressing = useGameStore((s) => s.setShowGachaDressing);
@@ -42,6 +43,7 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
   const activeTier = bandAtDayStart ? tierAtDayStart : selectedDifficultyTier;
   const bandCfg = activeBand ? getDifficultyBandConfig(activeBand) : null;
   const weekend = getWeekendStatus();
+  const currentChapter = getChapterForBusinessDay(getNextBusinessDayToPlay(narrativeProgress));
 
   const updateAudio = (patch: Partial<typeof audioSettings>) => {
     const next = audioManager.setSettings(patch);
@@ -63,10 +65,18 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
             data-testid="hud-wooden-plaque"
             className="flex h-9 flex-nowrap items-center gap-1 rounded-xl border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-1.5 text-xs text-[#4A3525] shadow-[0_3px_0_#4A3525] sm:h-11 sm:gap-2.5 sm:rounded-2xl sm:px-3.5 sm:text-sm sm:shadow-[0_4px_0_#4A3525]"
           >
-            {/* Day */}
+            {/* Day & Chapter */}
             <span className="shrink-0 font-black tracking-tight text-[#8C522B] tabular-nums">
               <span className="sm:hidden">{day > 7 ? `D${day}` : `D${day}`}</span>
-              <span className="hidden sm:inline">{day > 7 ? `無盡 D${day}` : `D${day}/7`}</span>
+              <span className="hidden sm:inline">
+                {day > 7 ? `無盡 D${day}` : `D${day}/7`}
+              </span>
+              <span
+                data-testid="hud-chapter-label"
+                className="ml-1.5 hidden text-xs font-bold text-[#4A3525]/80 md:inline"
+              >
+                第{currentChapter.index}章
+              </span>
             </span>
 
             <span className="h-4 w-px shrink-0 bg-[#4A3525]/25" aria-hidden="true" />
@@ -223,7 +233,7 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
                   <span className="tabular-nums">第 {activeTier} 階</span>
                 </div>
                 <div className="mt-0.5 text-[#8C5E35] tabular-nums">
-                  {season.seasonId} 賽季 · {weekend.dayLabel}
+                  {season.seasonId} 賽季 · 第 {currentChapter.index} 章「{currentChapter.title}」 · {weekend.dayLabel}
                 </div>
               </div>
 

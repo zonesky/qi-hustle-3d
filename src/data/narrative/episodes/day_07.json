@@ -2,6 +2,9 @@
   {
     "id": "ep_day_07_intro",
     "category": "stage_intro",
+    "chapterId": "ch4",
+    "businessDay": 22,
+    "slot": "intro",
     "triggerCondition": { "day": 7 },
     "title": "月終大劫：煉氣三層檢定考",
     "summary": "包租婆靈龜、內門監考長老與月終雷劫同時上門，全員應援衝刺十二萬靈石。",
@@ -18,7 +21,7 @@
         "speakerId": "bobo",
         "expression": "crying",
         "bubble": "sweat",
-        "text": "嗚哇——！目標十二萬靈石！波波今天要把賣萌開到最大馬力！",
+        "text": "嗚哇——！目標{targetStones}靈石！波波今天要把賣萌開到最大馬力！",
         "sfx": "sfx_char_pop",
         "cameraFocus": "counter"
       },
@@ -43,6 +46,10 @@
   {
     "id": "ep_day_07_clear",
     "category": "stage_clear",
+    "chapterId": "ch4",
+    "businessDay": 22,
+    "slot": "clear",
+    "foreshadow": { "clueId": "clue_ascension_battery", "beat": "payoff" },
     "triggerCondition": { "day": 7 },
     "title": "免死金牌與 24H 無盡大夜班",
     "summary": "監考長老喝到特調當場頒發免死金牌，巷口靈茶舖正式開啟 24 小時無盡大夜班。",
@@ -51,7 +58,7 @@
         "speakerId": "bobo",
         "expression": "sparkle",
         "bubble": "heart",
-        "text": "十二萬靈石達標！監考長老喝完仙奶感動到發免死金牌給我們了！",
+        "text": "{targetStones}靈石達標！監考長老喝完仙奶感動到發免死金牌給我們了！",
         "sfx": "sfx_coin_cascade",
         "cameraFocus": "counter"
       },
@@ -72,6 +79,7 @@
       }
     ],
     "rewards": {
+      "unlockClueId": "clue_ascension_battery",
       "achievementPoints": 150
     }
   }

@@ -45,19 +45,35 @@ export interface DialogueLine {
   speakerId: string;
   expression: ExpressionId;
   bubble: BubbleIcon;
-  text: string; // 硬限制 <= 35 中文字
+  text: string; // 硬限制 <= 35 中文字（支援 {targetStones}、{seasonLabel} 佔位符）
   sfx?: DialogueSfxId;
   cameraFocus?: 'counter' | 'street' | 'board';
 }
 
+export type StoryEpisodeCategory =
+  | 'stage_intro'
+  | 'stage_clear'
+  | 'renovation_gossip'
+  | 'prank_event'
+  | 'weekend_gossip'
+  | 'weekend_date';
+
+export type ForeshadowBeat = 'plant' | 'echo' | 'payoff';
+
+export interface EpisodeForeshadow {
+  clueId: string;
+  beat: ForeshadowBeat;
+}
+
+export interface EpisodePrerequisites {
+  businessDayCompleted?: number;
+  clueUnlocked?: string;
+  episodeSeen?: string;
+}
+
 export interface StoryEpisode {
   id: string;
-  category:
-    | 'stage_intro'
-    | 'stage_clear'
-    | 'renovation_gossip'
-    | 'prank_event'
-    | 'weekend_gossip';
+  category: StoryEpisodeCategory;
   triggerCondition: {
     day?: number;
     renovationId?: string;
@@ -73,6 +89,27 @@ export interface StoryEpisode {
     unlockRecipeId?: string;
     achievementPoints?: number;
   };
+  // === 任務包 7：月制劇情章節擴充欄位（全 optional，向後相容舊 JSON） ===
+  seasonId?: string; // 缺省 = 常駐第一季劇本，跨季復刻
+  chapterId?: string; // 'ch1'..'ch4' | 'weekend'
+  businessDay?: number; // 1..22，主線集必填；週末集缺省
+  weekIndex?: number; // 1..5，週末章節集必填
+  weekday?: 6 | 0; // 週六=6、週日=0（Date.getDay() / Taipei weekday）
+  slot?: 'intro' | 'clear' | 'weekend'; // 缺省由 category 推導
+  prerequisites?: EpisodePrerequisites;
+  foreshadow?: EpisodeForeshadow;
+  compressible?: boolean; // 平日不足 22 時可合併進次日 intro summary
+  isGossipTeaser?: boolean; // clear 集八卦彩蛋標記
+}
+
+export interface StoryChapter {
+  id: string; // 'ch1'..'ch4'
+  index: number; // 1..4
+  title: string;
+  subtitle: string;
+  startBusinessDay: number;
+  endBusinessDay: number;
+  climaxBusinessDay: number;
 }
 
 export interface LoreClue {
@@ -80,6 +117,7 @@ export interface LoreClue {
   title: string;
   fact: string;
   revealedInEpisodeId: string;
+  hint?: string; // 未解鎖時於圖鑑顯示的伏筆提示句（不劇透 payoff）
 }
 
 export interface WorldviewRules {
@@ -94,4 +132,22 @@ export interface WorldviewRules {
   forbiddenRules: string[];
   requiredRules: string[];
   genderLocks: Record<string, { gender: 'female' | 'male'; pronoun: '她' | '他' }>;
+}
+
+export interface NarrativeProgress {
+  version: 1;
+  seasonId: string;
+  lastBusinessDayCompleted: number; // 0..22
+  seenEpisodeIds: string[]; // 已播完（含跳過）
+  skippedEpisodeIds: string[]; // 跳過但尚未回看補讀（圖鑑標「未讀」）
+  unlockedClueIds: string[]; // 只增不減
+  weekendSeen: Record<string, string>; // episodeId -> firstViewSeasonId
+  claimedRewardEpisodeIds: string[]; // 獎勵冪等，防重播刷點
+  deferredWeekendEpisodeIds: string[]; // 週末打了推進局而順延進復刻池的八卦／約會集
+  achievementPoints: number; // 劇情累積成就點（冪等發放）
+}
+
+export interface NarrativePlaceholderValues {
+  targetStones?: number | string;
+  seasonLabel?: string;
 }

@@ -1,0 +1,367 @@
+[
+  {
+    "id": "ep_wk_ch_w1_sat",
+    "category": "weekend_gossip",
+    "chapterId": "weekend",
+    "weekIndex": 1,
+    "weekday": 6,
+    "slot": "weekend",
+    "triggerCondition": { "characterId": "dandan" },
+    "title": "第一週週六：飛劍美容秘辛",
+    "summary": "旦旦公休日帶波波逛巷口，順便爆料城管貼紅單的可愛誤會。",
+    "lines": [
+      {
+        "speakerId": "dandan",
+        "expression": "sparkle",
+        "bubble": "money",
+        "text": "週六公休不看帳本，來看看我新貼的水鑽飛劍閃不閃？",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "exclamation",
+        "text": "閃到城管都在對面戴墨鏡了！旦旦姊停車真的不會被拖嗎？",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "dandan",
+        "expression": "blush_drunk",
+        "bubble": "heart",
+        "text": "不會啦，我請他喝無糖青靈茶，他還順手幫我擦掉一顆灰呢！",
+        "cameraFocus": "counter"
+      }
+    ],
+    "rewards": { "achievementPoints": 15 }
+  },
+  {
+    "id": "ep_wk_ch_w1_sun",
+    "category": "weekend_date",
+    "chapterId": "weekend",
+    "weekIndex": 1,
+    "weekday": 0,
+    "slot": "weekend",
+    "triggerCondition": { "characterId": "dandan" },
+    "title": "第一週週日：紅塑膠凳下午茶",
+    "summary": "週日公休，波波跟旦旦坐在門口紅塑膠凳分一杯珍珠仙奶。",
+    "lines": [
+      {
+        "speakerId": "bobo",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "好久沒這樣發呆了，平日搖茶搖到連夢裡都是客人催單。",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "dandan",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "今天什麼都別管，坐紅塑膠凳喝仙奶才是人生最高境界～",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "music",
+        "text": "嘿嘿，跟旦旦姊聊天超放鬆，下週開店波波一定更有精神！",
+        "sfx": "sfx_char_pop"
+      }
+    ],
+    "rewards": { "achievementPoints": 15 }
+  },
+  {
+    "id": "ep_wk_ch_w2_sat",
+    "category": "weekend_gossip",
+    "chapterId": "weekend",
+    "weekIndex": 2,
+    "weekday": 6,
+    "slot": "weekend",
+    "triggerCondition": { "characterId": "mimi" },
+    "title": "第二週週六：內門茶水間八卦",
+    "summary": "米米週六偷溜出宗門，爆料長老們私下都在偷買外門手搖飲。",
+    "lines": [
+      {
+        "speakerId": "mimi",
+        "expression": "blush_drunk",
+        "bubble": "exclamation",
+        "text": "偷偷告訴你們，內門長老開會時都在偷叫外送仙奶耶！",
+        "sfx": "sfx_char_gasp",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "難怪宗門一直說要禁止糖分，原來是長老怕自己體檢紅字啊。",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "那我們下次推出微糖養生款，長老一定天天來偷買！",
+        "sfx": "sfx_char_pop"
+      }
+    ],
+    "rewards": { "achievementPoints": 15 }
+  },
+  {
+    "id": "ep_wk_ch_w2_sun",
+    "category": "weekend_date",
+    "chapterId": "weekend",
+    "weekIndex": 2,
+    "weekday": 0,
+    "slot": "weekend",
+    "triggerCondition": { "characterId": "mimi" },
+    "title": "第二週週日：微醺甜湯散步",
+    "summary": "週日傍晚米米陪波波逛巷口甜湯攤，喝到暖呼呼的桂圓靈茶。",
+    "lines": [
+      {
+        "speakerId": "mimi",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "今天保溫杯真的只裝熱甜湯啦，我發誓一滴高粱都沒加！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "music",
+        "text": "真的耶好香甜！週末不用加班，跟米米姊散步最幸福了。",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "mimi",
+        "expression": "blush_drunk",
+        "bubble": "heart",
+        "text": "嘿嘿，下次公休再一起去挖夜市好料，別忘了幫我留一杯喔。",
+        "sfx": "sfx_char_pop"
+      }
+    ],
+    "rewards": { "achievementPoints": 15 }
+  },
+  {
+    "id": "ep_wk_ch_w3_sat",
+    "category": "weekend_gossip",
+    "chapterId": "weekend",
+    "weekIndex": 3,
+    "weekday": 6,
+    "slot": "weekend",
+    "triggerCondition": { "characterId": "danny" },
+    "title": "第三週週六：靈貓評鑑茶舖日",
+    "summary": "丹尼帶靈貓巡視巷口，靈貓用尾巴投票選出了本週最香的靈茶。",
+    "lines": [
+      {
+        "speakerId": "danny",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "主子剛剛聞完對面連鎖店的茶直接翻白眼跑回來了。",
+        "sfx": "sfx_char_meow",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "exclamation",
+        "text": "哈哈！靈貓味覺超誠實，連牠都知道我們真材實料！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "money",
+        "text": "那今天給主子免費加點一把貓薄荷當評審車馬費吧。",
+        "cameraFocus": "counter"
+      }
+    ],
+    "rewards": { "achievementPoints": 15 }
+  },
+  {
+    "id": "ep_wk_ch_w3_sun",
+    "category": "weekend_date",
+    "chapterId": "weekend",
+    "weekIndex": 3,
+    "weekday": 0,
+    "slot": "weekend",
+    "triggerCondition": { "characterId": "danny" },
+    "title": "第三週週日：午後曬太陽擼貓",
+    "summary": "公休午後茶舖門前灑滿陽光，波波和丹尼安靜陪軟爛靈貓打盹。",
+    "lines": [
+      {
+        "speakerId": "danny",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "抱歉，牠今天又準時睡在我胸口了，看來下午哪都去不了。",
+        "sfx": "sfx_char_meow",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "沒關係呀，曬太陽聽貓咪呼嚕聲就是最棒的公休行程了！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "danny",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "謝謝波波，下週我再帶牠來陪你們一起顧這間溫暖小店。",
+        "sfx": "sfx_char_meow"
+      }
+    ],
+    "rewards": { "achievementPoints": 15 }
+  },
+  {
+    "id": "ep_wk_ch_w4_sat",
+    "category": "weekend_gossip",
+    "chapterId": "weekend",
+    "weekIndex": 4,
+    "weekday": 6,
+    "slot": "weekend",
+    "triggerCondition": { "characterId": "ahong" },
+    "title": "第四週週六：夜市隱藏菜單八卦",
+    "summary": "阿宏公休巡查便當攤，意外聽說師父賣的鹽酥雞竟成了網紅排隊名店。",
+    "lines": [
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "exclamation",
+        "text": "太扯了吧，聽說師父的鹽酥雞攤最近還排到夜市巷口去了。",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "crying",
+        "bubble": "sweat",
+        "text": "嗚哇，他明明還欠我們學貸，怎麼先變成夜市美食天王了！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "sparkle",
+        "bubble": "money",
+        "text": "哼哼，生意越好越好，這樣他才有本錢早點還清學貸嘛。",
+        "sfx": "sfx_coin_cascade"
+      }
+    ],
+    "rewards": { "achievementPoints": 15 }
+  },
+  {
+    "id": "ep_wk_ch_w4_sun",
+    "category": "weekend_date",
+    "chapterId": "weekend",
+    "weekIndex": 4,
+    "weekday": 0,
+    "slot": "weekend",
+    "triggerCondition": { "characterId": "ahong" },
+    "title": "第四週週日：雙份滷蛋慶功餐",
+    "summary": "月終檢定前的最後一個週日，阿宏親自買了兩份特大雞腿便當陪波波。",
+    "lines": [
+      {
+        "speakerId": "ahong",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "今天沒什麼大計畫，就是買兩份加雙滷蛋的雞腿便當謝謝妳。",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "哇！熱騰騰的雞腿好香，波波要跟阿宏永遠一起守著茶舖！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "music",
+        "text": "嗯，吃飽就早點休息，我們下週一起穩穩拿下檢定考吧。",
+        "cameraFocus": "street"
+      }
+    ],
+    "rewards": { "achievementPoints": 15 }
+  },
+  {
+    "id": "ep_wk_ch_w5_sat",
+    "category": "weekend_gossip",
+    "chapterId": "weekend",
+    "weekIndex": 5,
+    "weekday": 6,
+    "slot": "weekend",
+    "triggerCondition": { "characterId": "dandan" },
+    "title": "第五週週六：月末街坊八卦大會",
+    "summary": "逢五週月份特別加開，全員在門口搬出紅塑膠凳回顧本月最荒唐八卦。",
+    "lines": [
+      {
+        "speakerId": "dandan",
+        "expression": "sparkle",
+        "bubble": "music",
+        "text": "難得這個月多出第五個週末，今天就在門口開八卦頒獎典禮！",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "mimi",
+        "expression": "blush_drunk",
+        "bubble": "exclamation",
+        "text": "本屆最大爆點一定是水鑽假髮跟鹽酥雞師父並列第一名吧！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "不管下個月會發生什麼新故事，波波都好期待跟大家見面！",
+        "sfx": "sfx_char_pop"
+      }
+    ],
+    "rewards": { "achievementPoints": 20 }
+  },
+  {
+    "id": "ep_wk_ch_w5_sun",
+    "category": "weekend_date",
+    "chapterId": "weekend",
+    "weekIndex": 5,
+    "weekday": 0,
+    "slot": "weekend",
+    "triggerCondition": { "characterId": "danny" },
+    "title": "第五週週日：迎接新月的茶燈",
+    "summary": "月末最後一個週日傍晚，眾人一起點亮巷口紙燈籠迎接下一個賽季。",
+    "lines": [
+      {
+        "speakerId": "danny",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "燈籠點亮後巷口看起來好溫暖，連主子都乖乖坐在門口看。",
+        "sfx": "sfx_char_meow",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "music",
+        "text": "希望新賽季大家一樣平平安安，最重要的是便當永遠熱騰騰。",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "嗯！巷口靈茶舖隨時都在，歡迎街坊明天繼續來喝一杯！",
+        "sfx": "sfx_char_pop"
+      }
+    ],
+    "rewards": { "achievementPoints": 20 }
+  }
+]

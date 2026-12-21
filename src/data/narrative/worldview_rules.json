@@ -1,5 +1,5 @@
 {
-  "version": "1.8.1",
+  "version": "1.9.0",
   "tone": "過度商業化的台味市井修仙界 × 吉伊卡娃式底層社畜求生 × 胸毛公寓式粗線條微廢顏藝",
   "maxDialogueChars": 35,
   "lexicon": [
@@ -8,7 +8,9 @@
     { "realWorld": "雞腿便當", "xianxiaTerm": "靈米特大雞腿便當", "context": "阿宏的核心執念與過關開箱彩蛋" },
     { "realWorld": "房租 / 貸款", "xianxiaTerm": "洞府月租 / 靈石學貸", "context": "底層社畜求生痛點" },
     { "realWorld": "考證照 / 升遷", "xianxiaTerm": "煉氣三層打工檢定", "context": "遊戲難度階級與階段性目標" },
-    { "realWorld": "飛升成仙", "xianxiaTerm": "上界 24H 無薪發電實習", "context": "隱藏在可愛日常下的微暗黑主線" }
+    { "realWorld": "飛升成仙", "xianxiaTerm": "上界 24H 無薪發電實習", "context": "隱藏在可愛日常下的微暗黑主線" },
+    { "realWorld": "連鎖超商削價戰", "xianxiaTerm": "內門連鎖丹藥行開幕折價戰", "context": "第三至四章街坊反擊主線梗" },
+    { "realWorld": "夜市跑路擺攤", "xianxiaTerm": "外門夜市鹽酥雞逃債攤", "context": "師父欠債真相回收梗" }
   ],
   "forbiddenRules": [
     "嚴禁使用文言文或生硬古裝語氣",
@@ -19,13 +21,16 @@
   "requiredRules": [
     "四拍結構：底層痛點起手 → 修仙荒誕反差 → 顏藝崩壞吐槽 → 溫馨／好笑收尾",
     "每段主線結尾須埋入 1 個八卦彩蛋或 LoreClue 主線伏筆 ID",
-    "嚴守性別代名詞：波波/旦旦/米米為女性「她」，阿宏/丹尼為男性「他」"
+    "嚴守性別代名詞：波波/旦旦/米米/包租婆靈龜為女性「她」，阿宏/丹尼/劍仙/師父為男性「他」"
   ],
   "genderLocks": {
     "bobo": { "gender": "female", "pronoun": "她" },
     "ahong": { "gender": "male", "pronoun": "他" },
     "dandan": { "gender": "female", "pronoun": "她" },
     "mimi": { "gender": "female", "pronoun": "她" },
-    "danny": { "gender": "male", "pronoun": "他" }
+    "danny": { "gender": "male", "pronoun": "他" },
+    "sword_immortal": { "gender": "male", "pronoun": "他" },
+    "master": { "gender": "male", "pronoun": "他" },
+    "landlady_turtle": { "gender": "female", "pronoun": "她" }
   }
 }

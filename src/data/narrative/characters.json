@@ -71,5 +71,47 @@
       "panic": "流浪靈貓淋到雷劫雨"
     },
     "signatureJokerId": "joker_danny_cats"
+  },
+  {
+    "id": "sword_immortal",
+    "name": "劍仙",
+    "gender": "male",
+    "pronoun": "他",
+    "role": "npc_customer",
+    "appearanceTags": ["高冷白色長袍劍修", "墨鏡掩飾尷尬", "頭頂微反光與可疑假髮固定夾", "隨身攜帶梳子與生髮丹"],
+    "speechStyle": "表面裝高冷偶像口吻，一碰到頭頂風吹就會立刻破音慌張",
+    "catchphrases": ["這只是造型需求。", "別看我頭頂，快做飲料！"],
+    "triggerPoints": {
+      "happy": "拿到遮風帽或生髮特調、被街坊誇獎造型有型",
+      "panic": "巷口起雷風、有人提到假髮或反光"
+    }
+  },
+  {
+    "id": "master",
+    "name": "師父",
+    "gender": "male",
+    "pronoun": "他",
+    "role": "boss",
+    "appearanceTags": ["破爛補丁道袍配夜市圍裙", "手拿炸物夾與九層塔袋", "眼神飄忽不敢對視", "背著一疊欠條"],
+    "speechStyle": "嘴硬心虛的台味歐吉桑口吻，被抓包就扯說飛升太血汗",
+    "catchphrases": ["飛升哪有鹽酥雞香？", "欠的學貸我會用炸雞抵啦！"],
+    "triggerPoints": {
+      "happy": "夜市攤位生意爆好、沒被城管追",
+      "panic": "波波跟阿宏提著帳本走進夜市"
+    }
+  },
+  {
+    "id": "landlady_turtle",
+    "name": "包租婆靈龜",
+    "gender": "female",
+    "pronoun": "她",
+    "role": "boss",
+    "appearanceTags": ["背著巨型木頭算盤與帳本", "捲髮筒配老花眼鏡", "手握紅色封條", "愛喝無糖青靈茶"],
+    "speechStyle": "大嗓門精明算帳口吻，但喝到順口熱茶就忍不住狂爆料八卦",
+    "catchphrases": ["洞府月租不能拖！", "我昨晚才看到你師父買鹽酥雞。"],
+    "triggerPoints": {
+      "happy": "準時收到房租與熱呼呼無糖青靈茶",
+      "panic": "租客想賴帳或忘記繳管理費"
+    }
   }
 ]

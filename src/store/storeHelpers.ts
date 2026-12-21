@@ -20,7 +20,7 @@ import type {
   UiFeatureFlag,
 } from '../types/board';
 import type { DifficultyBand, SeasonState } from '../types/season';
-import type { StoryEpisode } from '../types/narrative';
+import type { NarrativeProgress, StoryEpisode } from '../types/narrative';
 import type {
   CharacterLoadout,
   CosmeticSlot,
@@ -75,6 +75,7 @@ import {
   createDefaultGachaSaveState,
   createDefaultLeaderboardSaveState,
   createDefaultLicenseMeta,
+  createDefaultNarrativeProgress,
   createDefaultRaceSaveState,
   createDefaultWeekendProgress,
   createInitialSeasonState,
@@ -82,6 +83,7 @@ import {
   detectSoftlock,
   findValidMerges,
   getCalendarState,
+  getNextBusinessDayToPlay,
   getNow,
   getOverdraftConfig,
   grantGachaTokens,
@@ -91,6 +93,7 @@ import {
   migrateLeaderboardSaveState,
   migrateLegacySeason,
   migrateLicenseMeta,
+  migrateNarrativeProgress,
   migrateRaceSaveState,
   migrateRunSnapshot,
   migrateWeekendProgress,
@@ -99,6 +102,7 @@ import {
   recordRunInLeaderboardState,
   recordSeasonDaySettle,
   recordWeekendMainlineAdvance,
+  resolveEpisodesToPlay,
   resolveSeasonIdForTimestamp,
   settleCupRewardsIfNeeded,
   triggerAhongFlipTable,
@@ -138,7 +142,7 @@ export function saveCoachCompletedDays(days: number[]): void {
 export const DEFAULT_DISCOVERED_ITEMS: string[] = ['tea_1', 'alchemy_1'];
 export const MAX_DAILY_STREET_EVENTS = 2;
 
-export const META_SCHEMA_VERSION = 5;
+export const META_SCHEMA_VERSION = 6;
 
 export function generateRunId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -164,6 +168,7 @@ export interface MetaRetentionState {
   race: RaceSaveState;
   leaderboard: LeaderboardSaveState;
   weekend: WeekendProgress;
+  narrativeProgress: NarrativeProgress;
 }
 
 export function cloneDefaultLoadouts(): Record<string, CharacterLoadout> {
@@ -197,6 +202,7 @@ export function getDefaultMetaRetention(now?: Date | number): MetaRetentionState
     race: createDefaultRaceSaveState(now),
     leaderboard: createDefaultLeaderboardSaveState(),
     weekend: createDefaultWeekendProgress(),
+    narrativeProgress: createDefaultNarrativeProgress(initialSeason.seasonId),
   };
 }
 
@@ -257,6 +263,9 @@ export function loadMetaRetention(now?: Date | number): MetaRetentionState {
     const race = migrateRaceSaveState(parsed.race, now);
     const leaderboard = migrateLeaderboardSaveState(parsed.leaderboard);
     const weekend = migrateWeekendProgress(parsed.weekend);
+    const narrativeProgress = migrateNarrativeProgress(parsed.narrativeProgress, {
+      seasonId: normalizedSeason.seasonId,
+    });
     return {
       metaSchemaVersion: META_SCHEMA_VERSION,
       unlockedDifficultyTier,
@@ -274,6 +283,7 @@ export function loadMetaRetention(now?: Date | number): MetaRetentionState {
       race,
       leaderboard,
       weekend,
+      narrativeProgress,
     };
   } catch {
     return fallback;
@@ -304,6 +314,7 @@ export function buildMetaRetentionFromState(
     race: state.race,
     leaderboard: state.leaderboard,
     weekend: state.weekend,
+    narrativeProgress: state.narrativeProgress,
     ...overrides,
   };
 }
@@ -437,6 +448,7 @@ export interface GameStoreState {
   pendingQueue: QueuedEvent[];
   pendingStreetRewards: Array<'thief' | 'flyer'>;
   activeEpisode: StoryEpisode | null;
+  activeEpisodeFromArchive: boolean;
   dialogueLineIndex: number;
   activeDayGuideDay: number | null;
   inspectedTarget: InspectTarget | null;
@@ -498,6 +510,8 @@ export interface GameStoreState {
   rerollOfferedLicenses: () => void;
   advanceDialogue: () => void;
   skipDialogue: () => void;
+  watchStoryEpisode: (episodeId: string, options?: { fromArchive?: boolean }) => boolean;
+  triggerWeekendStoryLogin: (options?: { now?: Date | number; hasPlayedAdvanceToday?: boolean }) => StoryEpisode | null;
 
   // Board Interaction Actions
   startDragging: (row: number, col: number) => void;
@@ -638,6 +652,7 @@ export interface GameStoreState {
 
   // Weekend Special Gameplay & Event Rerun State & Actions (Task Pack 6)
   weekend: WeekendProgress;
+  narrativeProgress: NarrativeProgress;
   activeRunMode: ActiveRunMode;
   activeWeekendId: WeekendId | null;
   activeWeekendEventId: string | null;
@@ -1953,12 +1968,30 @@ export function buildSettlementPatch(
     })
   );
 
+  // Narrative chapter clear episode (shared path for weekday main & weekend_advance, never practice/cup)
+  const narrativeCal = getCalendarState();
+  const narrativeBDay = getNextBusinessDayToPlay(cur.narrativeProgress);
+  const resolvedClear = won
+    ? resolveEpisodesToPlay({
+        seasonId: cur.season.seasonId,
+        businessDay: narrativeBDay,
+        phase: 'dayCleared',
+        weekday: narrativeCal.weekday,
+        weekIndex: Math.min(5, Math.floor((Number(narrativeCal.dateTaipei.slice(8, 10)) - 1) / 7) + 1),
+        progress: cur.narrativeProgress,
+      })[0] ?? null
+    : null;
   const curStage = getStageForDay(cur.day);
-  const clearEp = won && curStage.clearEpisodeId ? EPISODES_BY_ID[curStage.clearEpisodeId] : null;
+  const fallbackClearEp =
+    won && curStage.clearEpisodeId && !cur.narrativeProgress.seenEpisodeIds.includes(curStage.clearEpisodeId)
+      ? EPISODES_BY_ID[curStage.clearEpisodeId] ?? null
+      : null;
+  const clearEp = resolvedClear ?? fallbackClearEp;
 
   return {
     phase: clearEp ? 'DIALOGUE_LOCK' : 'STAGE_SETTLE',
     activeEpisode: clearEp ?? null,
+    activeEpisodeFromArchive: false,
     dialogueLineIndex: 0,
     activeJokerHighlightIndex: null,
     activeJokerStepIndex: null,

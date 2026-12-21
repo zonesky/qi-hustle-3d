@@ -1,0 +1,38 @@
+[
+  {
+    "id": "ch1",
+    "index": 1,
+    "title": "破店求生",
+    "subtitle": "學貸催租與第一位回頭客",
+    "startBusinessDay": 1,
+    "endBusinessDay": 5,
+    "climaxBusinessDay": 5
+  },
+  {
+    "id": "ch2",
+    "index": 2,
+    "title": "街坊與對手",
+    "subtitle": "丹尼靈貓與地板發亮玉簡",
+    "startBusinessDay": 6,
+    "endBusinessDay": 10,
+    "climaxBusinessDay": 9
+  },
+  {
+    "id": "ch3",
+    "index": 3,
+    "title": "價格戰與真相",
+    "subtitle": "削價搶客與假髮大翻身",
+    "startBusinessDay": 11,
+    "endBusinessDay": 16,
+    "climaxBusinessDay": 14
+  },
+  {
+    "id": "ch4",
+    "index": 4,
+    "title": "月終大劫",
+    "subtitle": "夜市對質與煉氣三層檢定",
+    "startBusinessDay": 17,
+    "endBusinessDay": 22,
+    "climaxBusinessDay": 22
+  }
+]

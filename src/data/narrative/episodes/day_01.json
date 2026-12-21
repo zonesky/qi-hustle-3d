@@ -2,6 +2,9 @@
   {
     "id": "ep_day_01_intro",
     "category": "stage_intro",
+    "chapterId": "ch1",
+    "businessDay": 1,
+    "slot": "intro",
     "triggerCondition": { "day": 1 },
     "title": "破店開張：師父跑路了",
     "summary": "師父捲款跑路留下 80 萬靈石貸款與破木棚，波波與阿宏被包租婆靈龜上門催租。",
@@ -41,6 +44,11 @@
   {
     "id": "ep_day_01_clear",
     "category": "stage_clear",
+    "chapterId": "ch1",
+    "businessDay": 1,
+    "slot": "clear",
+    "foreshadow": { "clueId": "clue_master_fried_chicken", "beat": "plant" },
+    "isGossipTeaser": true,
     "triggerCondition": { "day": 1 },
     "title": "包租婆的夜市目擊情報",
     "summary": "湊齊 300 靈石訂金，包租婆靈龜喝完靈茶後爆料師父昨晚在夜市買鹽酥雞。",
@@ -70,7 +78,6 @@
       }
     ],
     "rewards": {
-      "unlockClueId": "clue_master_fried_chicken",
       "achievementPoints": 30
     }
   }
