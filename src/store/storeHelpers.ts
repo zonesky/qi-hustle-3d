@@ -52,7 +52,6 @@ import type {
 } from '../types/weekend';
 import {
   DEFAULT_LOADOUTS,
-  EPISODES_BY_ID,
   GACHA_TUNING,
   LEADERBOARD_TUNING,
   SPAWNERS_BY_ID,
@@ -86,6 +85,8 @@ import {
   getNextBusinessDayToPlay,
   getNow,
   getOverdraftConfig,
+  getWeekIndexOfMonth,
+  getWeekdaysInSeasonMonth,
   grantGachaTokens,
   isDateInWeekend,
   isWeekendSaturdayId,
@@ -653,6 +654,8 @@ export interface GameStoreState {
   // Weekend Special Gameplay & Event Rerun State & Actions (Task Pack 6)
   weekend: WeekendProgress;
   narrativeProgress: NarrativeProgress;
+  /** Optional weekday count override for testing <22 business-day schedule compression (null = derive from seasonId calendar month). */
+  seasonBusinessDaysOverride: number | null;
   activeRunMode: ActiveRunMode;
   activeWeekendId: WeekendId | null;
   activeWeekendEventId: string | null;
@@ -1356,6 +1359,60 @@ export function clearScoreAnimTimers(): void {
   }
 }
 
+export function resolveMainlineIntroEpisode(
+  state: {
+    season: { seasonId: string };
+    narrativeProgress: NarrativeProgress;
+    seasonBusinessDaysOverride?: number | null;
+  },
+  now?: Date | number
+): StoryEpisode | null {
+  const cal = getCalendarState(now);
+  const weekIdx = getWeekIndexOfMonth(cal.dateTaipei);
+  const availableBusinessDays =
+    state.seasonBusinessDaysOverride ?? getWeekdaysInSeasonMonth(state.season.seasonId);
+  const nextB = getNextBusinessDayToPlay(state.narrativeProgress, availableBusinessDays);
+  return (
+    resolveEpisodesToPlay({
+      seasonId: state.season.seasonId,
+      businessDay: nextB,
+      phase: 'dayStart',
+      weekday: cal.weekday,
+      weekIndex: weekIdx,
+      progress: state.narrativeProgress,
+      dateTaipei: cal.dateTaipei,
+      availableBusinessDays,
+    })[0] ?? null
+  );
+}
+
+export function resolveMainlineClearEpisode(
+  state: {
+    season: { seasonId: string };
+    narrativeProgress: NarrativeProgress;
+    seasonBusinessDaysOverride?: number | null;
+  },
+  now?: Date | number
+): StoryEpisode | null {
+  const cal = getCalendarState(now);
+  const weekIdx = getWeekIndexOfMonth(cal.dateTaipei);
+  const availableBusinessDays =
+    state.seasonBusinessDaysOverride ?? getWeekdaysInSeasonMonth(state.season.seasonId);
+  const nextB = getNextBusinessDayToPlay(state.narrativeProgress, availableBusinessDays);
+  return (
+    resolveEpisodesToPlay({
+      seasonId: state.season.seasonId,
+      businessDay: nextB,
+      phase: 'dayCleared',
+      weekday: cal.weekday,
+      weekIndex: weekIdx,
+      progress: state.narrativeProgress,
+      dateTaipei: cal.dateTaipei,
+      availableBusinessDays,
+    })[0] ?? null
+  );
+}
+
 export function computeBoardHint(
   board: BoardCell[][]
 ): Array<{ row: number; col: number }> | null {
@@ -1785,11 +1842,9 @@ export function buildSettlementPatch(
       showStarterSelect: Boolean(postPatch.showStarterSelect),
     };
 
-    const curStage = getStageForDay(cur.day);
-    const clearEp =
-      won && quotaConsumed && curStage.clearEpisodeId
-        ? EPISODES_BY_ID[curStage.clearEpisodeId]
-        : null;
+    // R2: Weekend advance clear routes through the same B progression path as weekday mainline;
+    // failed or unconsumed runs NEVER play a clear episode or advance B.
+    const clearEp = won && quotaConsumed ? resolveMainlineClearEpisode(cur, now) : null;
 
     return {
       ...postPatch,
@@ -1802,6 +1857,7 @@ export function buildSettlementPatch(
       weekendMilestoneGoldThisRun: 0,
       pendingStreetRewards: [],
       activeEpisode: clearEp ?? null,
+      activeEpisodeFromArchive: false,
       dialogueLineIndex: 0,
       activeJokerHighlightIndex: null,
       activeJokerStepIndex: null,
@@ -1968,25 +2024,8 @@ export function buildSettlementPatch(
     })
   );
 
-  // Narrative chapter clear episode (shared path for weekday main & weekend_advance, never practice/cup)
-  const narrativeCal = getCalendarState();
-  const narrativeBDay = getNextBusinessDayToPlay(cur.narrativeProgress);
-  const resolvedClear = won
-    ? resolveEpisodesToPlay({
-        seasonId: cur.season.seasonId,
-        businessDay: narrativeBDay,
-        phase: 'dayCleared',
-        weekday: narrativeCal.weekday,
-        weekIndex: Math.min(5, Math.floor((Number(narrativeCal.dateTaipei.slice(8, 10)) - 1) / 7) + 1),
-        progress: cur.narrativeProgress,
-      })[0] ?? null
-    : null;
-  const curStage = getStageForDay(cur.day);
-  const fallbackClearEp =
-    won && curStage.clearEpisodeId && !cur.narrativeProgress.seenEpisodeIds.includes(curStage.clearEpisodeId)
-      ? EPISODES_BY_ID[curStage.clearEpisodeId] ?? null
-      : null;
-  const clearEp = resolvedClear ?? fallbackClearEp;
+  // Narrative chapter clear episode (shared B path for weekday main & weekend_advance, never practice/cup, no stage fallback)
+  const clearEp = won ? resolveMainlineClearEpisode(cur) : null;
 
   return {
     phase: clearEp ? 'DIALOGUE_LOCK' : 'STAGE_SETTLE',

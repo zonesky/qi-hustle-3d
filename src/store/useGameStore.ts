@@ -127,6 +127,7 @@ export const useGameStore = create<GameStoreState>((...args) => ({
   pendingLeaderboardClaimSeasonId: null,
   weekend: initMeta.weekend,
   narrativeProgress: initMeta.narrativeProgress,
+  seasonBusinessDaysOverride: null,
   activeRunMode: 'main',
   activeWeekendId: null,
   activeWeekendEventId: null,

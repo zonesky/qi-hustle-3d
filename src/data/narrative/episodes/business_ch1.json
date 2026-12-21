@@ -81,14 +81,14 @@
     "businessDay": 5,
     "slot": "intro",
     "triggerCondition": {},
-    "title": "週五結算夜與保溫杯常客",
-    "summary": "第一週結算夜，米米抱著 58 度靈氣保溫杯登場，帶來週末八卦預告。",
+    "title": "小結算夜與保溫杯常客",
+    "summary": "第一階段結算夜，米米抱著 58 度靈氣保溫杯登場，帶來巷口八卦預告。",
     "lines": [
       {
         "speakerId": "ahong",
         "expression": "deadpan",
         "bubble": "sweat",
-        "text": "撐到週五結算夜了，再不準時下班我的靈氣都要過期了。",
+        "text": "撐到第五天結算夜了，再不準時下班我的靈氣都要過期了。",
         "cameraFocus": "counter"
       },
       {
@@ -118,7 +118,7 @@
     "foreshadow": { "clueId": "clue_thunder_leaflet", "beat": "echo" },
     "isGossipTeaser": true,
     "triggerCondition": {},
-    "title": "週末公休前的奇怪傳單",
+    "title": "打烊門縫裡的奇怪傳單",
     "summary": "結算夜順利收工，米米在門縫撿到連鎖丹藥行的新一輪削價傳單。",
     "lines": [
       {
@@ -133,14 +133,14 @@
         "speakerId": "ahong",
         "expression": "rage_shake",
         "bubble": "anger",
-        "text": "那家連鎖店到底想怎樣，連我們小店週末休息也要搶客嗎？",
+        "text": "那家連鎖店到底想怎樣，連我們小店準備打烊也要搶客嗎？",
         "cameraFocus": "counter"
       },
       {
         "speakerId": "bobo",
         "expression": "sparkle",
         "bubble": "heart",
-        "text": "先別氣嘛！週末記得來巷口市集聽米米爆更多內門大八卦！",
+        "text": "先別氣嘛！改天去巷口市集再聽米米爆更多內門大八卦！",
         "sfx": "sfx_char_pop"
       }
     ],

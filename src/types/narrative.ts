@@ -145,6 +145,10 @@ export interface NarrativeProgress {
   claimedRewardEpisodeIds: string[]; // 獎勵冪等，防重播刷點
   deferredWeekendEpisodeIds: string[]; // 週末打了推進局而順延進復刻池的八卦／約會集
   achievementPoints: number; // 劇情累積成就點（冪等發放）
+  /** Taipei YYYY-MM-DD dates on which the player started a weekend mainline advance run (win/lose/abandon all defer that day's gossip/date). */
+  weekendAdvanceStartedDates?: string[];
+  /** Taipei YYYY-MM-DD date on which a weekend chapter story was last auto-triggered (enforces max 1/day). */
+  lastWeekendStoryTriggeredDate?: string | null;
 }
 
 export interface NarrativePlaceholderValues {

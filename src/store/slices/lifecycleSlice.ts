@@ -29,17 +29,19 @@ import {
   getNow,
   getPlayableCells,
   getWeekIndexOfMonth,
+  getWeekdaysInSeasonMonth,
   getWeekendChapterSlotEpisode,
   initializeStageBoard,
   isTierAllowed,
   lockSeasonBand,
+  markWeekendAdvanceStarted,
+  markWeekendStoryTriggeredToday,
   migrateRunSnapshot,
   normalizeBoardIceCountdowns,
   recordEventParticipation,
   recordGossipEpisodeSeen,
   recordSeasonRunStart,
   resolveEpisodesDetailed,
-  resolveEpisodesToPlay,
   resolveWeekendSchedule,
   settleCupRewardsIfNeeded,
   settleLeaderboardSeasonsIfNeeded,
@@ -66,6 +68,7 @@ import {
   loadMetaUnlocked,
   loadRestoredMainPhasePatch,
   mergeDiscoveredItems,
+  resolveMainlineIntroEpisode,
   restoreParkedMainRunPatch,
   saveCoachCompletedDays,
   saveMetaRetention,
@@ -247,6 +250,7 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       showRaceModal: shouldReopenRaceModal,
       leaderboard: hydratedLeaderboard,
       weekend: meta.weekend,
+      narrativeProgress: meta.narrativeProgress,
       ...(newlySettledLbClaim
         ? {
             pendingLeaderboardClaimSeasonId: newlySettledLbClaim.seasonId,
@@ -459,6 +463,8 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
         activeEpisode: null,
         activeDayGuideDay: null,
       });
+      // R3: Auto-trigger weekend chapter gossip/date on weekend login (gated by B1, start-of-run advance deferral, max 1/day)
+      get().triggerWeekendStoryLogin();
       return;
     }
 
@@ -552,31 +558,20 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
       ? getUnlockedFeaturesForDay(7)
       : getUnlockedFeaturesForDay(startDay);
 
-    const bDayForIntro = startDay === 1 && curState.narrativeProgress.lastBusinessDayCompleted === 0
-      ? 1
-      : getNextBusinessDayToPlay(curState.narrativeProgress);
     const weekIdx = getWeekIndexOfMonth(cal.dateTaipei);
-    const resolvedIntro = resolveEpisodesToPlay({
-      seasonId: curState.season.seasonId,
-      businessDay: bDayForIntro,
-      phase: 'dayStart',
-      weekday: cal.weekday,
-      weekIndex: weekIdx,
-      progress: curState.narrativeProgress,
-    })[0] ?? null;
-    const introEp =
-      resolvedIntro ??
-      (stage.introEpisodeId && !curState.narrativeProgress.seenEpisodeIds.includes(stage.introEpisodeId)
-        ? EPISODES_BY_ID[stage.introEpisodeId] ?? null
-        : null);
-
     let nextNarrativeProgress = curState.narrativeProgress;
     if (isWeekendNewPlayerD1 && (cal.weekday === 6 || cal.weekday === 0)) {
+      nextNarrativeProgress = markWeekendAdvanceStarted(nextNarrativeProgress, cal.dateTaipei);
       const scheduledWkEp = getWeekendChapterSlotEpisode(weekIdx, cal.weekday as 6 | 0);
       if (scheduledWkEp) {
         nextNarrativeProgress = deferWeekendEpisode(nextNarrativeProgress, scheduledWkEp.id);
       }
     }
+    const introEp = resolveMainlineIntroEpisode({
+      season: curState.season,
+      narrativeProgress: nextNarrativeProgress,
+      seasonBusinessDaysOverride: curState.seasonBusinessDaysOverride,
+    });
     const clampedTier = clampTierToBand(curState.selectedDifficultyTier, activeBand);
     const tierCfg = getDifficultyTier(clampedTier);
     const baseSteps = Math.max(1, stage.maxSteps + tierCfg.stepModifier);
@@ -955,37 +950,48 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
     const state = get();
     const cal = getCalendarState(options?.now);
     const weekIndex = getWeekIndexOfMonth(cal.dateTaipei);
-    const hasPlayedAdvanceToday =
-      options?.hasPlayedAdvanceToday ??
-      Boolean(state.weekend.weekendMainlineAdvance?.[cal.dateTaipei]);
+    const availableBusinessDays =
+      state.seasonBusinessDaysOverride ?? getWeekdaysInSeasonMonth(state.season.seasonId);
+    const startedAdvanceToday = Boolean(
+      options?.hasPlayedAdvanceToday ||
+        state.narrativeProgress.weekendAdvanceStartedDates?.includes(cal.dateTaipei) ||
+        state.weekend.weekendMainlineAdvance?.[cal.dateTaipei]
+    );
     const res = resolveEpisodesDetailed({
       seasonId: state.season.seasonId,
-      businessDay: getNextBusinessDayToPlay(state.narrativeProgress),
+      businessDay: getNextBusinessDayToPlay(state.narrativeProgress, availableBusinessDays),
       phase: 'weekendLogin',
       weekday: cal.weekday,
       weekIndex,
       progress: state.narrativeProgress,
-      hasPlayedAdvanceToday,
+      dateTaipei: cal.dateTaipei,
+      availableBusinessDays,
+      hasPlayedAdvanceToday: startedAdvanceToday,
     });
 
-    if (res.deferredEpisodeIds.length > 0) {
-      let nextNarrative = state.narrativeProgress;
+    if (startedAdvanceToday) {
+      let nextNarrative = markWeekendAdvanceStarted(state.narrativeProgress, cal.dateTaipei);
       for (const id of res.deferredEpisodeIds) {
         nextNarrative = deferWeekendEpisode(nextNarrative, id);
       }
-      saveMetaRetention(buildMetaRetentionFromState(state, { narrativeProgress: nextNarrative }));
-      set({ narrativeProgress: nextNarrative });
+      if (nextNarrative !== state.narrativeProgress) {
+        saveMetaRetention(buildMetaRetentionFromState(state, { narrativeProgress: nextNarrative }));
+        set({ narrativeProgress: nextNarrative });
+      }
       return null;
     }
 
     const ep = res.episodes[0] ?? null;
     if (!ep) return null;
+    const nextNarrative = markWeekendStoryTriggeredToday(state.narrativeProgress, cal.dateTaipei);
+    saveMetaRetention(buildMetaRetentionFromState(state, { narrativeProgress: nextNarrative }));
     set({
       phase: 'DIALOGUE_LOCK',
       activeEpisode: ep,
       activeEpisodeFromArchive: false,
       dialogueLineIndex: 0,
       pendingWeekendGossipReward: null,
+      narrativeProgress: nextNarrative,
       showWeekendMarket: false,
     });
     return ep;

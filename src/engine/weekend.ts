@@ -888,30 +888,51 @@ export function getAffinityTierLabel(points: number): { level: number; title: st
 
 export interface WeekendMainlineAdvanceStatus {
   canAdvance: boolean;
+  /** Gameplay difficulty stage day (1..7, capped at 7 while advancing B8..B22). */
   nextDay: number;
+  /** Narrative business day (1..22) to advance on win. */
+  nextBusinessDay: number;
   alreadyUsedToday: boolean;
   allMainlineCleared: boolean;
   record: WeekendMainlineAdvanceRecord | null;
 }
 
 /**
- * Evaluate whether the player can advance 1 mainline Day on the given Asia/Taipei weekend date
- * (User-approved compromise in Issue #18 comment 7724257881: 1 mainline Day advance per weekend date).
+ * Evaluate whether the player can advance 1 mainline business day on the given Asia/Taipei weekend date
+ * (Issue #18 comment 7724257881 & 2026-12-15 Issue #19 alignment: 1 mainline advance per weekend date).
+ * When `options.lastBusinessDayCompleted` is provided, availability is gated by B progress (`< maxBusinessDays`, default 22)
+ * while `nextDay` stays clamped to `1..maxMainlineDay` (1..7) as the gameplay difficulty source.
  */
 export function getWeekendMainlineAdvanceStatus(
   progress: WeekendProgress,
   dateTaipei: string,
   highestClearDay: number,
-  maxMainlineDay = 7
+  maxMainlineDay = 7,
+  options?: {
+    lastBusinessDayCompleted?: number;
+    maxBusinessDays?: number;
+    nextBusinessDay?: number;
+  }
 ): WeekendMainlineAdvanceStatus {
   const record = progress.weekendMainlineAdvance[dateTaipei] ?? null;
   const alreadyUsedToday = Boolean(record);
   const safeHighest = Math.max(0, Math.floor(highestClearDay));
-  const allMainlineCleared = safeHighest >= maxMainlineDay;
+  const hasNarrativeGate = typeof options?.lastBusinessDayCompleted === 'number';
+  const maxB = options?.maxBusinessDays ?? 22;
+  const completedB = hasNarrativeGate
+    ? Math.max(0, Math.floor(options!.lastBusinessDayCompleted!))
+    : safeHighest;
+  const allMainlineCleared = hasNarrativeGate
+    ? completedB >= maxB
+    : safeHighest >= maxMainlineDay;
   const nextDay = Math.min(maxMainlineDay, safeHighest + 1);
+  const nextBusinessDay = hasNarrativeGate
+    ? Math.min(maxB, options?.nextBusinessDay ?? completedB + 1)
+    : nextDay;
   return {
     canAdvance: !alreadyUsedToday && !allMainlineCleared,
     nextDay,
+    nextBusinessDay,
     alreadyUsedToday,
     allMainlineCleared,
     record,

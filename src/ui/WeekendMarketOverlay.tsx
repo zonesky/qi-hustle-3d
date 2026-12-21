@@ -20,9 +20,12 @@ import {
   WEEKEND_WORLDVIEW_COPY,
 } from '../data';
 import {
+  MAX_BUSINESS_DAYS,
   formatWeekendRangeLabel,
   getAffinityTierLabel,
   getCalendarState,
+  getNextBusinessDayToPlay,
+  getWeekdaysInSeasonMonth,
   getWeekendMainlineAdvanceStatus,
   resolveCupLicenseId,
   resolveWeekendSchedule,
@@ -40,8 +43,11 @@ export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
   const showWeekendMarket = useGameStore((s) => s.showWeekendMarket);
   const phase = useGameStore((s) => s.phase);
   const seasonBand = useGameStore((s) => s.season.band);
+  const seasonId = useGameStore((s) => s.season.seasonId);
   const highestClearDay = useGameStore((s) => s.highestClearDay);
   const weekend = useGameStore((s) => s.weekend);
+  const narrativeProgress = useGameStore((s) => s.narrativeProgress);
+  const seasonBusinessDaysOverride = useGameStore((s) => s.seasonBusinessDaysOverride);
   const clockRevision = useGameStore((s) => s.clockRevision);
 
   const startWeekendCupRun = useGameStore((s) => s.startWeekendCupRun);
@@ -92,10 +98,19 @@ export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
   const orderCount = eventDef
     ? weekend.limitedOrdersCompletedByEvent[eventDef.eventId] ?? 0
     : 0;
+  const availableBusinessDays =
+    seasonBusinessDaysOverride ?? getWeekdaysInSeasonMonth(seasonId);
+  const nextBusinessDay = getNextBusinessDayToPlay(narrativeProgress, availableBusinessDays);
   const advanceStatus = getWeekendMainlineAdvanceStatus(
     weekend,
     cal.dateTaipei,
-    highestClearDay
+    highestClearDay,
+    7,
+    {
+      lastBusinessDayCompleted: narrativeProgress.lastBusinessDayCompleted,
+      maxBusinessDays: MAX_BUSINESS_DAYS,
+      nextBusinessDay,
+    }
   );
   const practiceReviewDay = Math.max(1, highestClearDay);
   const featuredCharId = eventDef?.featuredCharacterId ?? 'bobo';
@@ -268,7 +283,7 @@ export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
           <span>補班與限定單</span>
           <span className="text-xs font-bold text-[#5B7A4A]">
             {advanceStatus.canAdvance
-              ? `推D${advanceStatus.nextDay} · ${orderCount}/10單`
+              ? `推B${advanceStatus.nextBusinessDay} · ${orderCount}/10單`
               : advanceStatus.allMainlineCleared
                 ? `全通 · ${orderCount}/10單`
                 : `已推 · ${orderCount}/10單`}
@@ -373,11 +388,11 @@ export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
                         ? '主線已全通關'
                         : advanceStatus.alreadyUsedToday
                           ? '今日主線額度已用完'
-                          : `可推 Day ${advanceStatus.nextDay} (1/1)`}
+                          : `可推 B${advanceStatus.nextBusinessDay} (1/1)`}
                     </span>
                   </div>
                   <p className="mt-1 text-[#6E4C32]">
-                    週六、週日各可推進 1 個主線 Day（含劇情與獎勵），本局不計入賽季主榜；通關才消耗額度。
+                    週六、週日各可推進 1 個主線營業日（含劇情與獎勵，採 Day {advanceStatus.nextDay} 難度），本局不計入賽季主榜；通關才消耗額度。
                   </p>
                   <button
                     type="button"
@@ -393,7 +408,7 @@ export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
                       ? '主線已全通關（請改打補班練習）'
                       : advanceStatus.alreadyUsedToday
                         ? '今日主線額度已用完'
-                        : `推進主線 Day ${advanceStatus.nextDay}（不計賽季主榜）`}
+                        : `推進主線 B${advanceStatus.nextBusinessDay}（Day ${advanceStatus.nextDay}，不計賽季主榜）`}
                   </button>
                 </div>
 

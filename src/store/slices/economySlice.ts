@@ -1,6 +1,5 @@
 import {
   COSMETIC_ITEMS_BY_ID,
-  EPISODES_BY_ID,
   GACHA_POOLS,
   ITEMS_BY_ID,
   JOKERS_BY_ID,
@@ -66,6 +65,7 @@ import {
   loadMetaUnlocked,
   mergeDiscoveredItems,
   pushScoreAnimTimer,
+  resolveMainlineIntroEpisode,
   saveMetaRetention,
   touchCupSessionActivity,
   writeAtomicSnapshot,
@@ -800,7 +800,7 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
     const features = metaUnlocked
       ? getUnlockedFeaturesForDay(7)
       : getUnlockedFeaturesForDay(nextDay);
-    const introEp = stage.introEpisodeId ? EPISODES_BY_ID[stage.introEpisodeId] : null;
+    const introEp = resolveMainlineIntroEpisode(state);
     const clampedTier = clampTierToBand(state.selectedDifficultyTier, activeBand);
     const tierCfg = getDifficultyTier(clampedTier);
     const nextSeason = recordSeasonRunStart({
@@ -874,6 +874,7 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       lastScoreBreakdown: null,
       highlightedSpawnerId: null,
       activeEpisode: introEp ?? null,
+      activeEpisodeFromArchive: false,
       dialogueLineIndex: 0,
       activeDayGuideDay:
         !introEp && hasGuidesForDay(nextDay) && !state.seenGuideDays.includes(nextDay)

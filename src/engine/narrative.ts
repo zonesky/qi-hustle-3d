@@ -10,6 +10,7 @@ import type {
   StoryChapter,
   StoryEpisode,
 } from '../types/narrative';
+import { getWeekdaysInSeasonMonth, isValidYmdDate } from './calendar';
 import { currentSeasonId } from './season';
 
 export const NARRATIVE_PROGRESS_VERSION = 1 as const;
@@ -42,6 +43,8 @@ export function createDefaultNarrativeProgress(seasonId?: string): NarrativeProg
     claimedRewardEpisodeIds: [],
     deferredWeekendEpisodeIds: [],
     achievementPoints: 0,
+    weekendAdvanceStartedDates: [],
+    lastWeekendStoryTriggeredDate: null,
   };
 }
 
@@ -98,6 +101,13 @@ export function migrateNarrativeProgress(
     ...legacyClues,
   ]);
 
+  const weekendAdvanceStartedDates = uniqueStrings(obj.weekendAdvanceStartedDates)
+    .filter((d) => isValidYmdDate(d))
+    .slice(-14);
+  const lastWeekendStoryTriggeredDate = isValidYmdDate(obj.lastWeekendStoryTriggeredDate)
+    ? obj.lastWeekendStoryTriggeredDate
+    : null;
+
   return {
     version: NARRATIVE_PROGRESS_VERSION,
     seasonId: typeof obj.seasonId === 'string' && obj.seasonId.length > 0 ? obj.seasonId : fallbackSeasonId,
@@ -112,6 +122,8 @@ export function migrateNarrativeProgress(
       typeof obj.achievementPoints === 'number' && Number.isFinite(obj.achievementPoints) && obj.achievementPoints >= 0
         ? Math.floor(obj.achievementPoints)
         : 0,
+    weekendAdvanceStartedDates,
+    lastWeekendStoryTriggeredDate,
   };
 }
 
@@ -281,6 +293,10 @@ export interface ResolveEpisodesContext {
   weekday: number;
   weekIndex: number;
   progress: NarrativeProgress;
+  /** Taipei calendar date ('YYYY-MM-DD') for same-day advance deferral & max-1/day gating. */
+  dateTaipei?: string;
+  /** Optional weekday count override for <22 day compression schedule (defaults to calendar weekdays of `seasonId`). */
+  availableBusinessDays?: number;
   /** Per 2026-12-15 revised Spec: if player started a weekend advance run today, defer today's gossip/date episode to rerun pool. */
   hasPlayedAdvanceToday?: boolean;
   onPrerequisiteSkip?: (episode: StoryEpisode) => void;
@@ -292,11 +308,42 @@ export interface ResolveEpisodesDetailedResult {
 }
 
 /**
+ * Merge compressed episode summaries into the target intro episode without mutating static data (§4.3).
+ */
+function withCompressedSummaries(
+  episode: StoryEpisode,
+  businessDay: number,
+  availableBusinessDays: number
+): StoryEpisode {
+  const sched = getEffectiveBusinessDaySchedule(availableBusinessDays);
+  const mergedFrom = sched.compressedDays.filter((c) => c.mergeInto === businessDay);
+  if (mergedFrom.length === 0) return episode;
+
+  const extraSummaries: string[] = [];
+  for (const item of mergedFrom) {
+    const fromIntro = getEpisodeForBusinessDay(item.from, 'intro');
+    const fromClear = getEpisodeForBusinessDay(item.from, 'clear');
+    if (fromIntro?.summary) extraSummaries.push(fromIntro.summary);
+    if (fromClear?.summary) extraSummaries.push(fromClear.summary);
+  }
+  if (extraSummaries.length === 0) return episode;
+
+  return {
+    ...episode,
+    summary: `【前情濃縮】${extraSummaries.join(' ')} ${episode.summary}`,
+  };
+}
+
+/**
  * Resolve which episodes to play for a given phase (2026-12-15 revised Spec):
  * - Always returns at most 1 episode to prevent back-to-back dialogue spam.
  * - `dayStart` / `dayCleared`: shared mainline path for BOTH weekdays and weekend mainline advance runs.
+ *   Applies <22 business-day schedule compression summary merging on `dayStart`.
  * - `weekendLogin`:
- *   - If `hasPlayedAdvanceToday` is true, returns [] and puts today's weekend episode into `deferredEpisodeIds`.
+ *   - Requires B1 completed (`lastBusinessDayCompleted >= 1`).
+ *   - Enforces at most 1 auto-triggered weekend story per Taipei calendar day (`lastWeekendStoryTriggeredDate`).
+ *   - If `hasPlayedAdvanceToday` is true (or `dateTaipei` is in `weekendAdvanceStartedDates`), returns [] and
+ *     puts today's weekend episode into `deferredEpisodeIds` (win, lose, or abandon all defer).
  *   - Otherwise returns this week's Sat (`weekend_gossip`) / Sun (`weekend_date`) episode if unseen;
  *     if already seen, falls back to oldest unseen episode from the rerun pool (`deferredWeekendEpisodeIds` first,
  *     then remaining unseen weekend chapter episodes); if all seen, returns [].
@@ -304,19 +351,35 @@ export interface ResolveEpisodesDetailedResult {
 export function resolveEpisodesDetailed(
   ctx: ResolveEpisodesContext
 ): ResolveEpisodesDetailedResult {
-  const { businessDay, phase, weekday, weekIndex, progress, hasPlayedAdvanceToday, onPrerequisiteSkip } = ctx;
+  const {
+    seasonId,
+    businessDay,
+    phase,
+    weekday,
+    weekIndex,
+    progress,
+    dateTaipei,
+    availableBusinessDays,
+    hasPlayedAdvanceToday,
+    onPrerequisiteSkip,
+  } = ctx;
 
   if (phase === 'dayStart' || phase === 'dayCleared') {
     const slot = phase === 'dayStart' ? 'intro' : 'clear';
-    const ep = getEpisodeForBusinessDay(businessDay, slot);
-    if (!ep) return { episodes: [], deferredEpisodeIds: [] };
-    if (progress.seenEpisodeIds.includes(ep.id)) {
+    const rawEp = getEpisodeForBusinessDay(businessDay, slot);
+    if (!rawEp) return { episodes: [], deferredEpisodeIds: [] };
+    if (progress.seenEpisodeIds.includes(rawEp.id)) {
       return { episodes: [], deferredEpisodeIds: [] };
     }
-    if (!arePrerequisitesMet(ep, progress)) {
-      onPrerequisiteSkip?.(ep);
+    if (!arePrerequisitesMet(rawEp, progress)) {
+      onPrerequisiteSkip?.(rawEp);
       return { episodes: [], deferredEpisodeIds: [] };
     }
+    const effectiveAvailable = availableBusinessDays ?? getWeekdaysInSeasonMonth(seasonId);
+    const ep =
+      slot === 'intro'
+        ? withCompressedSummaries(rawEp, businessDay, effectiveAvailable)
+        : rawEp;
     return { episodes: [ep], deferredEpisodeIds: [] };
   }
 
@@ -324,14 +387,28 @@ export function resolveEpisodesDetailed(
   const isSatOrSun = weekday === 6 || weekday === 0;
   if (!isSatOrSun) return { episodes: [], deferredEpisodeIds: [] };
 
-  const scheduled = getWeekendChapterSlotEpisode(weekIndex, weekday as 6 | 0);
+  // Spec gate: must have completed B1 before triggering weekend chapters
+  if (progress.lastBusinessDayCompleted < 1) {
+    return { episodes: [], deferredEpisodeIds: [] };
+  }
 
-  if (hasPlayedAdvanceToday) {
+  const scheduled = getWeekendChapterSlotEpisode(weekIndex, weekday as 6 | 0);
+  const startedAdvanceToday = Boolean(
+    hasPlayedAdvanceToday ||
+      (dateTaipei && progress.weekendAdvanceStartedDates?.includes(dateTaipei))
+  );
+
+  if (startedAdvanceToday) {
     const deferred: string[] = [];
     if (scheduled && !progress.seenEpisodeIds.includes(scheduled.id)) {
       deferred.push(scheduled.id);
     }
     return { episodes: [], deferredEpisodeIds: deferred };
+  }
+
+  // Spec gate: at most 1 auto-triggered weekend story per Taipei calendar day
+  if (dateTaipei && progress.lastWeekendStoryTriggeredDate === dateTaipei) {
+    return { episodes: [], deferredEpisodeIds: [] };
   }
 
   // 1) Try today's scheduled episode first if unseen and prereqs met
@@ -393,6 +470,38 @@ export function deferWeekendEpisode(
   return {
     ...progress,
     deferredWeekendEpisodeIds: [...progress.deferredWeekendEpisodeIds, episodeId],
+  };
+}
+
+/**
+ * Record that a weekend mainline advance run was started on `dateTaipei` (YYYY-MM-DD).
+ * Starting an advance run defers that day's gossip/date episode regardless of win/lose/abandon.
+ */
+export function markWeekendAdvanceStarted(
+  progress: NarrativeProgress,
+  dateTaipei: string
+): NarrativeProgress {
+  if (!isValidYmdDate(dateTaipei)) return progress;
+  const existing = progress.weekendAdvanceStartedDates ?? [];
+  if (existing.includes(dateTaipei)) return progress;
+  return {
+    ...progress,
+    weekendAdvanceStartedDates: [...existing, dateTaipei].slice(-14),
+  };
+}
+
+/**
+ * Record that a weekend chapter story was auto-triggered on `dateTaipei` (enforces max 1/day).
+ */
+export function markWeekendStoryTriggeredToday(
+  progress: NarrativeProgress,
+  dateTaipei: string
+): NarrativeProgress {
+  if (!isValidYmdDate(dateTaipei)) return progress;
+  if (progress.lastWeekendStoryTriggeredDate === dateTaipei) return progress;
+  return {
+    ...progress,
+    lastWeekendStoryTriggeredDate: dateTaipei,
   };
 }
 
@@ -514,9 +623,17 @@ export function applyEpisodeCompletion(
 }
 
 /**
- * Determine the next business day (1..22) to play for narrative purposes.
+ * Determine the next active business day (1..22) to play for narrative purposes,
+ * respecting <22 weekday schedule compression when applicable (§4.1 & §4.3).
  * Never exceeds MAX_BUSINESS_DAYS (22).
  */
-export function getNextBusinessDayToPlay(progress: NarrativeProgress): number {
-  return Math.min(MAX_BUSINESS_DAYS, Math.max(1, progress.lastBusinessDayCompleted + 1));
+export function getNextBusinessDayToPlay(
+  progress: NarrativeProgress,
+  availableBusinessDays?: number
+): number {
+  const effectiveAvailable =
+    availableBusinessDays ?? getWeekdaysInSeasonMonth(progress.seasonId);
+  const sched = getEffectiveBusinessDaySchedule(effectiveAvailable);
+  const next = sched.businessDays.find((b) => b > progress.lastBusinessDayCompleted);
+  return next ?? MAX_BUSINESS_DAYS;
 }

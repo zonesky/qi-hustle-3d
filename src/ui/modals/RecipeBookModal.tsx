@@ -1,5 +1,6 @@
 import { BookOpen } from 'lucide-react';
 import {
+  CHAPTERS,
   CHAPTERS_BY_ID,
   DARK_RECIPES,
   EPISODES_BY_ID,
@@ -29,6 +30,29 @@ export function RecipeBookModal() {
   const seenEpisodes = narrativeProgress.seenEpisodeIds
     .map((id) => EPISODES_BY_ID[id])
     .filter((ep): ep is NonNullable<typeof ep> => Boolean(ep));
+
+  // Group all seen/unread episodes by chapter (+ weekend) without truncation so earlier skipped episodes always remain replayable
+  const storyGroups: Array<{ key: string; label: string; episodes: typeof seenEpisodes }> = [];
+  for (const ch of CHAPTERS) {
+    const eps = seenEpisodes.filter((ep) => ep.chapterId === ch.id);
+    if (eps.length > 0) {
+      storyGroups.push({
+        key: ch.id,
+        label: `第 ${ch.index} 章「${ch.title}」`,
+        episodes: eps,
+      });
+    }
+  }
+  const weekendEps = seenEpisodes.filter(
+    (ep) => !ep.chapterId || !CHAPTERS_BY_ID[ep.chapterId]
+  );
+  if (weekendEps.length > 0) {
+    storyGroups.push({
+      key: 'weekend',
+      label: '週末八卦與公休約會',
+      episodes: weekendEps,
+    });
+  }
 
   const renderItemCard = (item: (typeof ITEMS)[number]) => {
     const discovered = discoveredItemIds.includes(item.id);
@@ -115,46 +139,53 @@ export function RecipeBookModal() {
               })}
             </div>
 
-            {seenEpisodes.length > 0 ? (
-              <div className="space-y-1.5">
-                {seenEpisodes.slice(-8).reverse().map((ep) => {
-                  const isSkipped = narrativeProgress.skippedEpisodeIds.includes(ep.id);
-                  const ch = ep.chapterId ? CHAPTERS_BY_ID[ep.chapterId] : undefined;
-                  return (
-                    <div
-                      key={ep.id}
-                      data-testid={`story-replay-row-${ep.id}`}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-[#4A3525] bg-[#F5E6D3] px-3 py-2 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate font-black">{ep.title}</span>
-                          {isSkipped && (
-                            <span
-                              data-testid={`story-unread-badge-${ep.id}`}
-                              className="shrink-0 rounded-full border border-[#4A3525] bg-[#F9D8E6] px-1.5 py-0.5 text-xs font-black text-[#4A3525]"
-                            >
-                              未讀
-                            </span>
-                          )}
-                        </div>
-                        <div className="truncate text-xs font-bold text-[#6E4C32] tabular-nums">
-                          {ch ? `第${ch.index}章` : ep.category === 'weekend_date' ? '公休約會' : '週末八卦'}
-                          {ep.businessDay ? ` · B${ep.businessDay}` : ''}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        data-testid={`story-replay-btn-${ep.id}`}
-                        onClick={() => watchStoryEpisode(ep.id, { fromArchive: true })}
-                        className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#4A3525] bg-[#FFF8EE] px-2.5 py-1 text-xs font-black text-[#4A3525]"
-                      >
-                        <BookOpen className="h-3.5 w-3.5" />
-                        回看
-                      </button>
+            {storyGroups.length > 0 ? (
+              <div className="space-y-2.5">
+                {storyGroups.map((group) => (
+                  <div key={group.key} className="space-y-1.5">
+                    <div className="text-xs font-black text-[#6E4C32] tabular-nums">
+                      {group.label}（{group.episodes.length} 集）
                     </div>
-                  );
-                })}
+                    {group.episodes.map((ep) => {
+                      const isSkipped = narrativeProgress.skippedEpisodeIds.includes(ep.id);
+                      const ch = ep.chapterId ? CHAPTERS_BY_ID[ep.chapterId] : undefined;
+                      return (
+                        <div
+                          key={ep.id}
+                          data-testid={`story-replay-row-${ep.id}`}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-[#4A3525] bg-[#F5E6D3] px-3 py-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate font-black">{ep.title}</span>
+                              {isSkipped && (
+                                <span
+                                  data-testid={`story-unread-badge-${ep.id}`}
+                                  className="shrink-0 rounded-full border border-[#4A3525] bg-[#F9D8E6] px-1.5 py-0.5 text-xs font-black text-[#4A3525]"
+                                >
+                                  未讀
+                                </span>
+                              )}
+                            </div>
+                            <div className="truncate text-xs font-bold text-[#6E4C32] tabular-nums">
+                              {ch ? `第${ch.index}章` : ep.category === 'weekend_date' ? '公休約會' : '週末八卦'}
+                              {ep.businessDay ? ` · B${ep.businessDay}` : ''}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            data-testid={`story-replay-btn-${ep.id}`}
+                            onClick={() => watchStoryEpisode(ep.id, { fromArchive: true })}
+                            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#4A3525] bg-[#FFF8EE] px-2.5 py-1 text-xs font-black text-[#4A3525]"
+                          >
+                            <BookOpen className="h-3.5 w-3.5" />
+                            回看
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
               </div>
             ) : (
               <div className="rounded-xl border border-[#4A3525]/30 bg-[#EDE2D0]/60 px-3 py-2 text-xs font-bold text-[#6E4C32]">

@@ -11,6 +11,7 @@ import {
   resolveLicenseModifiers,
 } from '../../data';
 import {
+  MAX_BUSINESS_DAYS,
   clampTierToBand,
   computeCupSeed,
   createPrng,
@@ -21,14 +22,15 @@ import {
   getNextBusinessDayToPlay,
   getNow,
   getWeekIndexOfMonth,
+  getWeekdaysInSeasonMonth,
   getWeekendChapterSlotEpisode,
   getWeekendMainlineAdvanceStatus,
   initializeStageBoard,
   markCupClaimRewarded,
+  markWeekendAdvanceStarted,
   recordCupAttemptStart,
   recordEventParticipation,
   resolveCupLicenseId,
-  resolveEpisodesToPlay,
   resolveWeekendSchedule,
   setClockForTest,
   settleCupRewardsIfNeeded,
@@ -48,6 +50,7 @@ import {
   loadMetaUnlocked,
   mergeDiscoveredItems,
   parkMainRunIfActive,
+  resolveMainlineIntroEpisode,
   saveMetaRetention,
   touchCupSessionActivity,
   writeAtomicSnapshot,
@@ -148,6 +151,10 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
       showGachaDressing: false,
       showLeaderboardModal: false,
     });
+    // R3: Auto-trigger weekend chapter gossip/date on entering Weekend Market (gated by B1, start-of-run deferral, max 1/day)
+    if (!cur.activeEpisode) {
+      get().triggerWeekendStoryLogin();
+    }
   },
 
   closeWeekendMarket: () => {
@@ -581,13 +588,22 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
       return false;
     }
 
+    const availableBusinessDays =
+      cur.seasonBusinessDaysOverride ?? getWeekdaysInSeasonMonth(cur.season.seasonId);
+    const nextBusinessDay = getNextBusinessDayToPlay(cur.narrativeProgress, availableBusinessDays);
     const advStatus = getWeekendMainlineAdvanceStatus(
       cur.weekend,
       cal.dateTaipei,
-      cur.highestClearDay
+      cur.highestClearDay,
+      7,
+      {
+        lastBusinessDayCompleted: cur.narrativeProgress.lastBusinessDayCompleted,
+        maxBusinessDays: MAX_BUSINESS_DAYS,
+        nextBusinessDay,
+      }
     );
     if (advStatus.allMainlineCleared) {
-      set({ lastActionToast: '主線七日已全通關，請改用補班練習複習！' });
+      set({ lastActionToast: '本月主線（B1–B22）已全通關，請改用補班練習複習！' });
       return false;
     }
     if (advStatus.alreadyUsedToday) {
@@ -605,8 +621,9 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
     const starterId = licenseDef?.legacyStarterId ?? 'starter_boba_king';
     const mods = resolveLicenseModifiers(licenseId, starterId);
 
-    // 2026-12-15 revised Spec: starting a weekend advance run defers today's gossip/date episode to rerun pool
-    let nextNarrativeProgress = cur.narrativeProgress;
+    // 2026-12-15 revised Spec (R3): starting a weekend advance run immediately records start-of-run deferral
+    // so today's gossip/date episode enters the rerun pool regardless of win/lose/abandon.
+    let nextNarrativeProgress = markWeekendAdvanceStarted(cur.narrativeProgress, cal.dateTaipei);
     const weekIdx = getWeekIndexOfMonth(cal.dateTaipei);
     if (cal.weekday === 6 || cal.weekday === 0) {
       const scheduledWkEp = getWeekendChapterSlotEpisode(weekIdx, cal.weekday as 6 | 0);
@@ -667,20 +684,14 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
     const features = metaUnlocked
       ? getUnlockedFeaturesForDay(7)
       : getUnlockedFeaturesForDay(targetDay);
-    const narrativeBDay = getNextBusinessDayToPlay(nextNarrativeProgress);
-    const resolvedIntro = resolveEpisodesToPlay({
-      seasonId: cur.season.seasonId,
-      businessDay: narrativeBDay,
-      phase: 'dayStart',
-      weekday: cal.weekday,
-      weekIndex: weekIdx,
-      progress: nextNarrativeProgress,
-    })[0] ?? null;
-    const introEp =
-      resolvedIntro ??
-      (stage.introEpisodeId && !nextNarrativeProgress.seenEpisodeIds.includes(stage.introEpisodeId)
-        ? EPISODES_BY_ID[stage.introEpisodeId] ?? null
-        : null);
+    const introEp = resolveMainlineIntroEpisode(
+      {
+        season: cur.season,
+        narrativeProgress: nextNarrativeProgress,
+        seasonBusinessDaysOverride: cur.seasonBusinessDaysOverride,
+      },
+      now
+    );
 
     set({
       phase: introEp ? 'DIALOGUE_LOCK' : 'IDLE',
@@ -751,7 +762,7 @@ export const createWeekendSlice: GameSliceCreator<WeekendSlice> = (set, get) => 
       activeEpisodeFromArchive: false,
       dialogueLineIndex: 0,
       activeDayGuideDay: null,
-      lastActionToast: `週末主線推進（Day ${targetDay}）開張！通關推進進度，本局不計入賽季主榜。`,
+      lastActionToast: `週末主線推進（B${advStatus.nextBusinessDay} · Day ${targetDay}）開張！通關推進進度，本局不計入賽季主榜。`,
     });
 
     writeAtomicSnapshot(get());

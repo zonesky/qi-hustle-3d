@@ -19,7 +19,9 @@ import {
   getChapterForBusinessDay,
   getEffectiveBusinessDaySchedule,
   getEpisodeForBusinessDay,
+  getNextBusinessDayToPlay,
   getWeekIndexOfMonth,
+  getWeekdaysInSeasonMonth,
   getWeekendChapterSlotEpisode,
   interpolateDialogueText,
   migrateNarrativeProgress,
@@ -31,6 +33,7 @@ import {
   META_RETENTION_KEY,
   META_SCHEMA_VERSION,
   buildMetaRetentionFromState,
+  buildSettlementPatch,
   loadMetaRetention,
 } from '../src/store/storeHelpers';
 import { useGameStore } from '../src/store/useGameStore';
@@ -294,8 +297,22 @@ test('Engine: dayStart / dayCleared unseen plays, seen skips, max 1 episode', ()
   assert.equal(afterClear.lastBusinessDayCompleted, 1);
 });
 
-test('Engine: 2026-12-15 revised weekendLogin — advance defers gossip to rerun pool', () => {
-  const progress = createDefaultNarrativeProgress('2026-12');
+test('Engine: 2026-12-15 revised weekendLogin — B1 gate, advance deferral & max 1/day', () => {
+  // B1 gate: before B1 completed, weekendLogin plays nothing
+  const p0 = createDefaultNarrativeProgress('2026-12');
+  const blockedBeforeB1 = resolveEpisodesDetailed({
+    seasonId: '2026-12',
+    businessDay: 1,
+    phase: 'weekendLogin',
+    weekday: 6,
+    weekIndex: 1,
+    dateTaipei: '2026-12-05',
+    progress: p0,
+    hasPlayedAdvanceToday: false,
+  });
+  assert.equal(blockedBeforeB1.episodes.length, 0);
+
+  const progress = { ...p0, lastBusinessDayCompleted: 1 };
   // Played advance run on Saturday W1 -> gossip deferred, no episode played
   const withAdvance = resolveEpisodesDetailed({
     seasonId: '2026-12',
@@ -303,6 +320,7 @@ test('Engine: 2026-12-15 revised weekendLogin — advance defers gossip to rerun
     phase: 'weekendLogin',
     weekday: 6,
     weekIndex: 1,
+    dateTaipei: '2026-12-05',
     progress,
     hasPlayedAdvanceToday: true,
   });
@@ -320,12 +338,13 @@ test('Engine: 2026-12-15 revised weekendLogin — advance defers gossip to rerun
     phase: 'weekendLogin',
     weekday: 0,
     weekIndex: 1,
+    dateTaipei: '2026-12-06',
     progress: deferredProg,
     hasPlayedAdvanceToday: false,
   });
   assert.equal(sunNoAdv.episodes[0]?.id, 'ep_wk_ch_w1_sun');
 
-  // After Sunday W1 seen, rerun pool returns deferred Saturday W1 first!
+  // After Sunday W1 seen on a later weekend date, rerun pool returns deferred Saturday W1 first!
   const afterSun = applyEpisodeCompletion(deferredProg, sunNoAdv.episodes[0], { seasonId: '2026-12' }).progress;
   const rerunSat = resolveEpisodesDetailed({
     seasonId: '2026-12',
@@ -333,6 +352,7 @@ test('Engine: 2026-12-15 revised weekendLogin — advance defers gossip to rerun
     phase: 'weekendLogin',
     weekday: 0,
     weekIndex: 1,
+    dateTaipei: '2026-12-13',
     progress: afterSun,
     hasPlayedAdvanceToday: false,
   });
@@ -415,21 +435,316 @@ test('Engine: Legacy save migration & META_SCHEMA_VERSION === 6 & cross-season r
   setClockForTest(null);
 });
 
-test('Store: triggerWeekendStoryLogin respects advance deferral vs non-advance playback', () => {
-  memStorage.clear();
-  setClockForTest(() => new Date('2026-12-19T10:00:00+08:00')); // Saturday W3
-  useGameStore.setState({
-    narrativeProgress: createDefaultNarrativeProgress('2026-12'),
-    activeEpisode: null,
-    phase: 'IDLE',
-  });
-  const deferred = useGameStore.getState().triggerWeekendStoryLogin({ hasPlayedAdvanceToday: true });
-  assert.equal(deferred, null);
-  assert.ok(useGameStore.getState().narrativeProgress.deferredWeekendEpisodeIds.includes('ep_wk_ch_w3_sat'));
+// Helper to complete any active dialogue episode via advanceDialogue
+function finishActiveDialogue() {
+  let guard = 0;
+  while (useGameStore.getState().activeEpisode && guard < 40) {
+    useGameStore.getState().advanceDialogue();
+    guard++;
+  }
+  assert.equal(useGameStore.getState().activeEpisode, null, 'Dialogue should finish cleanly');
+}
 
-  const played = useGameStore.getState().triggerWeekendStoryLogin({ hasPlayedAdvanceToday: false });
-  assert.equal(played?.id, 'ep_wk_ch_w3_sat');
+function resetStoreForNarrativeTest(overrides?: Record<string, unknown>) {
+  memStorage.clear();
+  const base = useGameStore.getState();
+  useGameStore.setState({
+    phase: 'IDLE',
+    day: 1,
+    highestClearDay: 0,
+    hasCompletedFirstLicensePick: true,
+    lastSelectedLicenseId: 'license_shaker',
+    licenseId: 'license_shaker',
+    activeRunMode: 'main',
+    activeEpisode: null,
+    activeEpisodeFromArchive: false,
+    dialogueLineIndex: 0,
+    settlement: null,
+    lastCupSettlement: null,
+    pendingPostWeekendRestore: null,
+    showWeekendMarket: false,
+    showSeasonSelect: false,
+    showSeasonSummary: false,
+    showStarterSelect: false,
+    seasonBusinessDaysOverride: null,
+    season: {
+      ...base.season,
+      seasonId: '2026-12',
+      band: 'normal',
+      selectedTier: 2,
+    },
+    weekend: {
+      schema: 1,
+      participated: {},
+      eventStamps: {},
+      gossipArchive: [],
+      affinity: {},
+      limitedOrdersCompletedByEvent: {},
+      limitedOrderMilestonesClaimed: [],
+      practiceDaily: null,
+      practiceDailyByDate: {},
+      weekendMainlineAdvance: {},
+      ownedRewardIds: [],
+    },
+    narrativeProgress: createDefaultNarrativeProgress('2026-12'),
+    ...overrides,
+  });
+}
+
+// ============================================================
+// 3. R1 Store Integration: Weekday B1 -> B2 -> B3 -> B4 strict order & no replay
+// ============================================================
+test('R1 Store: Weekday progression walks B1 -> B2 -> B3 -> B4 strictly in order without replaying seen', () => {
+  setClockForTest(() => new Date('2026-12-14T10:00:00+08:00')); // Monday (2026-12 has 23 weekdays -> full 22 B)
+  resetStoreForNarrativeTest();
+
+  const expectedIntros = ['ep_day_01_intro', 'ep_day_02_intro', 'ep_b03_intro', 'ep_day_03_intro'];
+  const expectedClears = ['ep_day_01_clear', 'ep_day_02_clear', 'ep_b03_clear', 'ep_day_03_clear'];
+
+  // Day 1 via startNewRun
+  useGameStore.getState().startNewRun('starter_boba_king', 1, 'license_shaker');
+
+  for (let i = 0; i < 4; i++) {
+    const bDay = i + 1;
+    const intro = useGameStore.getState().activeEpisode;
+    assert.equal(intro?.id, expectedIntros[i], `B${bDay} intro must be ${expectedIntros[i]}`);
+    assert.equal(useGameStore.getState().activeEpisodeFromArchive, false);
+    finishActiveDialogue();
+
+    // Win the day -> triggers clear episode for B{bDay}
+    useGameStore.setState({ stageScore: useGameStore.getState().targetScore + 100, stepsLeft: 5 });
+    const winPatch = buildSettlementPatch(useGameStore.getState(), true);
+    useGameStore.setState(winPatch);
+    const clear = useGameStore.getState().activeEpisode;
+    assert.equal(clear?.id, expectedClears[i], `B${bDay} clear must be ${expectedClears[i]}`);
+    assert.equal(useGameStore.getState().activeEpisodeFromArchive, false);
+    finishActiveDialogue();
+    assert.equal(useGameStore.getState().narrativeProgress.lastBusinessDayCompleted, bDay);
+
+    if (i < 3) {
+      // Simulate having viewed archive before proceeding to next day to ensure activeEpisodeFromArchive resets
+      useGameStore.setState({ activeEpisodeFromArchive: true });
+      useGameStore.getState().proceedToShop();
+      useGameStore.getState().proceedToNextDay();
+    }
+  }
+
+  // Re-starting a new run after B4 must NOT replay B1..B4 intro; it should advance to B5 intro
+  useGameStore.getState().startNewRun('starter_boba_king', 1, 'license_shaker');
+  assert.equal(useGameStore.getState().activeEpisode?.id, 'ep_b05_intro');
+  setClockForTest(null);
+});
+
+// ============================================================
+// 4. R2 Store Integration: Weekend advance B clear routing, failed run no-advance, highestClearDay=7 & B<22
+// ============================================================
+test('R2 Store: Weekend advance clears B3 cleanly (2->3, no main leaderboard), fail does not advance B, highestClearDay=7 continues B<22', () => {
+  const sat = new Date('2026-12-19T14:00:00+08:00');
+  setClockForTest(() => new Date(sat.getTime()));
+  const progAtB2 = {
+    ...createDefaultNarrativeProgress('2026-12'),
+    lastBusinessDayCompleted: 2,
+    seenEpisodeIds: ['ep_day_01_intro', 'ep_day_01_clear', 'ep_day_02_intro', 'ep_day_02_clear'],
+  };
+  resetStoreForNarrativeTest({
+    highestClearDay: 2,
+    narrativeProgress: progAtB2,
+  });
+  const mainRunsBefore = useGameStore.getState().leaderboard.runs.length;
+
+  // Start Sat advance on B3 -> plays B3 intro
+  assert.equal(useGameStore.getState().startWeekendAdvanceRun(sat), true);
+  assert.equal(useGameStore.getState().activeEpisode?.id, 'ep_b03_intro');
+  finishActiveDialogue();
+
+  // Lose Sat advance -> NO clear episode, B remains 2
+  const losePatch = buildSettlementPatch(useGameStore.getState(), false);
+  useGameStore.setState(losePatch);
+  assert.equal(useGameStore.getState().activeEpisode, null);
+  assert.equal(useGameStore.getState().narrativeProgress.lastBusinessDayCompleted, 2);
+  useGameStore.getState().dismissPracticeSettlement();
+
+  // Retry Sat advance & WIN -> plays B3 clear (NOT B4!), B advances 2 -> 3, no main leaderboard write
+  assert.equal(useGameStore.getState().startWeekendAdvanceRun(sat), true);
+  // B3 intro already seen -> does not replay
+  assert.equal(useGameStore.getState().activeEpisode, null);
+  useGameStore.setState({ stageScore: useGameStore.getState().targetScore + 200, stepsLeft: 4 });
+  const winPatch = buildSettlementPatch(useGameStore.getState(), true);
+  useGameStore.setState(winPatch);
+  assert.equal(useGameStore.getState().activeEpisode?.id, 'ep_b03_clear', 'Weekend advance clear must play B3 clear');
+  assert.equal(useGameStore.getState().leaderboard.runs.length, mainRunsBefore, 'Must NEVER enter main leaderboard');
+  finishActiveDialogue();
+  assert.equal(useGameStore.getState().narrativeProgress.lastBusinessDayCompleted, 3);
+  useGameStore.getState().dismissPracticeSettlement();
+
+  // highestClearDay = 7 with B = 7 (< 22) can still play weekend advance on Sunday (uses Day 7 difficulty, advances B8)
+  const sun = new Date('2026-12-20T14:00:00+08:00');
+  setClockForTest(() => new Date(sun.getTime()));
+  useGameStore.setState({
+    highestClearDay: 7,
+    narrativeProgress: {
+      ...useGameStore.getState().narrativeProgress,
+      lastBusinessDayCompleted: 7,
+    },
+  });
+  assert.equal(useGameStore.getState().startWeekendAdvanceRun(sun), true, 'highestClearDay=7 & B<22 must allow weekend advance');
+  assert.equal(useGameStore.getState().day, 7, 'Stage difficulty caps at Day 7 while advancing B8..B22');
+  assert.equal(useGameStore.getState().activeEpisode?.id, 'ep_b08_intro');
+  finishActiveDialogue();
+  useGameStore.setState({ stageScore: useGameStore.getState().targetScore + 200, stepsLeft: 4 });
+  useGameStore.setState(buildSettlementPatch(useGameStore.getState(), true));
+  assert.equal(useGameStore.getState().activeEpisode?.id, 'ep_b08_clear');
+  finishActiveDialogue();
+  assert.equal(useGameStore.getState().narrativeProgress.lastBusinessDayCompleted, 8);
+  useGameStore.getState().dismissPracticeSettlement();
+
+  // Once B22 is completed, weekend advance is closed
+  const nextSat = new Date('2026-12-26T14:00:00+08:00');
+  setClockForTest(() => new Date(nextSat.getTime()));
+  useGameStore.setState({
+    narrativeProgress: {
+      ...useGameStore.getState().narrativeProgress,
+      lastBusinessDayCompleted: 22,
+    },
+  });
+  assert.equal(useGameStore.getState().startWeekendAdvanceRun(nextSat), false, 'B22 completed must close weekend advance');
+  setClockForTest(null);
+});
+
+// ============================================================
+// 5. R3 Store Integration: Gameplay wiring, B1 gate, start-of-run deferral (lose still defers), next-day catch-up, max 1/day
+// ============================================================
+test('R3 Store: Weekend login/market wiring, B1 gate, start-of-run deferral on loss, next-day catch-up stamp & max 1/day', () => {
+  const sat = new Date('2026-12-19T10:00:00+08:00'); // Saturday W3
+  setClockForTest(() => new Date(sat.getTime()));
+
+  // 1) B1 gate: lastBusinessDayCompleted = 0 -> openWeekendMarket does NOT trigger weekend chapter
+  resetStoreForNarrativeTest({ highestClearDay: 0 });
+  useGameStore.getState().openWeekendMarket();
+  assert.equal(useGameStore.getState().activeEpisode, null, 'Must not trigger weekend story before B1 completed');
+  assert.equal(useGameStore.getState().showWeekendMarket, true);
+
+  // 2) No advance played & B1 done -> openWeekendMarket auto-triggers W3 Sat gossip; repeated same-day call does NOT double-play
+  resetStoreForNarrativeTest({
+    highestClearDay: 1,
+    narrativeProgress: {
+      ...createDefaultNarrativeProgress('2026-12'),
+      lastBusinessDayCompleted: 1,
+    },
+  });
+  useGameStore.getState().openWeekendMarket();
+  assert.equal(useGameStore.getState().activeEpisode?.id, 'ep_wk_ch_w3_sat');
   assert.equal(useGameStore.getState().phase, 'DIALOGUE_LOCK');
+  finishActiveDialogue();
+  assert.equal(useGameStore.getState().narrativeProgress.weekendSeen['ep_wk_ch_w3_sat'], '2026-12');
+  // Repeated trigger on same day MUST NOT chain-play rerun pool
+  const secondSameDay = useGameStore.getState().triggerWeekendStoryLogin({ now: sat });
+  assert.equal(secondSameDay, null, 'Max 1 weekend story auto-triggered per calendar day');
+  assert.equal(useGameStore.getState().activeEpisode, null);
+
+  // 3) Advance started & LOST -> does NOT play today & enters rerun pool; same-day openWeekendMarket/trigger MUST NOT play it
+  resetStoreForNarrativeTest({
+    highestClearDay: 1,
+    narrativeProgress: {
+      ...createDefaultNarrativeProgress('2026-12'),
+      lastBusinessDayCompleted: 1,
+    },
+  });
+  assert.equal(useGameStore.getState().startWeekendAdvanceRun(sat), true);
+  finishActiveDialogue(); // finish B2 intro
+  // Lose the advance run
+  useGameStore.setState(buildSettlementPatch(useGameStore.getState(), false));
+  useGameStore.getState().dismissPracticeSettlement();
+  assert.ok(
+    useGameStore.getState().narrativeProgress.deferredWeekendEpisodeIds.includes('ep_wk_ch_w3_sat'),
+    'Started & lost advance must defer today gossip to rerun pool'
+  );
+  // Same-day trigger / market open MUST NOT play the deferred episode
+  useGameStore.getState().openWeekendMarket();
+  assert.equal(useGameStore.getState().activeEpisode, null, 'Deferred episode must NOT play on same day after losing advance');
+  assert.equal(useGameStore.getState().triggerWeekendStoryLogin({ now: sat }), null);
+
+  // 4) Next day (Sunday W3) without advance -> plays Sunday date, then next weekend catches up deferred Sat gossip with first-watch stamp
+  const sun = new Date('2026-12-20T10:00:00+08:00');
+  setClockForTest(() => new Date(sun.getTime()));
+  useGameStore.getState().openWeekendMarket();
+  assert.equal(useGameStore.getState().activeEpisode?.id, 'ep_wk_ch_w3_sun');
+  finishActiveDialogue();
+  // Same Sunday cannot chain-play the deferred Sat episode
+  assert.equal(useGameStore.getState().triggerWeekendStoryLogin({ now: sun }), null);
+
+  // On next Sunday (after seeing W4 Sun or when scheduled slot is already seen), catch-up plays deferred W3 Sat and grants first-watch stamp
+  const nextSun = new Date('2026-12-27T10:00:00+08:00');
+  setClockForTest(() => new Date(nextSun.getTime()));
+  useGameStore.setState({
+    narrativeProgress: {
+      ...useGameStore.getState().narrativeProgress,
+      seenEpisodeIds: [...useGameStore.getState().narrativeProgress.seenEpisodeIds, 'ep_wk_ch_w4_sun'],
+    },
+  });
+  useGameStore.getState().openWeekendMarket();
+  assert.equal(useGameStore.getState().activeEpisode?.id, 'ep_wk_ch_w3_sat', 'Rerun pool must catch up deferred W3 Sat episode');
+  finishActiveDialogue();
+  assert.equal(
+    useGameStore.getState().narrativeProgress.weekendSeen['ep_wk_ch_w3_sat'],
+    '2026-12',
+    'Catch-up must grant full first-watch stamp'
+  );
+  assert.equal(useGameStore.getState().narrativeProgress.deferredWeekendEpisodeIds.length, 0);
+  setClockForTest(null);
+});
+
+// ============================================================
+// 6. R4 Store Integration: 19-weekday season compression (B3/B8/B12 compressed, B22 lands on final day, zero clue beats lost)
+// ============================================================
+test('R4 Store: 19-weekday season compresses B3/B8/B12 with merged summaries, lands B22 on day 19, preserves all 4 clues', () => {
+  assert.equal(getWeekdaysInSeasonMonth('2026-02'), 20);
+  assert.equal(getWeekdaysInSeasonMonth('2026-12'), 23);
+
+  setClockForTest(() => new Date('2026-12-14T10:00:00+08:00'));
+  resetStoreForNarrativeTest({ seasonBusinessDaysOverride: 19 });
+
+  const playedBDays: number[] = [];
+  const mergedIntroSummaries = new Map<number, string>();
+
+  useGameStore.getState().startNewRun('starter_boba_king', 1, 'license_shaker');
+
+  for (let slotIdx = 1; slotIdx <= 19; slotIdx++) {
+    const intro = useGameStore.getState().activeEpisode;
+    assert.ok(intro, `Slot ${slotIdx} must play an intro episode`);
+    const bDay = intro!.businessDay!;
+    playedBDays.push(bDay);
+    if (intro!.summary.includes('【前情濃縮】')) {
+      mergedIntroSummaries.set(bDay, intro!.summary);
+    }
+    finishActiveDialogue();
+
+    useGameStore.setState({ stageScore: useGameStore.getState().targetScore + 100, stepsLeft: 4 });
+    useGameStore.setState(buildSettlementPatch(useGameStore.getState(), true));
+    const clear = useGameStore.getState().activeEpisode;
+    assert.equal(clear?.businessDay, bDay, `Slot ${slotIdx} clear must match B${bDay}`);
+    finishActiveDialogue();
+
+    if (slotIdx < 19) {
+      useGameStore.getState().proceedToShop();
+      useGameStore.getState().proceedToNextDay();
+    }
+  }
+
+  assert.equal(playedBDays.length, 19);
+  assert.equal(playedBDays[18], 22, 'B22 must land on the 19th (final) day');
+  assert.ok(!playedBDays.includes(3), 'B3 must be compressed');
+  assert.ok(!playedBDays.includes(8), 'B8 must be compressed');
+  assert.ok(!playedBDays.includes(12), 'B12 must be compressed');
+  assert.ok(mergedIntroSummaries.has(4), 'B4 intro must merge compressed B3 summary');
+  assert.ok(mergedIntroSummaries.has(9), 'B9 intro must merge compressed B8 summary');
+  assert.ok(mergedIntroSummaries.has(13), 'B13 intro must merge compressed B12 summary');
+  assert.equal(
+    useGameStore.getState().narrativeProgress.unlockedClueIds.length,
+    4,
+    'Zero clue beats lost across 19-weekday compressed season'
+  );
+  assert.equal(getNextBusinessDayToPlay(useGameStore.getState().narrativeProgress, 19), 22);
   setClockForTest(null);
 });
 

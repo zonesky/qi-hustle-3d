@@ -243,6 +243,7 @@ export {
   formatWeekendRangeLabel,
   getCalendarState,
   isWeekendFinished,
+  getWeekdaysInSeasonMonth,
 } from './calendar';
 
 export {
@@ -292,6 +293,8 @@ export {
   resolveEpisodesDetailed,
   resolveEpisodesToPlay,
   deferWeekendEpisode,
+  markWeekendAdvanceStarted,
+  markWeekendStoryTriggeredToday,
   applyEpisodeCompletion,
   getNextBusinessDayToPlay,
   type EffectiveScheduleResult,
