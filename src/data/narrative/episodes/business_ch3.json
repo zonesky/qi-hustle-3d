@@ -1,0 +1,375 @@
+[
+  {
+    "id": "ep_b11_intro",
+    "category": "stage_intro",
+    "chapterId": "ch3",
+    "businessDay": 11,
+    "slot": "intro",
+    "triggerCondition": {},
+    "title": "連鎖丹藥行開幕削價戰",
+    "summary": "對面連鎖丹藥行正式開幕狂打一折，巷口人潮暫時被吸走，旦旦氣到拍桌。",
+    "lines": [
+      {
+        "speakerId": "dandan",
+        "expression": "rage_shake",
+        "bubble": "anger",
+        "text": "太過分了！對面開幕竟然喊一杯靈茶只賣一靈石還送傳單！",
+        "sfx": "sfx_char_gasp",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "那根本是賠本搶客吧，我們連珍珠成本都不止一靈石啊。",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "crying",
+        "bubble": "sweat",
+        "text": "嗚哇，門口人變少了，波波好擔心這個月的洞府月租怎麼辦。",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "board"
+      }
+    ]
+  },
+  {
+    "id": "ep_b11_clear",
+    "category": "stage_clear",
+    "chapterId": "ch3",
+    "businessDay": 11,
+    "slot": "clear",
+    "foreshadow": { "clueId": "clue_thunder_leaflet", "beat": "echo" },
+    "isGossipTeaser": true,
+    "triggerCondition": {},
+    "title": "熟客嫌棄的稀釋藥水",
+    "summary": "喝過對面一折茶的熟客紛紛跑回來抱怨像洗鍋水，口碑逐漸逆轉。",
+    "lines": [
+      {
+        "speakerId": "dandan",
+        "expression": "sparkle",
+        "bubble": "music",
+        "text": "哈哈，剛有人偷喝完對面的特價丹藥茶，說味道跟洗鍋水一樣！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "money",
+        "text": "果然偷工減料撐不久，熟客繞一圈還是回來找我們搖茶了。",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "太好了！我們明天繼續靠真材實料跟人情味贏過連鎖店！",
+        "sfx": "sfx_char_pop"
+      }
+    ],
+    "rewards": {
+      "achievementPoints": 45
+    }
+  },
+  {
+    "id": "ep_b12_intro",
+    "category": "stage_intro",
+    "chapterId": "ch3",
+    "businessDay": 12,
+    "slot": "intro",
+    "compressible": true,
+    "triggerCondition": {},
+    "title": "街坊小託付聯手反擊",
+    "summary": "靠人情不靠削價，丹尼串聯街坊小託付訂單，讓小店巷口再度熱鬧起來。",
+    "lines": [
+      {
+        "speakerId": "danny",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "我把街坊的小託付全整理好了，大家說只認巷口現搖的味道。",
+        "sfx": "sfx_char_meow",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "exclamation",
+        "text": "雖然小託付跑腿很瑣碎，但總比對面那種沒溫度的連鎖好多了。",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "music",
+        "text": "耶！每張小託付波波都會多畫一顆小愛心謝謝街坊！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "board"
+      }
+    ]
+  },
+  {
+    "id": "ep_b12_clear",
+    "category": "stage_clear",
+    "chapterId": "ch3",
+    "businessDay": 12,
+    "slot": "clear",
+    "compressible": true,
+    "isGossipTeaser": true,
+    "triggerCondition": {},
+    "title": "巷口互助會成形",
+    "summary": "完成滿滿街坊小託付，鄰居口耳相傳讓連鎖店門口冷清了不少。",
+    "lines": [
+      {
+        "speakerId": "danny",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "剛剛隔壁阿姨還幫我們送了兩袋靈茶葉，這就是巷口人情味吧。",
+        "sfx": "sfx_char_meow",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "money",
+        "text": "有街坊挺真的感動，今晚破例給自己多加一顆半熟荷包蛋。",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "music",
+        "text": "明天聽說還有大胃王團購要來，大家先好好睡一覺充電！",
+        "sfx": "sfx_char_pop"
+      }
+    ],
+    "rewards": {
+      "achievementPoints": 45
+    }
+  },
+  {
+    "id": "ep_b14_intro",
+    "category": "stage_intro",
+    "chapterId": "ch3",
+    "businessDay": 14,
+    "slot": "intro",
+    "triggerCondition": {},
+    "title": "劍仙假髮大翻身",
+    "summary": "劍仙決定不再躲藏，旦旦贊助水鑽造型假髮，邀他在茶舖前公開亮相。",
+    "lines": [
+      {
+        "speakerId": "sword_immortal",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "躲躲藏藏太累了，我決定公開假髮造型，反正實力才是重點。",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "dandan",
+        "expression": "sparkle",
+        "bubble": "money",
+        "text": "太帥啦！姊贊助他一頂貼滿水鑽的限量版，保證閃瞎全外門！",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "哇！整條街的粉絲都在拍他跟招牌合照，茶舖要變打卡點了！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "board"
+      }
+    ]
+  },
+  {
+    "id": "ep_b14_clear",
+    "category": "stage_clear",
+    "chapterId": "ch3",
+    "businessDay": 14,
+    "slot": "clear",
+    "foreshadow": { "clueId": "clue_bald_immortal", "beat": "payoff" },
+    "triggerCondition": {},
+    "title": "閃亮假髮成鎮店招牌",
+    "summary": "劍仙假髮梗正式回收，反向變成茶舖超人氣招牌話題，解鎖圖鑑伏筆。",
+    "lines": [
+      {
+        "speakerId": "sword_immortal",
+        "expression": "sparkle",
+        "bubble": "music",
+        "text": "沒想到公開後人氣更高，我決定以後都來你們這間拍宣傳照。",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "dandan",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "這叫危機變轉機～水鑽假髮配靈珠仙奶，絕對是本季最潮聯名！",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "exclamation",
+        "text": "高冷劍仙假髮秘密我全記下來了，快收進店裡的八卦筆記本！",
+        "sfx": "sfx_char_pop"
+      }
+    ],
+    "rewards": {
+      "unlockClueId": "clue_bald_immortal",
+      "achievementPoints": 60
+    }
+  },
+  {
+    "id": "ep_b15_intro",
+    "category": "stage_intro",
+    "chapterId": "ch3",
+    "businessDay": 15,
+    "slot": "intro",
+    "triggerCondition": {},
+    "title": "包租婆帶來夜市攤位照",
+    "summary": "包租婆靈龜收租時掏出一張糊糊的夜市鹽酥雞攤照片，疑似就是師父本人。",
+    "lines": [
+      {
+        "speakerId": "landlady_turtle",
+        "expression": "deadpan",
+        "bubble": "exclamation",
+        "text": "房租準時不錯，但你們看我昨晚在外門夜市拍到什麼？",
+        "sfx": "sfx_char_gasp",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "petrified",
+        "bubble": "sweat",
+        "text": "那個拿炸物夾躲城管的背影……怎麼跟我們師父一模一樣！",
+        "sfx": "sfx_char_petrify",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "rage_shake",
+        "bubble": "anger",
+        "text": "師父說去飛升結果跑去賣鹽酥雞！今天的業績氣到多搖十杯！",
+        "sfx": "sfx_shaker_shake",
+        "cameraFocus": "board"
+      }
+    ]
+  },
+  {
+    "id": "ep_b15_clear",
+    "category": "stage_clear",
+    "chapterId": "ch3",
+    "businessDay": 15,
+    "slot": "clear",
+    "foreshadow": { "clueId": "clue_master_fried_chicken", "beat": "echo" },
+    "isGossipTeaser": true,
+    "triggerCondition": {},
+    "title": "九層塔帳單的鐵證",
+    "summary": "比對照片上的圍裙補丁與帳單上的九層塔碎屑，決定近期去夜市找師父對質。",
+    "lines": [
+      {
+        "speakerId": "landlady_turtle",
+        "expression": "sparkle",
+        "bubble": "money",
+        "text": "喝了你們這杯無糖青靈茶，我把攤位巷弄位置也免費標給你們。",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "rage_shake",
+        "bubble": "anger",
+        "text": "這下跑不掉了，等忙完這陣子我就拿八十萬學貸帳本去抓他！",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "exclamation",
+        "text": "波波也要跟去！順便問師父鹽酥雞怎麼不給我們留一份！",
+        "sfx": "sfx_char_pop"
+      }
+    ],
+    "rewards": {
+      "achievementPoints": 50
+    }
+  },
+  {
+    "id": "ep_b16_intro",
+    "category": "stage_intro",
+    "chapterId": "ch3",
+    "businessDay": 16,
+    "slot": "intro",
+    "triggerCondition": {},
+    "title": "米米的內門黑幕爆料",
+    "summary": "米米微醺後拿出一份內門輪班表，內容居然與地板挖出的飛升玉簡互相吻合。",
+    "lines": [
+      {
+        "speakerId": "mimi",
+        "expression": "blush_drunk",
+        "bubble": "exclamation",
+        "text": "嗝！你們看我偷拍的內門排班表，上界發電組還真有缺人名額！",
+        "sfx": "sfx_char_gasp",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "petrified",
+        "bubble": "sweat",
+        "text": "而且薪水欄寫著「功德抵扣，全年無休」，這比外門還黑心啊。",
+        "sfx": "sfx_char_petrify",
+        "cameraFocus": "board"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "crying",
+        "bubble": "sweat",
+        "text": "嗚哇，波波不想當發電電池，波波只想留在巷口賣靈珠仙奶！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "counter"
+      }
+    ]
+  },
+  {
+    "id": "ep_b16_clear",
+    "category": "stage_clear",
+    "chapterId": "ch3",
+    "businessDay": 16,
+    "slot": "clear",
+    "foreshadow": { "clueId": "clue_ascension_battery", "beat": "echo" },
+    "isGossipTeaser": true,
+    "triggerCondition": {},
+    "title": "玉簡與排班表互證",
+    "summary": "確認飛升黑幕不是謠言，眾人決定先守住小店，再正面面對月終檢定。",
+    "lines": [
+      {
+        "speakerId": "mimi",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "難怪我酒醒後都會把保溫杯抱這麼緊，這世道打工太辛苦了。",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "exclamation",
+        "text": "先別慌，我們考過檢定拿到資格，但死也不簽上界賣身契就是了。",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "對！我們有最好的街坊朋友，一定能守住巷口這間小茶舖！",
+        "sfx": "sfx_char_pop"
+      }
+    ],
+    "rewards": {
+      "achievementPoints": 50
+    }
+  }
+]

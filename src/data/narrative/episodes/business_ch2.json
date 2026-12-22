@@ -1,0 +1,227 @@
+[
+  {
+    "id": "ep_b07_intro",
+    "category": "stage_intro",
+    "chapterId": "ch2",
+    "businessDay": 7,
+    "slot": "intro",
+    "triggerCondition": {},
+    "title": "丹尼與靈貓的貓草奶提案",
+    "summary": "丹尼抱著靈貓正式成為常客，提案推出巷口限定無糖貓草仙奶。",
+    "lines": [
+      {
+        "speakerId": "danny",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "早安，我今天帶主子來試喝，巷口應該還沒賣無糖貓草奶吧？",
+        "sfx": "sfx_char_meow",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "exclamation",
+        "text": "哇！軟爛靈貓翻肚皮了！波波馬上學做貓草奶討好主子！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "連貓都比我會挑無糖去冰，我還在這邊趕早班搖雪克杯。",
+        "cameraFocus": "board"
+      }
+    ]
+  },
+  {
+    "id": "ep_b07_clear",
+    "category": "stage_clear",
+    "chapterId": "ch2",
+    "businessDay": 7,
+    "slot": "clear",
+    "isGossipTeaser": true,
+    "triggerCondition": {},
+    "title": "靈貓認證的熱門品項",
+    "summary": "靈貓一口氣舔光貓草奶，丹尼幫忙宣傳讓整條街的貓奴排隊光顧。",
+    "lines": [
+      {
+        "speakerId": "danny",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "主子滿意到呼嚕超大聲，以後我每天都會帶街坊貓奴來報到。",
+        "sfx": "sfx_char_meow",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "money",
+        "text": "感謝貓奴大軍拯救業績，這下房租跟雞腿便當都穩一半了。",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "music",
+        "text": "耶！波波要把貓咪爪印蓋在今日最熱銷招牌上！",
+        "sfx": "sfx_char_pop"
+      }
+    ],
+    "rewards": {
+      "achievementPoints": 40
+    }
+  },
+  {
+    "id": "ep_b08_intro",
+    "category": "stage_intro",
+    "chapterId": "ch2",
+    "businessDay": 8,
+    "slot": "intro",
+    "compressible": true,
+    "triggerCondition": {},
+    "title": "高冷劍仙的遮頭帽急單",
+    "summary": "劍仙壓低帽簷衝進茶舖買仙奶遮假髮，旦旦在旁邊看得一臉興奮。",
+    "lines": [
+      {
+        "speakerId": "sword_immortal",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "外面風有點大，幫我做一杯去冰仙奶，不要盯著我頭頂看。",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "dandan",
+        "expression": "sparkle",
+        "bubble": "exclamation",
+        "text": "哎唷～這不是外門偶像劍仙嗎？他今天怎麼把墨鏡戴這麼低？",
+        "sfx": "sfx_char_gasp",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "crying",
+        "bubble": "sweat",
+        "text": "嗚哇，波波什麼都沒看到！假髮夾子掉在桌邊波波也裝沒看到！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "board"
+      }
+    ]
+  },
+  {
+    "id": "ep_b08_clear",
+    "category": "stage_clear",
+    "chapterId": "ch2",
+    "businessDay": 8,
+    "slot": "clear",
+    "compressible": true,
+    "foreshadow": { "clueId": "clue_bald_immortal", "beat": "echo" },
+    "isGossipTeaser": true,
+    "triggerCondition": {},
+    "title": "假髮夾子的封口費",
+    "summary": "劍仙留下大筆小費求保密，旦旦已經開始幫他想水鑽假髮造型。",
+    "lines": [
+      {
+        "speakerId": "sword_immortal",
+        "expression": "petrified",
+        "bubble": "money",
+        "text": "這袋靈石拿去當封口費，今天我只是來買茶，絕對沒有吹風！",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "dandan",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "放心啦，姊嘴超緊的～只是下次他要不要考慮試試水鑽造型？",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "music",
+        "text": "哇！小費多到可以買新抹布了，明天也要努力保守秘密！",
+        "sfx": "sfx_char_pop"
+      }
+    ],
+    "rewards": {
+      "achievementPoints": 40
+    }
+  },
+  {
+    "id": "ep_b10_intro",
+    "category": "stage_intro",
+    "chapterId": "ch2",
+    "businessDay": 10,
+    "slot": "intro",
+    "foreshadow": { "clueId": "clue_ascension_battery", "beat": "echo" },
+    "triggerCondition": {},
+    "title": "玉簡真相半信半疑",
+    "summary": "剛挖出飛升玉簡的隔天，眾人對內容半信半疑，決定先穩住生意再調查。",
+    "lines": [
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "昨天那枚玉簡越想越毛，上界真的把打工仔抓去發電嗎？",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "mimi",
+        "expression": "blush_drunk",
+        "bubble": "exclamation",
+        "text": "我酒醒一半仔細看過了，內門最近確實缺人補夜班靈力缺口！",
+        "sfx": "sfx_char_gasp",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "crying",
+        "bubble": "sweat",
+        "text": "嗚哇，管他什麼發電實習，我們沒還完學貸哪都不能去啦！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "board"
+      }
+    ]
+  },
+  {
+    "id": "ep_b10_clear",
+    "category": "stage_clear",
+    "chapterId": "ch2",
+    "businessDay": 10,
+    "slot": "clear",
+    "foreshadow": { "clueId": "clue_thunder_leaflet", "beat": "echo" },
+    "isGossipTeaser": true,
+    "triggerCondition": {},
+    "title": "連鎖丹藥行開幕倒數",
+    "summary": "先賺錢要緊，結果轉角傳來連鎖丹藥行敲鑼打鼓的開幕倒數聲。",
+    "lines": [
+      {
+        "speakerId": "mimi",
+        "expression": "deadpan",
+        "bubble": "exclamation",
+        "text": "壞消息，對面連鎖丹藥行掛上大紅布條，說近期要開幕削價！",
+        "sfx": "sfx_char_gasp",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "rage_shake",
+        "bubble": "anger",
+        "text": "又是那家連鎖店！剛撐過停電夜現在又要打價格戰是怎樣！",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "不怕不怕，波波跟大家一起煮最好喝的靈茶，客人一定會回來！",
+        "sfx": "sfx_char_pop"
+      }
+    ],
+    "rewards": {
+      "achievementPoints": 45
+    }
+  }
+]

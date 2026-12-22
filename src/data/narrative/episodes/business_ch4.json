@@ -1,0 +1,378 @@
+[
+  {
+    "id": "ep_b17_intro",
+    "category": "stage_intro",
+    "chapterId": "ch4",
+    "businessDay": 17,
+    "slot": "intro",
+    "compressible": true,
+    "triggerCondition": {},
+    "title": "連鎖丹藥行開價挖角",
+    "summary": "連鎖丹藥行挖角波波當門市吉祥物，開出高薪條件，但波波捨不得阿宏與小店。",
+    "lines": [
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "對面經理剛遞名片說想高薪挖妳過去，波波真的不考慮嗎？",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "rage_shake",
+        "bubble": "anger",
+        "text": "才不要！他們把靈茶稀釋成洗鍋水，波波才不陪他們騙客人！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "好啦，有妳這句話，就算我這輩子少吃兩隻雞腿也甘願了。",
+        "cameraFocus": "board"
+      }
+    ]
+  },
+  {
+    "id": "ep_b17_clear",
+    "category": "stage_clear",
+    "chapterId": "ch4",
+    "businessDay": 17,
+    "slot": "clear",
+    "compressible": true,
+    "foreshadow": { "clueId": "clue_thunder_leaflet", "beat": "echo" },
+    "isGossipTeaser": true,
+    "triggerCondition": {},
+    "title": "拒絕挖角堅守巷口",
+    "summary": "波波當場把名片退回，小店氣勢暴漲，準備迎接正面對決。",
+    "lines": [
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "波波只跟阿宏還有街坊一起搖茶，哪間連鎖店挖角都沒用！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "money",
+        "text": "對面經理臉都綠了，不過他們好像想在巷口再賭最後一波。",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "music",
+        "text": "放馬過來吧！我們先去夜市找師父把舊帳算清楚再回來！",
+        "sfx": "sfx_char_pop"
+      }
+    ],
+    "rewards": {
+      "achievementPoints": 50
+    }
+  },
+  {
+    "id": "ep_b18_intro",
+    "category": "stage_intro",
+    "chapterId": "ch4",
+    "businessDay": 18,
+    "slot": "intro",
+    "triggerCondition": {},
+    "title": "夜市鹽酥雞攤捉包師父",
+    "summary": "照著包租婆給的線索走進外門夜市，終於在油鍋前當場捉包跑路的師父。",
+    "lines": [
+      {
+        "speakerId": "master",
+        "expression": "petrified",
+        "bubble": "exclamation",
+        "text": "哇哩咧！你們怎麼找到我這攤了，城管不是剛走而已嗎？",
+        "sfx": "sfx_char_gasp",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "rage_shake",
+        "bubble": "anger",
+        "text": "少裝傻了師父！你留張紙條說飛升，結果在這邊炸鹽酥雞！",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "crying",
+        "bubble": "sweat",
+        "text": "嗚哇！師父把八十萬靈石學貸丟給我們，波波氣到想哭啦！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "counter"
+      }
+    ]
+  },
+  {
+    "id": "ep_b18_clear",
+    "category": "stage_clear",
+    "chapterId": "ch4",
+    "businessDay": 18,
+    "slot": "clear",
+    "foreshadow": { "clueId": "clue_master_fried_chicken", "beat": "payoff" },
+    "triggerCondition": {},
+    "title": "師父的欠債與逃亡真相",
+    "summary": "師父坦承是為了逃避上界無薪發電實習才假裝飛升，留下還債字據與伏筆回收。",
+    "lines": [
+      {
+        "speakerId": "master",
+        "expression": "crying",
+        "bubble": "sweat",
+        "text": "我當年考過檢定發現上界要當免費電池，嚇到只好捲鍋跑路啊。",
+        "sfx": "sfx_char_gasp",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "money",
+        "text": "原來如此……那他今晚先請兩份鹽酥雞加九層塔當利息吧！",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "師父跑路真相大白！我快記進筆記本，考完試一起分攤學貸！",
+        "sfx": "sfx_char_pop"
+      }
+    ],
+    "rewards": {
+      "unlockClueId": "clue_master_fried_chicken",
+      "achievementPoints": 80
+    }
+  },
+  {
+    "id": "ep_b19_intro",
+    "category": "stage_intro",
+    "chapterId": "ch4",
+    "businessDay": 19,
+    "slot": "intro",
+    "triggerCondition": {},
+    "title": "檢定考報名與衛生預告",
+    "summary": "煉氣三層打工檢定正式開放報名，衛生稽查也同時預告，全員緊急分工。",
+    "lines": [
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "exclamation",
+        "text": "檢定考報名表寄到了，衛生稽查長老說這幾天會突擊檢查。",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "dandan",
+        "expression": "sparkle",
+        "bubble": "money",
+        "text": "安啦！姊負責擦亮櫃台門面，米米負責把高粱藏好別被看到。",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "danny",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "我負責把靈貓毛梳順，不讓貓毛掉進稽查長老的仙奶杯裡。",
+        "sfx": "sfx_char_meow",
+        "cameraFocus": "board"
+      }
+    ]
+  },
+  {
+    "id": "ep_b19_clear",
+    "category": "stage_clear",
+    "chapterId": "ch4",
+    "businessDay": 19,
+    "slot": "clear",
+    "foreshadow": { "clueId": "clue_ascension_battery", "beat": "echo" },
+    "isGossipTeaser": true,
+    "triggerCondition": {},
+    "title": "全員分工士氣爆棚",
+    "summary": "全員整頓完成，士氣拉滿，準備迎接明天連鎖丹藥行的最終對決。",
+    "lines": [
+      {
+        "speakerId": "mimi",
+        "expression": "blush_drunk",
+        "bubble": "music",
+        "text": "高粱藏好啦！等考過檢定我們絕對拒簽上界那張無薪實習單！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "大家感情這麼好，不管稽查還是檢定波波都不再害怕了！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "exclamation",
+        "text": "先把明天連鎖店的對決贏下來，今晚早點收攤養足精神！",
+        "cameraFocus": "street"
+      }
+    ],
+    "rewards": {
+      "achievementPoints": 60
+    }
+  },
+  {
+    "id": "ep_b20_intro",
+    "category": "stage_intro",
+    "chapterId": "ch4",
+    "businessDay": 20,
+    "slot": "intro",
+    "triggerCondition": {},
+    "title": "巷口茶舖對決連鎖丹藥行",
+    "summary": "連鎖丹藥行發動最終免費試飲攻勢，整條街坊自發來茶舖排隊站隊。",
+    "lines": [
+      {
+        "speakerId": "dandan",
+        "expression": "rage_shake",
+        "bubble": "exclamation",
+        "text": "對面竟然派十個小弟在門口大吼，還偷偷撒雷雨假預報傳單！",
+        "sfx": "sfx_char_gasp",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "danny",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "別怕，街坊阿姨跟貓奴團已經全站出來排我們家這邊了。",
+        "sfx": "sfx_char_meow",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "rage_shake",
+        "bubble": "anger",
+        "text": "雪克杯全速啟動！今天就讓對面見識什麼叫真正的巷口靈茶！",
+        "sfx": "sfx_shaker_shake",
+        "cameraFocus": "board"
+      }
+    ]
+  },
+  {
+    "id": "ep_b20_clear",
+    "category": "stage_clear",
+    "chapterId": "ch4",
+    "businessDay": 20,
+    "slot": "clear",
+    "foreshadow": { "clueId": "clue_thunder_leaflet", "beat": "payoff" },
+    "triggerCondition": {},
+    "title": "假傳單拆穿與巷口完勝",
+    "summary": "當場拆穿連鎖丹藥行散播假雷雨預報搶客的手段，連鎖店黯然收攤。",
+    "lines": [
+      {
+        "speakerId": "mimi",
+        "expression": "sparkle",
+        "bubble": "exclamation",
+        "text": "哈哈，雷雨假消息被拆穿，連鎖店小弟拎著傳單抱頭跑光啦！",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "dandan",
+        "expression": "sparkle",
+        "bubble": "money",
+        "text": "這場巷口保衛戰我們完勝，以後誰還敢來我們門口發假傳單！",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "假傳單的黑幕終於水落石出，巷口靈茶舖果然是大家最棒的家！",
+        "sfx": "sfx_char_pop"
+      }
+    ],
+    "rewards": {
+      "unlockClueId": "clue_thunder_leaflet",
+      "achievementPoints": 80
+    }
+  },
+  {
+    "id": "ep_b21_intro",
+    "category": "stage_intro",
+    "chapterId": "ch4",
+    "businessDay": 21,
+    "slot": "intro",
+    "triggerCondition": {},
+    "title": "月終大劫前夜攤牌",
+    "summary": "檢定考前一晚，波波、阿宏與米米再次攤開玉簡，決定考過資格但不飛升。",
+    "lines": [
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "明天就是月終大劫檢定考了，我真的不想被送上界當無薪電池。",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "mimi",
+        "expression": "blush_drunk",
+        "bubble": "exclamation",
+        "text": "那就只考證照保住店面，誰敢逼我們飛升就把臭豆腐丹塞給他！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "沒錯！波波只想留在外門跟大家開茶舖、喝仙奶、吃雞腿便當！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "board"
+      }
+    ]
+  },
+  {
+    "id": "ep_b21_clear",
+    "category": "stage_clear",
+    "chapterId": "ch4",
+    "businessDay": 21,
+    "slot": "clear",
+    "foreshadow": { "clueId": "clue_ascension_battery", "beat": "echo" },
+    "isGossipTeaser": true,
+    "triggerCondition": {},
+    "title": "只考證照不當電池",
+    "summary": "打烊前大家碰杯立下約定，準備好迎接隔天的最終檢定高潮。",
+    "lines": [
+      {
+        "speakerId": "ahong",
+        "expression": "sparkle",
+        "bubble": "money",
+        "text": "說好了，明天靠自己本事拿免死金牌，絕對不飛升去發電！",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "mimi",
+        "expression": "blush_drunk",
+        "bubble": "heart",
+        "text": "敬底層打工仔！考完不管怎樣，這杯五十人份特調我先乾為敬！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "music",
+        "text": "晚安囉小茶舖，明天月終大劫我們一定要帥氣過關！",
+        "sfx": "sfx_char_pop"
+      }
+    ],
+    "rewards": {
+      "achievementPoints": 70
+    }
+  }
+]

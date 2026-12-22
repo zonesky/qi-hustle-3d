@@ -1,11 +1,25 @@
 import { audioManager } from '../../audio';
-import { CHARACTERS_BY_ID, getAssetEntry, shouldRenderRealAsset } from '../../data';
+import {
+  CHAPTERS_BY_ID,
+  CHARACTERS_BY_ID,
+  getAssetEntry,
+  shouldRenderRealAsset,
+} from '../../data';
+import { formatSeasonLabel, interpolateDialogueText } from '../../engine';
 import { useGameStore } from '../../store/useGameStore';
+
+const NPC_FALLBACK_EMOJI: Record<string, string> = {
+  sword_immortal: '⚔️',
+  master: '🍗',
+  landlady_turtle: '🐢',
+};
 
 export function DialogueModal() {
   const phase = useGameStore((s) => s.phase);
   const activeEpisode = useGameStore((s) => s.activeEpisode);
   const dialogueLineIndex = useGameStore((s) => s.dialogueLineIndex);
+  const targetScore = useGameStore((s) => s.targetScore);
+  const season = useGameStore((s) => s.season);
   const advanceDialogue = useGameStore((s) => s.advanceDialogue);
   const skipDialogue = useGameStore((s) => s.skipDialogue);
 
@@ -15,6 +29,7 @@ export function DialogueModal() {
   if (!line) return null;
 
   const speakerName = CHARACTERS_BY_ID[line.speakerId]?.name ?? line.speakerId;
+  const npcEmoji = NPC_FALLBACK_EMOJI[line.speakerId];
   const speakerKey =
     line.speakerId === 'bobo'
       ? 'standee_bobo'
@@ -27,8 +42,25 @@ export function DialogueModal() {
       : 'standee_bobo';
   const portrait = getAssetEntry(speakerKey);
 
+  const interpolatedText = interpolateDialogueText(line.text, {
+    targetStones: targetScore,
+    seasonLabel: formatSeasonLabel(season.seasonId),
+  });
+
+  const chapter = activeEpisode.chapterId ? CHAPTERS_BY_ID[activeEpisode.chapterId] : undefined;
+  const isCompressedRecapLine = interpolatedText.startsWith('【前情濃縮】');
+  const episodeTag =
+    activeEpisode.category === 'weekend_date'
+      ? '公休約會'
+      : activeEpisode.category === 'weekend_gossip'
+      ? '週末八卦'
+      : chapter
+      ? `第 ${chapter.index} 章`
+      : null;
+
   return (
     <div
+      data-testid="dialogue-modal"
       className="fixed inset-0 z-40 flex items-end justify-center bg-[#362519]/30 p-4 sm:p-6"
       onClick={() => {
         audioManager.playSfx('sfx_ui_click');
@@ -44,7 +76,11 @@ export function DialogueModal() {
         }}
       >
         <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border-2 border-[#4A3525] bg-[#F5E6D3]">
-          {shouldRenderRealAsset(portrait) ? (
+          {npcEmoji ? (
+            <span className="text-3xl" aria-label={speakerName}>
+              {npcEmoji}
+            </span>
+          ) : shouldRenderRealAsset(portrait) ? (
             <img src={portrait.path} alt={speakerName} className="h-14 w-14 object-contain" />
           ) : (
             <span className="text-3xl">{portrait.fallbackEmoji}</span>
@@ -53,23 +89,44 @@ export function DialogueModal() {
 
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
-            <span className="rounded-lg bg-[#C89B6E] px-2 py-0.5 text-xs font-black text-[#FFF8EE]">
-              {speakerName}
-            </span>
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="shrink-0 rounded-lg bg-[#C89B6E] px-2 py-0.5 text-xs font-black text-[#FFF8EE]">
+                {speakerName}
+              </span>
+              {episodeTag && (
+                <span className="shrink-0 rounded-lg border border-[#4A3525]/35 bg-[#FFF3C4] px-1.5 py-0.5 text-xs font-bold text-[#4A3525]">
+                  {episodeTag}
+                </span>
+              )}
+              {isCompressedRecapLine && (
+                <span
+                  data-testid="dialogue-compressed-recap-badge"
+                  className="shrink-0 rounded-lg border border-[#4A3525]/35 bg-[#FFE2C6] px-1.5 py-0.5 text-xs font-black text-[#8C4A1F]"
+                >
+                  前情濃縮
+                </span>
+              )}
+            </div>
             <button
               type="button"
+              data-testid="dialogue-skip-btn"
               onClick={(e) => {
                 e.stopPropagation();
                 skipDialogue();
               }}
-              className="rounded-lg border border-[#4A3525]/40 bg-[#F5E6D3] px-2 py-0.5 text-xs font-bold text-[#4A3525]"
+              className="shrink-0 cursor-pointer rounded-lg border border-[#4A3525]/40 bg-[#F5E6D3] px-2 py-0.5 text-xs font-bold text-[#4A3525]"
             >
               跳過
             </button>
           </div>
-          <p className="mt-1.5 text-sm font-bold leading-snug">{line.text}</p>
-          <div className="mt-1 text-right text-xs font-bold text-[#8C5E35]">
-            點擊繼續 ({dialogueLineIndex + 1}/{activeEpisode.lines.length})
+          <p data-testid="dialogue-line-text" className="mt-1.5 text-sm font-bold leading-snug">
+            {interpolatedText}
+          </p>
+          <div className="mt-1 flex items-center justify-between gap-2 text-xs font-bold text-[#8C5E35]">
+            <span className="truncate">{activeEpisode.title}</span>
+            <span className="shrink-0 tabular-nums">
+              點擊繼續 ({dialogueLineIndex + 1}/{activeEpisode.lines.length})
+            </span>
           </div>
         </div>
       </div>

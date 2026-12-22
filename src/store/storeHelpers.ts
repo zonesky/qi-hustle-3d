@@ -20,7 +20,7 @@ import type {
   UiFeatureFlag,
 } from '../types/board';
 import type { DifficultyBand, SeasonState } from '../types/season';
-import type { StoryEpisode } from '../types/narrative';
+import type { NarrativeProgress, StoryEpisode } from '../types/narrative';
 import type {
   CharacterLoadout,
   CosmeticSlot,
@@ -52,7 +52,6 @@ import type {
 } from '../types/weekend';
 import {
   DEFAULT_LOADOUTS,
-  EPISODES_BY_ID,
   GACHA_TUNING,
   LEADERBOARD_TUNING,
   SPAWNERS_BY_ID,
@@ -75,6 +74,7 @@ import {
   createDefaultGachaSaveState,
   createDefaultLeaderboardSaveState,
   createDefaultLicenseMeta,
+  createDefaultNarrativeProgress,
   createDefaultRaceSaveState,
   createDefaultWeekendProgress,
   createInitialSeasonState,
@@ -82,8 +82,11 @@ import {
   detectSoftlock,
   findValidMerges,
   getCalendarState,
+  getNextBusinessDayToPlay,
   getNow,
   getOverdraftConfig,
+  getWeekIndexOfMonth,
+  getWeekdaysInSeasonMonth,
   grantGachaTokens,
   isDateInWeekend,
   isWeekendSaturdayId,
@@ -91,6 +94,7 @@ import {
   migrateLeaderboardSaveState,
   migrateLegacySeason,
   migrateLicenseMeta,
+  migrateNarrativeProgress,
   migrateRaceSaveState,
   migrateRunSnapshot,
   migrateWeekendProgress,
@@ -99,6 +103,7 @@ import {
   recordRunInLeaderboardState,
   recordSeasonDaySettle,
   recordWeekendMainlineAdvance,
+  resolveEpisodesToPlay,
   resolveSeasonIdForTimestamp,
   settleCupRewardsIfNeeded,
   triggerAhongFlipTable,
@@ -138,7 +143,7 @@ export function saveCoachCompletedDays(days: number[]): void {
 export const DEFAULT_DISCOVERED_ITEMS: string[] = ['tea_1', 'alchemy_1'];
 export const MAX_DAILY_STREET_EVENTS = 2;
 
-export const META_SCHEMA_VERSION = 5;
+export const META_SCHEMA_VERSION = 6;
 
 export function generateRunId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -164,6 +169,7 @@ export interface MetaRetentionState {
   race: RaceSaveState;
   leaderboard: LeaderboardSaveState;
   weekend: WeekendProgress;
+  narrativeProgress: NarrativeProgress;
 }
 
 export function cloneDefaultLoadouts(): Record<string, CharacterLoadout> {
@@ -197,6 +203,7 @@ export function getDefaultMetaRetention(now?: Date | number): MetaRetentionState
     race: createDefaultRaceSaveState(now),
     leaderboard: createDefaultLeaderboardSaveState(),
     weekend: createDefaultWeekendProgress(),
+    narrativeProgress: createDefaultNarrativeProgress(initialSeason.seasonId),
   };
 }
 
@@ -257,6 +264,9 @@ export function loadMetaRetention(now?: Date | number): MetaRetentionState {
     const race = migrateRaceSaveState(parsed.race, now);
     const leaderboard = migrateLeaderboardSaveState(parsed.leaderboard);
     const weekend = migrateWeekendProgress(parsed.weekend);
+    const narrativeProgress = migrateNarrativeProgress(parsed.narrativeProgress, {
+      seasonId: normalizedSeason.seasonId,
+    });
     return {
       metaSchemaVersion: META_SCHEMA_VERSION,
       unlockedDifficultyTier,
@@ -274,6 +284,7 @@ export function loadMetaRetention(now?: Date | number): MetaRetentionState {
       race,
       leaderboard,
       weekend,
+      narrativeProgress,
     };
   } catch {
     return fallback;
@@ -304,6 +315,7 @@ export function buildMetaRetentionFromState(
     race: state.race,
     leaderboard: state.leaderboard,
     weekend: state.weekend,
+    narrativeProgress: state.narrativeProgress,
     ...overrides,
   };
 }
@@ -437,6 +449,7 @@ export interface GameStoreState {
   pendingQueue: QueuedEvent[];
   pendingStreetRewards: Array<'thief' | 'flyer'>;
   activeEpisode: StoryEpisode | null;
+  activeEpisodeFromArchive: boolean;
   dialogueLineIndex: number;
   activeDayGuideDay: number | null;
   inspectedTarget: InspectTarget | null;
@@ -498,6 +511,8 @@ export interface GameStoreState {
   rerollOfferedLicenses: () => void;
   advanceDialogue: () => void;
   skipDialogue: () => void;
+  watchStoryEpisode: (episodeId: string, options?: { fromArchive?: boolean }) => boolean;
+  triggerWeekendStoryLogin: (options?: { now?: Date | number; hasPlayedAdvanceToday?: boolean }) => StoryEpisode | null;
 
   // Board Interaction Actions
   startDragging: (row: number, col: number) => void;
@@ -638,6 +653,9 @@ export interface GameStoreState {
 
   // Weekend Special Gameplay & Event Rerun State & Actions (Task Pack 6)
   weekend: WeekendProgress;
+  narrativeProgress: NarrativeProgress;
+  /** Optional weekday count override for testing <22 business-day schedule compression (null = derive from seasonId calendar month). */
+  seasonBusinessDaysOverride: number | null;
   activeRunMode: ActiveRunMode;
   activeWeekendId: WeekendId | null;
   activeWeekendEventId: string | null;
@@ -1341,6 +1359,60 @@ export function clearScoreAnimTimers(): void {
   }
 }
 
+export function resolveMainlineIntroEpisode(
+  state: {
+    season: { seasonId: string };
+    narrativeProgress: NarrativeProgress;
+    seasonBusinessDaysOverride?: number | null;
+  },
+  now?: Date | number
+): StoryEpisode | null {
+  const cal = getCalendarState(now);
+  const weekIdx = getWeekIndexOfMonth(cal.dateTaipei);
+  const availableBusinessDays =
+    state.seasonBusinessDaysOverride ?? getWeekdaysInSeasonMonth(state.season.seasonId);
+  const nextB = getNextBusinessDayToPlay(state.narrativeProgress, availableBusinessDays);
+  return (
+    resolveEpisodesToPlay({
+      seasonId: state.season.seasonId,
+      businessDay: nextB,
+      phase: 'dayStart',
+      weekday: cal.weekday,
+      weekIndex: weekIdx,
+      progress: state.narrativeProgress,
+      dateTaipei: cal.dateTaipei,
+      availableBusinessDays,
+    })[0] ?? null
+  );
+}
+
+export function resolveMainlineClearEpisode(
+  state: {
+    season: { seasonId: string };
+    narrativeProgress: NarrativeProgress;
+    seasonBusinessDaysOverride?: number | null;
+  },
+  now?: Date | number
+): StoryEpisode | null {
+  const cal = getCalendarState(now);
+  const weekIdx = getWeekIndexOfMonth(cal.dateTaipei);
+  const availableBusinessDays =
+    state.seasonBusinessDaysOverride ?? getWeekdaysInSeasonMonth(state.season.seasonId);
+  const nextB = getNextBusinessDayToPlay(state.narrativeProgress, availableBusinessDays);
+  return (
+    resolveEpisodesToPlay({
+      seasonId: state.season.seasonId,
+      businessDay: nextB,
+      phase: 'dayCleared',
+      weekday: cal.weekday,
+      weekIndex: weekIdx,
+      progress: state.narrativeProgress,
+      dateTaipei: cal.dateTaipei,
+      availableBusinessDays,
+    })[0] ?? null
+  );
+}
+
 export function computeBoardHint(
   board: BoardCell[][]
 ): Array<{ row: number; col: number }> | null {
@@ -1770,11 +1842,9 @@ export function buildSettlementPatch(
       showStarterSelect: Boolean(postPatch.showStarterSelect),
     };
 
-    const curStage = getStageForDay(cur.day);
-    const clearEp =
-      won && quotaConsumed && curStage.clearEpisodeId
-        ? EPISODES_BY_ID[curStage.clearEpisodeId]
-        : null;
+    // R2: Weekend advance clear routes through the same B progression path as weekday mainline;
+    // failed or unconsumed runs NEVER play a clear episode or advance B.
+    const clearEp = won && quotaConsumed ? resolveMainlineClearEpisode(cur, now) : null;
 
     return {
       ...postPatch,
@@ -1787,6 +1857,7 @@ export function buildSettlementPatch(
       weekendMilestoneGoldThisRun: 0,
       pendingStreetRewards: [],
       activeEpisode: clearEp ?? null,
+      activeEpisodeFromArchive: false,
       dialogueLineIndex: 0,
       activeJokerHighlightIndex: null,
       activeJokerStepIndex: null,
@@ -1953,12 +2024,13 @@ export function buildSettlementPatch(
     })
   );
 
-  const curStage = getStageForDay(cur.day);
-  const clearEp = won && curStage.clearEpisodeId ? EPISODES_BY_ID[curStage.clearEpisodeId] : null;
+  // Narrative chapter clear episode (shared B path for weekday main & weekend_advance, never practice/cup, no stage fallback)
+  const clearEp = won ? resolveMainlineClearEpisode(cur) : null;
 
   return {
     phase: clearEp ? 'DIALOGUE_LOCK' : 'STAGE_SETTLE',
     activeEpisode: clearEp ?? null,
+    activeEpisodeFromArchive: false,
     dialogueLineIndex: 0,
     activeJokerHighlightIndex: null,
     activeJokerStepIndex: null,

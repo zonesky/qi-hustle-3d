@@ -189,3 +189,22 @@ export function isWeekendFinished(weekendId: WeekendId, now?: Date | number): bo
   const mondayAfter = addDaysToYmd(weekendId, 2);
   return cal.dateTaipei >= mondayAfter;
 }
+
+/**
+ * Count Monday–Friday weekdays in the Taipei calendar month of `seasonId` ('YYYY-MM').
+ * Used to drive <22 business-day narrative schedule compression (§4.1 & §4.3).
+ */
+export function getWeekdaysInSeasonMonth(seasonId: string): number {
+  const m = /^(\d{4})-(\d{2})$/.exec(seasonId.trim());
+  if (!m) return 22;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  if (!Number.isFinite(year) || !Number.isFinite(month) || month < 1 || month > 12) return 22;
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  let weekdays = 0;
+  for (let d = 1; d <= daysInMonth; d++) {
+    const wd = new Date(Date.UTC(year, month - 1, d)).getUTCDay();
+    if (wd >= 1 && wd <= 5) weekdays++;
+  }
+  return weekdays;
+}

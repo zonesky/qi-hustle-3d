@@ -2,6 +2,9 @@
   {
     "id": "ep_day_04_intro",
     "category": "stage_intro",
+    "chapterId": "ch2",
+    "businessDay": 6,
+    "slot": "intro",
     "triggerCondition": { "day": 4 },
     "title": "煉丹房大爆炸：微醺酒仙與臭豆腐丹",
     "summary": "米米喝醉闖進後廚把 58 度靈酒倒進煉丹爐，炸出紫霧與臭豆腐味黑暗料理。",
@@ -47,6 +50,10 @@
   {
     "id": "ep_day_04_clear",
     "category": "stage_clear",
+    "chapterId": "ch2",
+    "businessDay": 6,
+    "slot": "clear",
+    "isGossipTeaser": true,
     "triggerCondition": { "day": 4 },
     "title": "黑暗料理外送大成功",
     "summary": "靠毒霧加乘與黑暗料理衝破 5,500 靈石，米米大笑發放扭蛋券。",

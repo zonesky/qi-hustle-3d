@@ -1,0 +1,151 @@
+[
+  {
+    "id": "ep_b03_intro",
+    "category": "stage_intro",
+    "chapterId": "ch1",
+    "businessDay": 3,
+    "slot": "intro",
+    "compressible": true,
+    "triggerCondition": {},
+    "title": "第一位回頭客與水鑽黑卡",
+    "summary": "剛開店就盼來第一位回頭客，旦旦踩著違停飛劍來談黑卡法寶的來歷。",
+    "lines": [
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "昨天好不容易湊完訂金，今天要是沒回頭客我就要吃土了。",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "dandan",
+        "expression": "sparkle",
+        "bubble": "money",
+        "text": "哪會沒客人？這張黑卡是宗門退卡禮，拿去鎮店剛剛好啦～",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "嗚哇！黑卡閃得跟燈球一樣，今天一定能爆單賺學貸錢！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "board"
+      }
+    ]
+  },
+  {
+    "id": "ep_b03_clear",
+    "category": "stage_clear",
+    "chapterId": "ch1",
+    "businessDay": 3,
+    "slot": "clear",
+    "compressible": true,
+    "isGossipTeaser": true,
+    "triggerCondition": {},
+    "title": "黑卡金主的巷口認證",
+    "summary": "首位回頭客滿意加點，旦旦替小店貼上金主認證貼紙。",
+    "lines": [
+      {
+        "speakerId": "dandan",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "不錯嘛，我決定把茶舖列進外門貴婦下午茶名單第一名！",
+        "sfx": "sfx_coin_cascade",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "money",
+        "text": "多謝金主姊，我晚上終於敢把便當白飯升級成大碗了。",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "music",
+        "text": "嘿嘿，明天的客人肯定排到轉角去，波波先擦桌子準備！",
+        "sfx": "sfx_char_pop"
+      }
+    ],
+    "rewards": {
+      "achievementPoints": 30
+    }
+  },
+  {
+    "id": "ep_b05_intro",
+    "category": "stage_intro",
+    "chapterId": "ch1",
+    "businessDay": 5,
+    "slot": "intro",
+    "triggerCondition": {},
+    "title": "小結算夜與保溫杯常客",
+    "summary": "第一階段結算夜，米米抱著 58 度靈氣保溫杯登場，帶來巷口八卦預告。",
+    "lines": [
+      {
+        "speakerId": "ahong",
+        "expression": "deadpan",
+        "bubble": "sweat",
+        "text": "撐到第五天結算夜了，再不準時下班我的靈氣都要過期了。",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "mimi",
+        "expression": "blush_drunk",
+        "bubble": "music",
+        "text": "嘿嘿～下班先來一口我的保溫杯熱茶，暖完身再一起衝業績！",
+        "sfx": "sfx_char_pop",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "crying",
+        "bubble": "exclamation",
+        "text": "嗚哇！這味道根本是58度高粱，波波聞到都要暈倒了啦！",
+        "sfx": "sfx_char_gasp",
+        "cameraFocus": "counter"
+      }
+    ]
+  },
+  {
+    "id": "ep_b05_clear",
+    "category": "stage_clear",
+    "chapterId": "ch1",
+    "businessDay": 5,
+    "slot": "clear",
+    "foreshadow": { "clueId": "clue_thunder_leaflet", "beat": "echo" },
+    "isGossipTeaser": true,
+    "triggerCondition": {},
+    "title": "打烊門縫裡的奇怪傳單",
+    "summary": "結算夜順利收工，米米在門縫撿到連鎖丹藥行的新一輪削價傳單。",
+    "lines": [
+      {
+        "speakerId": "mimi",
+        "expression": "blush_drunk",
+        "bubble": "exclamation",
+        "text": "欸，門縫又塞了對面連鎖丹藥行的傳單，這次還印買一送一？",
+        "sfx": "sfx_char_gasp",
+        "cameraFocus": "street"
+      },
+      {
+        "speakerId": "ahong",
+        "expression": "rage_shake",
+        "bubble": "anger",
+        "text": "那家連鎖店到底想怎樣，連我們小店準備打烊也要搶客嗎？",
+        "cameraFocus": "counter"
+      },
+      {
+        "speakerId": "bobo",
+        "expression": "sparkle",
+        "bubble": "heart",
+        "text": "先別氣嘛！改天去巷口市集再聽米米爆更多內門大八卦！",
+        "sfx": "sfx_char_pop"
+      }
+    ],
+    "rewards": {
+      "achievementPoints": 40
+    }
+  }
+]

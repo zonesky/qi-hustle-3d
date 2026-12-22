@@ -243,6 +243,7 @@ export {
   formatWeekendRangeLabel,
   getCalendarState,
   isWeekendFinished,
+  getWeekdaysInSeasonMonth,
 } from './calendar';
 
 export {
@@ -271,3 +272,33 @@ export {
   type GossipSeenResult,
   type WeekendMainlineAdvanceStatus,
 } from './weekend';
+
+export {
+  NARRATIVE_PROGRESS_VERSION,
+  MAX_BUSINESS_DAYS,
+  COMPRESSION_ORDER,
+  NON_COMPRESSIBLE_BUSINESS_DAYS,
+  createDefaultNarrativeProgress,
+  migrateNarrativeProgress,
+  resolveEpisodeBusinessDay,
+  resolveEpisodeSlot,
+  getChapterForBusinessDay,
+  getEffectiveBusinessDaySchedule,
+  getEpisodeForBusinessDay,
+  getWeekendChapterSlotEpisode,
+  getWeekIndexOfMonth,
+  formatTargetStones,
+  interpolateDialogueText,
+  arePrerequisitesMet,
+  resolveEpisodesDetailed,
+  resolveEpisodesToPlay,
+  deferWeekendEpisode,
+  markWeekendAdvanceStarted,
+  markWeekendStoryTriggeredToday,
+  applyEpisodeCompletion,
+  getNextBusinessDayToPlay,
+  type EffectiveScheduleResult,
+  type ResolveEpisodesContext,
+  type ResolveEpisodesDetailedResult,
+  type ApplyEpisodeCompletionResult,
+} from './narrative';

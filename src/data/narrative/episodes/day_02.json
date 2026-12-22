@@ -2,6 +2,10 @@
   {
     "id": "ep_day_02_intro",
     "category": "stage_intro",
+    "chapterId": "ch1",
+    "businessDay": 2,
+    "slot": "intro",
+    "foreshadow": { "clueId": "clue_bald_immortal", "beat": "plant" },
     "triggerCondition": { "day": 2 },
     "title": "午夜秘密客：鑲鑽飛劍與假髮危機",
     "summary": "旦旦踩著違停鑲鑽飛劍登場爆料高冷劍仙禿頭，順手點高階靈茶當金主。",
@@ -38,7 +42,6 @@
       }
     ],
     "rewards": {
-      "unlockClueId": "clue_bald_immortal",
       "unlockRecipeId": "recipe_scalp_tea",
       "achievementPoints": 50
     }
@@ -46,6 +49,10 @@
   {
     "id": "ep_day_02_clear",
     "category": "stage_clear",
+    "chapterId": "ch1",
+    "businessDay": 2,
+    "slot": "clear",
+    "isGossipTeaser": true,
     "triggerCondition": { "day": 2 },
     "title": "金主的批發市場入場券",
     "summary": "旦旦滿意地喝完仙奶，順手替茶舖介紹外門批發市場的鎮店之寶攤位。",

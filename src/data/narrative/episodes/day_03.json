@@ -2,6 +2,9 @@
   {
     "id": "ep_day_03_intro",
     "category": "stage_intro",
+    "chapterId": "ch1",
+    "businessDay": 4,
+    "slot": "intro",
     "triggerCondition": { "day": 3 },
     "title": "梅雨雷劫季：違停飛劍與瘋狂雪克",
     "summary": "梅雨雷劫降臨，丹尼抱著淋濕的流浪靈貓衝進店裡躲雨，瞬間吸引整條街修士。",
@@ -42,6 +45,11 @@
   {
     "id": "ep_day_03_clear",
     "category": "stage_clear",
+    "chapterId": "ch1",
+    "businessDay": 4,
+    "slot": "clear",
+    "foreshadow": { "clueId": "clue_thunder_leaflet", "beat": "plant" },
+    "isGossipTeaser": true,
     "triggerCondition": { "day": 3 },
     "title": "趕跑連鎖丹藥行發傳單小弟",
     "summary": "瘋狂雪克度過梅雨尖峰，還把對面連鎖丹藥行偷發傳單的小弟趕跑。",
@@ -63,7 +71,6 @@
       }
     ],
     "rewards": {
-      "unlockClueId": "clue_thunder_leaflet",
       "achievementPoints": 60
     }
   }
