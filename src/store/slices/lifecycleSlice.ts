@@ -437,6 +437,18 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
         !latest.settlement.isWeekendAdvance) ||
       (latest.showStarterSelect && latest.offeredLicenseIds.length > 0);
 
+    const hasBlockingRestoredState =
+      hasRestoredMainPhase ||
+      latest.phase === 'SHOP_PHASE' ||
+      latest.phase === 'STAGE_SETTLE' ||
+      latest.phase === 'DIALOGUE_LOCK' ||
+      latest.settlement !== null ||
+      latest.showStarterSelect ||
+      latest.showSeasonSummary ||
+      latest.showSeasonSelect ||
+      latest.showLeaderboardModal ||
+      latest.activeEpisode !== null;
+
     // Weekend branching (§5.1):
     // - New players (no cleared day & never picked a license) still run D1 tutorial first.
     // - Returning players on Sat/Sun (Asia/Taipei) enter the Weekend Market (巷口市集) without advancing main Day.
@@ -449,16 +461,30 @@ export const createLifecycleSlice: GameSliceCreator<LifecycleSlice> = (set, get)
         nextWeekend = recordEventParticipation(latest.weekend, cal.weekendId, sched.event);
         saveMetaRetention(buildMetaRetentionFromState(latest, { weekend: nextWeekend }));
       }
-      // B1 / S3: Do not wipe a hydrated restored main phase (shop/settle/draft); otherwise clear phantom board
-      const clearedPatch = !hasValidSavedRun && !hasRestoredMainPhase ? buildClearedBoardPatch() : {};
+      // S1: Preserve restored mid-flow state (shop/settle/starter draft/settlement/dialogue) without
+      // auto-triggering weekend gossip or consuming the daily 1-episode trigger marker prematurely.
+      if (hasBlockingRestoredState) {
+        set({
+          phase: latest.phase === 'TITLE_LOCKED' ? 'IDLE' : latest.phase,
+          audioUnlocked: true,
+          weekend: nextWeekend,
+          showSeasonSelect: latest.showSeasonSelect,
+          showSeasonSummary: latest.showSeasonSummary,
+          showStarterSelect: latest.showStarterSelect,
+          showWeekendMarket: false,
+        });
+        return;
+      }
+      // B1 / S3: Clear phantom board when entering fresh weekend market
+      const clearedPatch = !hasValidSavedRun ? buildClearedBoardPatch() : {};
       set({
         ...clearedPatch,
-        phase: hasRestoredMainPhase ? latest.phase : 'IDLE',
+        phase: 'IDLE',
         audioUnlocked: true,
         weekend: nextWeekend,
         showSeasonSelect: false,
         showSeasonSummary: false,
-        showStarterSelect: latest.showStarterSelect,
+        showStarterSelect: false,
         showWeekendMarket: true,
         activeEpisode: null,
         activeDayGuideDay: null,

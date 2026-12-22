@@ -695,9 +695,9 @@ test('R3 Store: Weekend login/market wiring, B1 gate, start-of-run deferral on l
 });
 
 // ============================================================
-// 6. R4 Store Integration: 19-weekday season compression (B3/B8/B12 compressed, B22 lands on final day, zero clue beats lost)
+// 6. R4 + S2 Store Integration: 19-weekday season compression with player-visible <=35-char recap lines
 // ============================================================
-test('R4 Store: 19-weekday season compresses B3/B8/B12 with merged summaries, lands B22 on day 19, preserves all 4 clues', () => {
+test('R4+S2 Store: 19-weekday season compresses B3/B8/B12 with visible <=35-char recap lines, lands B22 on day 19, preserves all 4 clues', () => {
   assert.equal(getWeekdaysInSeasonMonth('2026-02'), 20);
   assert.equal(getWeekdaysInSeasonMonth('2026-12'), 23);
 
@@ -705,7 +705,7 @@ test('R4 Store: 19-weekday season compresses B3/B8/B12 with merged summaries, la
   resetStoreForNarrativeTest({ seasonBusinessDaysOverride: 19 });
 
   const playedBDays: number[] = [];
-  const mergedIntroSummaries = new Map<number, string>();
+  const visibleRecapLines = new Map<number, string>();
 
   useGameStore.getState().startNewRun('starter_boba_king', 1, 'license_shaker');
 
@@ -714,8 +714,34 @@ test('R4 Store: 19-weekday season compresses B3/B8/B12 with merged summaries, la
     assert.ok(intro, `Slot ${slotIdx} must play an intro episode`);
     const bDay = intro!.businessDay!;
     playedBDays.push(bDay);
-    if (intro!.summary.includes('【前情濃縮】')) {
-      mergedIntroSummaries.set(bDay, intro!.summary);
+    const firstLine = intro!.lines[0];
+    assert.ok(firstLine, `B${bDay} intro must have at least 1 dialogue line`);
+    if (firstLine.text.startsWith('【前情濃縮】')) {
+      visibleRecapLines.set(bDay, firstLine.text);
+      assert.ok(
+        firstLine.text.length <= WORLDVIEW_RULES.maxDialogueChars,
+        `Compressed recap line on B${bDay} exceeds ${WORLDVIEW_RULES.maxDialogueChars} chars (${firstLine.text.length}): ${firstLine.text}`
+      );
+      for (const word of CLASSICAL_FORBIDDEN) {
+        assert.ok(
+          !firstLine.text.includes(word),
+          `Compressed recap line on B${bDay} contains forbidden word "${word}"`
+        );
+      }
+      assert.ok(CHARACTERS_BY_ID[firstLine.speakerId], `Invalid speakerId on B${bDay} recap`);
+      assert.ok(VALID_EXPRESSIONS.has(firstLine.expression), `Invalid expression on B${bDay} recap`);
+      assert.ok(VALID_BUBBLES.has(firstLine.bubble), `Invalid bubble on B${bDay} recap`);
+      // Static episode must NOT be mutated
+      const staticEp = EPISODES_BY_ID[intro!.id];
+      assert.ok(
+        !staticEp.lines[0].text.startsWith('【前情濃縮】'),
+        `Static JSON episode ${intro!.id} must not be mutated`
+      );
+      assert.equal(
+        intro!.lines.length,
+        staticEp.lines.length + 1,
+        `Compressed intro ${intro!.id} must prepend exactly 1 recap line`
+      );
     }
     finishActiveDialogue();
 
@@ -736,15 +762,171 @@ test('R4 Store: 19-weekday season compresses B3/B8/B12 with merged summaries, la
   assert.ok(!playedBDays.includes(3), 'B3 must be compressed');
   assert.ok(!playedBDays.includes(8), 'B8 must be compressed');
   assert.ok(!playedBDays.includes(12), 'B12 must be compressed');
-  assert.ok(mergedIntroSummaries.has(4), 'B4 intro must merge compressed B3 summary');
-  assert.ok(mergedIntroSummaries.has(9), 'B9 intro must merge compressed B8 summary');
-  assert.ok(mergedIntroSummaries.has(13), 'B13 intro must merge compressed B12 summary');
+  assert.ok(visibleRecapLines.has(4), 'B4 intro must prepend visible <=35-char recap for compressed B3');
+  assert.ok(visibleRecapLines.has(9), 'B9 intro must prepend visible <=35-char recap for compressed B8');
+  assert.ok(visibleRecapLines.has(13), 'B13 intro must prepend visible <=35-char recap for compressed B12');
+
+  // Also verify 18-weekday compression (B17 -> B18) recap line is visible and <= 35 chars
+  const b18Compressed = resolveEpisodesToPlay({
+    seasonId: '2026-12',
+    businessDay: 18,
+    phase: 'dayStart',
+    weekday: 2,
+    weekIndex: 3,
+    progress: { ...createDefaultNarrativeProgress('2026-12'), lastBusinessDayCompleted: 16 },
+    availableBusinessDays: 18,
+  });
+  assert.equal(b18Compressed.length, 1);
+  assert.ok(b18Compressed[0].lines[0].text.startsWith('【前情濃縮】'));
+  assert.ok(
+    b18Compressed[0].lines[0].text.length <= WORLDVIEW_RULES.maxDialogueChars,
+    `B18 compressed recap exceeds 35 chars: ${b18Compressed[0].lines[0].text}`
+  );
+
   assert.equal(
     useGameStore.getState().narrativeProgress.unlockedClueIds.length,
     4,
     'Zero clue beats lost across 19-weekday compressed season'
   );
   assert.equal(getNextBusinessDayToPlay(useGameStore.getState().narrativeProgress, 19), 22);
+  setClockForTest(null);
+});
+
+// ============================================================
+// 7. S1 Store Integration: Restored SHOP_PHASE and starter draft on weekend login
+// ============================================================
+test('S1 Store: Weekend unlockShutter preserves restored SHOP_PHASE & starter draft without triggering gossip or burning daily quota', () => {
+  const sat = new Date('2026-12-19T10:00:00+08:00');
+  setClockForTest(() => new Date(sat.getTime()));
+
+  // Scenario A: Restored SHOP_PHASE on weekend login
+  resetStoreForNarrativeTest({
+    phase: 'SHOP_PHASE',
+    highestClearDay: 2,
+    hasCompletedFirstLicensePick: true,
+    licenseId: 'license_shaker',
+    shopGold: 60,
+    showStarterSelect: false,
+    narrativeProgress: {
+      ...createDefaultNarrativeProgress('2026-12'),
+      lastBusinessDayCompleted: 2,
+      seenEpisodeIds: ['ep_day_01_intro', 'ep_day_01_clear', 'ep_day_02_intro', 'ep_day_02_clear'],
+    },
+  });
+  useGameStore.getState().unlockShutter();
+  assert.equal(useGameStore.getState().phase, 'SHOP_PHASE', 'Restored SHOP_PHASE must remain intact on weekend login');
+  assert.equal(useGameStore.getState().activeEpisode, null, 'Must NOT auto-play weekend gossip over restored SHOP_PHASE');
+  assert.equal(useGameStore.getState().showWeekendMarket, false, 'Must NOT open market modal over restored SHOP_PHASE');
+  assert.ok(
+    !(useGameStore.getState().narrativeProgress.weekendStoryTriggeredDates ?? []).includes('2026-12-19'),
+    'Daily weekend trigger marker must NOT be consumed while SHOP_PHASE is active'
+  );
+
+  // Player finishes shop -> proceeds to next day -> finishes B3 intro -> opens weekend market -> plays 1 weekend episode
+  useGameStore.getState().proceedToNextDay();
+  finishActiveDialogue(); // finish B3 intro
+  assert.equal(useGameStore.getState().phase, 'IDLE');
+  useGameStore.getState().openWeekendMarket();
+  assert.equal(useGameStore.getState().activeEpisode?.id, 'ep_wk_ch_w3_sat', 'Weekend gossip should play once after entering market');
+  finishActiveDialogue();
+  // Calling openWeekendMarket / triggerWeekendStoryLogin again same day must NOT play a second episode
+  useGameStore.getState().openWeekendMarket();
+  assert.equal(useGameStore.getState().activeEpisode, null, 'Must play at most 1 weekend episode that day');
+
+  // Scenario B: Restored showStarterSelect (starter draft) on weekend login
+  resetStoreForNarrativeTest({
+    phase: 'TITLE_LOCKED',
+    highestClearDay: 2,
+    hasCompletedFirstLicensePick: true,
+    licenseId: null,
+    showStarterSelect: true,
+    offeredLicenseIds: ['license_shaker', 'license_blackmarket', 'license_emptytable'],
+    narrativeProgress: {
+      ...createDefaultNarrativeProgress('2026-12'),
+      lastBusinessDayCompleted: 2,
+      seenEpisodeIds: ['ep_day_01_intro', 'ep_day_01_clear', 'ep_day_02_intro', 'ep_day_02_clear'],
+    },
+  });
+  useGameStore.getState().unlockShutter();
+  assert.equal(useGameStore.getState().showStarterSelect, true, 'Restored showStarterSelect must remain true on weekend login');
+  assert.equal(useGameStore.getState().phase, 'IDLE', 'Phase must unlock to IDLE without DIALOGUE_LOCK');
+  assert.equal(useGameStore.getState().activeEpisode, null, 'Must NOT auto-play weekend gossip over starter draft');
+  assert.equal(useGameStore.getState().showWeekendMarket, false, 'Must NOT open market modal over starter draft');
+  assert.ok(
+    !(useGameStore.getState().narrativeProgress.weekendStoryTriggeredDates ?? []).includes('2026-12-19'),
+    'Daily weekend trigger marker must NOT be consumed while starter draft is active'
+  );
+
+  // Player completes starter draft -> finishes B3 intro -> opens weekend market -> plays 1 weekend episode
+  useGameStore.getState().startNewRun('starter_boba_king', 1, 'license_shaker');
+  finishActiveDialogue(); // finish B3 intro
+  useGameStore.getState().openWeekendMarket();
+  assert.equal(useGameStore.getState().activeEpisode?.id, 'ep_wk_ch_w3_sat', 'Weekend gossip should play once after starter draft finishes');
+  finishActiveDialogue();
+  useGameStore.getState().openWeekendMarket();
+  assert.equal(useGameStore.getState().activeEpisode, null, 'Must play at most 1 weekend episode that day');
+
+  setClockForTest(null);
+});
+
+// ============================================================
+// 8. S3 Store Integration: Clock-rollback idempotency for daily 1-episode weekend trigger marker
+// ============================================================
+test('S3 Store: Weekend daily trigger marker is idempotent under clock rollback (Sat -> Sun -> rollback Sat)', () => {
+  const sat = new Date('2026-12-19T10:00:00+08:00');
+  const sun = new Date('2026-12-20T10:00:00+08:00');
+  const satRollback = new Date('2026-12-19T16:00:00+08:00');
+
+  setClockForTest(() => new Date(sat.getTime()));
+  resetStoreForNarrativeTest({
+    highestClearDay: 1,
+    narrativeProgress: {
+      ...createDefaultNarrativeProgress('2026-12'),
+      lastBusinessDayCompleted: 1,
+    },
+  });
+
+  // Saturday triggers 1 episode
+  useGameStore.getState().openWeekendMarket();
+  assert.equal(useGameStore.getState().activeEpisode?.id, 'ep_wk_ch_w3_sat');
+  finishActiveDialogue();
+
+  // Sunday triggers 1 episode
+  setClockForTest(() => new Date(sun.getTime()));
+  useGameStore.getState().openWeekendMarket();
+  assert.equal(useGameStore.getState().activeEpisode?.id, 'ep_wk_ch_w3_sun');
+  finishActiveDialogue();
+
+  const datesAfterSun = useGameStore.getState().narrativeProgress.weekendStoryTriggeredDates ?? [];
+  assert.ok(datesAfterSun.includes('2026-12-19'), 'Saturday date must be retained in history');
+  assert.ok(datesAfterSun.includes('2026-12-20'), 'Sunday date must be retained in history');
+
+  // Roll clock back to Saturday -> MUST NOT trigger another episode (even from rerun pool)
+  setClockForTest(() => new Date(satRollback.getTime()));
+  const rollbackEp = useGameStore.getState().triggerWeekendStoryLogin({ now: satRollback });
+  assert.equal(rollbackEp, null, 'Clock rollback to Saturday must NOT trigger another weekend episode');
+  useGameStore.getState().openWeekendMarket();
+  assert.equal(useGameStore.getState().activeEpisode, null, 'openWeekendMarket after rollback must NOT trigger another episode');
+
+  // Backwards compatibility: legacy save with only lastWeekendStoryTriggeredDate migrates & blocks rollback
+  const migrated = migrateNarrativeProgress({
+    version: 1,
+    seasonId: '2026-12',
+    lastBusinessDayCompleted: 2,
+    lastWeekendStoryTriggeredDate: '2026-12-20',
+  });
+  assert.deepEqual(migrated.weekendStoryTriggeredDates, ['2026-12-20']);
+  const legacyRollback = resolveEpisodesToPlay({
+    seasonId: '2026-12',
+    businessDay: 3,
+    phase: 'weekendLogin',
+    weekday: 6,
+    weekIndex: 3,
+    dateTaipei: '2026-12-19',
+    progress: migrated,
+  });
+  assert.equal(legacyRollback.length, 0, 'Legacy lastWeekendStoryTriggeredDate must also guard against clock rollback');
+
   setClockForTest(null);
 });
 

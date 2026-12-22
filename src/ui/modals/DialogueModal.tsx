@@ -48,6 +48,7 @@ export function DialogueModal() {
   });
 
   const chapter = activeEpisode.chapterId ? CHAPTERS_BY_ID[activeEpisode.chapterId] : undefined;
+  const isCompressedRecapLine = interpolatedText.startsWith('【前情濃縮】');
   const episodeTag =
     activeEpisode.category === 'weekend_date'
       ? '公休約會'
@@ -95,6 +96,14 @@ export function DialogueModal() {
               {episodeTag && (
                 <span className="shrink-0 rounded-lg border border-[#4A3525]/35 bg-[#FFF3C4] px-1.5 py-0.5 text-xs font-bold text-[#4A3525]">
                   {episodeTag}
+                </span>
+              )}
+              {isCompressedRecapLine && (
+                <span
+                  data-testid="dialogue-compressed-recap-badge"
+                  className="shrink-0 rounded-lg border border-[#4A3525]/35 bg-[#FFE2C6] px-1.5 py-0.5 text-xs font-black text-[#8C4A1F]"
+                >
+                  前情濃縮
                 </span>
               )}
             </div>

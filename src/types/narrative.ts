@@ -147,7 +147,9 @@ export interface NarrativeProgress {
   achievementPoints: number; // 劇情累積成就點（冪等發放）
   /** Taipei YYYY-MM-DD dates on which the player started a weekend mainline advance run (win/lose/abandon all defer that day's gossip/date). */
   weekendAdvanceStartedDates?: string[];
-  /** Taipei YYYY-MM-DD date on which a weekend chapter story was last auto-triggered (enforces max 1/day). */
+  /** Taipei YYYY-MM-DD dates on which a weekend chapter story was auto-triggered (recent 14, clock-rollback idempotent). */
+  weekendStoryTriggeredDates?: string[];
+  /** Legacy/compat: Taipei YYYY-MM-DD date on which a weekend chapter story was last auto-triggered (enforces max 1/day). */
   lastWeekendStoryTriggeredDate?: string | null;
 }
 

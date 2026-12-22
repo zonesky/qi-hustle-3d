@@ -5,6 +5,7 @@ import {
   WEEKEND_CHAPTER_EPISODES,
 } from '../data';
 import type {
+  DialogueLine,
   NarrativePlaceholderValues,
   NarrativeProgress,
   StoryChapter,
@@ -44,6 +45,7 @@ export function createDefaultNarrativeProgress(seasonId?: string): NarrativeProg
     deferredWeekendEpisodeIds: [],
     achievementPoints: 0,
     weekendAdvanceStartedDates: [],
+    weekendStoryTriggeredDates: [],
     lastWeekendStoryTriggeredDate: null,
   };
 }
@@ -104,9 +106,19 @@ export function migrateNarrativeProgress(
   const weekendAdvanceStartedDates = uniqueStrings(obj.weekendAdvanceStartedDates)
     .filter((d) => isValidYmdDate(d))
     .slice(-14);
-  const lastWeekendStoryTriggeredDate = isValidYmdDate(obj.lastWeekendStoryTriggeredDate)
+  const rawLastTriggered = isValidYmdDate(obj.lastWeekendStoryTriggeredDate)
     ? obj.lastWeekendStoryTriggeredDate
     : null;
+  const triggeredDatesPool = uniqueStrings([
+    ...uniqueStrings(obj.weekendStoryTriggeredDates).filter((d) => isValidYmdDate(d)),
+    ...(rawLastTriggered ? [rawLastTriggered] : []),
+  ]);
+  triggeredDatesPool.sort();
+  const weekendStoryTriggeredDates = triggeredDatesPool.slice(-14);
+  const lastWeekendStoryTriggeredDate =
+    weekendStoryTriggeredDates.length > 0
+      ? weekendStoryTriggeredDates[weekendStoryTriggeredDates.length - 1]
+      : rawLastTriggered;
 
   return {
     version: NARRATIVE_PROGRESS_VERSION,
@@ -123,6 +135,7 @@ export function migrateNarrativeProgress(
         ? Math.floor(obj.achievementPoints)
         : 0,
     weekendAdvanceStartedDates,
+    weekendStoryTriggeredDates,
     lastWeekendStoryTriggeredDate,
   };
 }
@@ -308,9 +321,64 @@ export interface ResolveEpisodesDetailedResult {
 }
 
 /**
- * Merge compressed episode summaries into the target intro episode without mutating static data (§4.3).
+ * Curated player-visible <= 35-char recap lines for standard compressible business days (§4.3).
+ * Strictly obeys worldview_rules.json (<= 35 chars, zero classical Chinese, locked gender pronouns).
  */
-function withCompressedSummaries(
+const COMPRESSED_RECAP_LINES: Record<number, DialogueLine> = {
+  3: {
+    speakerId: 'bobo',
+    expression: 'sparkle',
+    bubble: 'heart',
+    text: '【前情濃縮】昨天旦旦拿黑卡來喝茶，還把小店列進貴婦名單第一名！',
+    cameraFocus: 'counter',
+  },
+  8: {
+    speakerId: 'bobo',
+    expression: 'crying',
+    bubble: 'sweat',
+    text: '【前情濃縮】昨天劍仙壓低帽子來買茶，還塞靈石求我們別講他假髮！',
+    cameraFocus: 'counter',
+  },
+  12: {
+    speakerId: 'ahong',
+    expression: 'sparkle',
+    bubble: 'heart',
+    text: '【前情濃縮】昨天丹尼串聯街坊小託付，靠人情味讓小店巷口又熱鬧了！',
+    cameraFocus: 'counter',
+  },
+  17: {
+    speakerId: 'ahong',
+    expression: 'sparkle',
+    bubble: 'heart',
+    text: '【前情濃縮】昨天連鎖店想挖角波波，她直接退名片說要跟小店拚到底！',
+    cameraFocus: 'counter',
+  },
+};
+
+function buildCompressedRecapLine(fromBusinessDay: number): DialogueLine {
+  const curated = COMPRESSED_RECAP_LINES[fromBusinessDay];
+  if (curated) return { ...curated };
+  const fromIntro = getEpisodeForBusinessDay(fromBusinessDay, 'intro');
+  const rawTitle = fromIntro?.title ?? `第${fromBusinessDay}日`;
+  const prefix = '【前情濃縮】昨天剛忙完「';
+  const suffix = '」，今天繼續拚！';
+  const maxTitleLen = Math.max(1, 35 - prefix.length - suffix.length);
+  const clippedTitle =
+    rawTitle.length > maxTitleLen ? `${rawTitle.slice(0, maxTitleLen - 1)}…` : rawTitle;
+  return {
+    speakerId: 'bobo',
+    expression: 'sparkle',
+    bubble: 'exclamation',
+    text: `${prefix}${clippedTitle}${suffix}`,
+    cameraFocus: 'counter',
+  };
+}
+
+/**
+ * Prepend player-visible <= 35-char compressed recap lines onto the target intro episode
+ * without mutating static episode data (§4.3).
+ */
+function withCompressedRecapLines(
   episode: StoryEpisode,
   businessDay: number,
   availableBusinessDays: number
@@ -319,18 +387,10 @@ function withCompressedSummaries(
   const mergedFrom = sched.compressedDays.filter((c) => c.mergeInto === businessDay);
   if (mergedFrom.length === 0) return episode;
 
-  const extraSummaries: string[] = [];
-  for (const item of mergedFrom) {
-    const fromIntro = getEpisodeForBusinessDay(item.from, 'intro');
-    const fromClear = getEpisodeForBusinessDay(item.from, 'clear');
-    if (fromIntro?.summary) extraSummaries.push(fromIntro.summary);
-    if (fromClear?.summary) extraSummaries.push(fromClear.summary);
-  }
-  if (extraSummaries.length === 0) return episode;
-
+  const recapLines = mergedFrom.map((item) => buildCompressedRecapLine(item.from));
   return {
     ...episode,
-    summary: `【前情濃縮】${extraSummaries.join(' ')} ${episode.summary}`,
+    lines: [...recapLines, ...episode.lines],
   };
 }
 
@@ -378,7 +438,7 @@ export function resolveEpisodesDetailed(
     const effectiveAvailable = availableBusinessDays ?? getWeekdaysInSeasonMonth(seasonId);
     const ep =
       slot === 'intro'
-        ? withCompressedSummaries(rawEp, businessDay, effectiveAvailable)
+        ? withCompressedRecapLines(rawEp, businessDay, effectiveAvailable)
         : rawEp;
     return { episodes: [ep], deferredEpisodeIds: [] };
   }
@@ -406,8 +466,14 @@ export function resolveEpisodesDetailed(
     return { episodes: [], deferredEpisodeIds: deferred };
   }
 
-  // Spec gate: at most 1 auto-triggered weekend story per Taipei calendar day
-  if (dateTaipei && progress.lastWeekendStoryTriggeredDate === dateTaipei) {
+  // Spec gate: at most 1 auto-triggered weekend story per Taipei calendar day (clock-rollback idempotent)
+  if (
+    dateTaipei &&
+    (progress.weekendStoryTriggeredDates?.includes(dateTaipei) ||
+      progress.lastWeekendStoryTriggeredDate === dateTaipei ||
+      (progress.lastWeekendStoryTriggeredDate != null &&
+        progress.lastWeekendStoryTriggeredDate >= dateTaipei))
+  ) {
     return { episodes: [], deferredEpisodeIds: [] };
   }
 
@@ -498,10 +564,29 @@ export function markWeekendStoryTriggeredToday(
   dateTaipei: string
 ): NarrativeProgress {
   if (!isValidYmdDate(dateTaipei)) return progress;
-  if (progress.lastWeekendStoryTriggeredDate === dateTaipei) return progress;
+  const existing = uniqueStrings([
+    ...(progress.weekendStoryTriggeredDates ?? []),
+    ...(isValidYmdDate(progress.lastWeekendStoryTriggeredDate)
+      ? [progress.lastWeekendStoryTriggeredDate]
+      : []),
+  ]);
+  const alreadyRecorded = existing.includes(dateTaipei);
+  const nextDates = alreadyRecorded ? existing : [...existing, dateTaipei].sort().slice(-14);
+  const nextLast =
+    progress.lastWeekendStoryTriggeredDate && progress.lastWeekendStoryTriggeredDate > dateTaipei
+      ? progress.lastWeekendStoryTriggeredDate
+      : dateTaipei;
+  if (
+    alreadyRecorded &&
+    progress.lastWeekendStoryTriggeredDate === nextLast &&
+    (progress.weekendStoryTriggeredDates?.length ?? 0) === nextDates.length
+  ) {
+    return progress;
+  }
   return {
     ...progress,
-    lastWeekendStoryTriggeredDate: dateTaipei,
+    weekendStoryTriggeredDates: nextDates,
+    lastWeekendStoryTriggeredDate: nextLast,
   };
 }
 
