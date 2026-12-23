@@ -1114,12 +1114,42 @@ export function createCosmeticsOverlayGroup(params: {
     if (suppressExpression && slot === 'expression') continue;
     const item = COSMETIC_ITEMS_BY_ID[itemId];
     if (!item) continue;
+    if (item.renderMode === 'character_variant' && item.perCharacterAssets?.[characterId]) {
+      continue;
+    }
     const anchor = rig.anchors[slot];
     if (!anchor) continue;
 
     const tex = getCosmeticTexture(item.assetPath);
+    const scale = (anchor.scale ?? 1.0) * (item.physicalScale ?? 1.0);
+    const ax = item.attachPoint?.x ?? 0.5;
+    const ay = item.attachPoint?.y ?? 0.5;
+
+    if (item.fullCanvas) {
+      const planeW = standeeWidth * scale;
+      const planeH = standeeHeight * scale;
+      const mat = new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        alphaTest: 0.05,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(planeW, planeH), mat);
+      mesh.position.set(
+        ((anchor.x - 128) / 256) * standeeWidth + (0.5 - ax) * planeW,
+        standeeHeight * 0.5 + ((128 - anchor.y) / 256) * standeeHeight + (ay - 0.5) * planeH,
+        SLOT_Z_OFFSET[slot]
+      );
+      mesh.rotation.x = tiltX;
+      if (anchor.rotation) {
+        mesh.rotation.z = -(anchor.rotation * Math.PI) / 180;
+      }
+      group.add(mesh);
+      continue;
+    }
+
     const baseRatio = item.replacesBaseBody ? 0.72 : SLOT_BASE_SIZE_RATIO[slot];
-    const scale = anchor.scale ?? 1.0;
     const planeW = standeeWidth * baseRatio * scale;
     const planeH = planeW;
 
@@ -1134,16 +1164,30 @@ export function createCosmeticsOverlayGroup(params: {
 
     const normX = (anchor.x - rig.pivot.x) / 256;
     const normY = (rig.pivot.y - anchor.y) / rig.pivot.y;
-    mesh.position.set(
-      normX * standeeWidth,
-      Math.max(0.12, normY * standeeHeight),
-      SLOT_Z_OFFSET[slot]
-    );
+    const posX = normX * standeeWidth + (0.5 - ax) * planeW;
+    const posY = Math.max(0.12, normY * standeeHeight) + (ay - 0.5) * planeH;
+    mesh.position.set(posX, posY, SLOT_Z_OFFSET[slot]);
     mesh.rotation.x = tiltX;
     if (anchor.rotation) {
       mesh.rotation.z = -(anchor.rotation * Math.PI) / 180;
     }
     group.add(mesh);
+
+    if (slot === 'mount' && item.contactShadow) {
+      const shadowGeo = new THREE.CircleGeometry(standeeWidth * 0.28, 24);
+      const shadowMat = new THREE.MeshBasicMaterial({
+        color: 0x4a3525,
+        transparent: true,
+        opacity: 0.26,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
+      shadowMesh.scale.set(1.0, 0.35, 1.0);
+      shadowMesh.position.set(normX * standeeWidth, Math.max(0.08, normY * standeeHeight), SLOT_Z_OFFSET.mount + 0.015);
+      shadowMesh.rotation.x = tiltX;
+      group.add(shadowMesh);
+    }
   }
 
   return group;

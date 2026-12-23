@@ -27,6 +27,7 @@ import {
   getDifficultyBandConfig,
   getGachaPoolById,
   getRenovationCost,
+  resolveCharacterStandeeAsset,
 } from '../../data';
 import {
   daysRemainingInSeason,
@@ -110,7 +111,20 @@ function PaperDollPreview({
   equipped: Partial<Record<CosmeticSlot, string>>;
 }) {
   const rig = CHARACTER_RIGS[charId];
+  const [variantFailed, setVariantFailed] = useState(false);
+
+  useEffect(() => {
+    setVariantFailed(false);
+  }, [charId, equipped.outfit, equipped.expression]);
+
   if (!rig) return null;
+
+  const resolvedBaseSrc = resolveCharacterStandeeAsset(charId, {
+    characterId: charId,
+    equipped,
+  });
+  const usingVariant = resolvedBaseSrc !== rig.baseBodyAsset && !variantFailed;
+  const baseSrc = usingVariant ? resolvedBaseSrc : rig.baseBodyAsset;
 
   const equippedEntries = Object.entries(equipped)
     .map(([slotKey, itemId]) => {
@@ -120,43 +134,102 @@ function PaperDollPreview({
     })
     .filter((entry): entry is { slot: CosmeticSlot; item: CosmeticItem } => Boolean(entry));
 
+  const mountEntry = equippedEntries.find((e) => e.slot === 'mount');
+  const mountAnchor = rig.anchors.mount;
+
   return (
     <div
       data-testid="wardrobe-doll-preview"
       className="relative mx-auto h-40 w-40 shrink-0 overflow-hidden rounded-2xl border-2 border-[#4A3525] bg-gradient-to-b from-[#FFF3C4] to-[#F5E6D3] shadow-inner sm:h-48 sm:w-48"
     >
-      {/* Base character standee */}
+      {/* Base character standee (uses native character_variant asset when available, with onError fallback) */}
       <img
-        src={rig.baseBodyAsset}
+        src={baseSrc}
         alt={CHARACTER_DISPLAY_NAMES[charId] ?? charId}
+        onError={() => {
+          if (usingVariant) setVariantFailed(true);
+        }}
         className="pointer-events-none absolute inset-0 z-[3] h-full w-full object-contain p-2"
       />
       {/* Rig-anchored cosmetic layers (strictly from CHARACTER_RIGS, zero hardcoded UI offsets) */}
-      {equippedEntries.map(({ slot, item }) => {
-        const anchor = rig.anchors[slot];
-        if (!anchor) return null;
-        const leftPct = (anchor.x / 256) * 100;
-        const topPct = (anchor.y / 256) * 100;
-        const sizePct =
-          (item.replacesBaseBody ? 58 : SLOT_PREVIEW_SIZE_PCT[slot]) * (anchor.scale ?? 1.0);
-        const rot = anchor.rotation ?? 0;
-        return (
-          <img
-            key={`${slot}-${item.id}`}
-            src={item.assetPath}
-            alt={item.name}
-            style={{
-              left: `${leftPct}%`,
-              top: `${topPct}%`,
-              width: `${sizePct}%`,
-              height: `${sizePct}%`,
-              zIndex: SLOT_PREVIEW_Z[slot],
-              transform: `translate(-50%, -50%) rotate(${rot}deg)`,
-            }}
-            className="pointer-events-none absolute object-contain"
-          />
-        );
-      })}
+      <div className="pointer-events-none absolute inset-0 p-2">
+        <div className="relative h-full w-full">
+          {mountEntry && mountAnchor && (mountEntry.item.contactShadow ?? true) && (
+            <div
+              aria-hidden="true"
+              style={{
+                left: `${(mountAnchor.x / 256) * 100}%`,
+                top: `${(rig.pivot.y / 256) * 100}%`,
+                width: '36%',
+                height: '8%',
+                zIndex: 2,
+                transform: 'translate(-50%, -50%)',
+                background: 'radial-gradient(ellipse at center, rgba(74,53,37,0.26) 0%, rgba(74,53,37,0) 75%)',
+              }}
+              className="pointer-events-none absolute rounded-full"
+            />
+          )}
+          {equippedEntries.map(({ slot, item }) => {
+            if (
+              item.renderMode === 'character_variant' &&
+              usingVariant &&
+              item.perCharacterAssets?.[charId] === resolvedBaseSrc
+            ) {
+              return null;
+            }
+
+            const anchor = rig.anchors[slot];
+            if (!anchor) return null;
+            const rot = anchor.rotation ?? 0;
+            const scale = (anchor.scale ?? 1.0) * (item.physicalScale ?? 1.0);
+            const ax = item.attachPoint?.x ?? 0.5;
+            const ay = item.attachPoint?.y ?? 0.5;
+
+            if (item.fullCanvas) {
+              const leftPct = 50 + ((anchor.x - 128) / 256) * 100;
+              const topPct = 50 + ((anchor.y - 128) / 256) * 100;
+              const sizePct = scale * 100;
+              return (
+                <img
+                  key={`${slot}-${item.id}`}
+                  src={item.assetPath}
+                  alt={item.name}
+                  style={{
+                    left: `${leftPct}%`,
+                    top: `${topPct}%`,
+                    width: `${sizePct}%`,
+                    height: `${sizePct}%`,
+                    zIndex: SLOT_PREVIEW_Z[slot],
+                    transform: `translate(-${ax * 100}%, -${ay * 100}%) rotate(${rot}deg)`,
+                  }}
+                  className="pointer-events-none absolute object-contain"
+                />
+              );
+            }
+
+            const leftPct = (anchor.x / 256) * 100;
+            const topPct = (anchor.y / 256) * 100;
+            const sizePct =
+              (item.replacesBaseBody ? 58 : SLOT_PREVIEW_SIZE_PCT[slot]) * scale;
+            return (
+              <img
+                key={`${slot}-${item.id}`}
+                src={item.assetPath}
+                alt={item.name}
+                style={{
+                  left: `${leftPct}%`,
+                  top: `${topPct}%`,
+                  width: `${sizePct}%`,
+                  height: `${sizePct}%`,
+                  zIndex: SLOT_PREVIEW_Z[slot],
+                  transform: `translate(-${ax * 100}%, -${ay * 100}%) rotate(${rot}deg)`,
+                }}
+                className="pointer-events-none absolute object-contain"
+              />
+            );
+          })}
+        </div>
+      </div>
       <div className="absolute bottom-1 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#FFF8EE]/95 px-2 py-0.5 text-xs font-black">
         {CHARACTER_DISPLAY_NAMES[charId] ?? charId}
       </div>
