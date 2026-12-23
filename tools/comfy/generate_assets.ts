@@ -453,6 +453,21 @@ function validateWorkflow(wf: WorkflowGraph, extraRequired: string[]): void {
   }
 }
 
+function resolveLoraStrength(bible: StyleBible, entry: BibleEntry): number {
+  const isCharacterOrCreature =
+    entry.mode === 'diecut_standee' ||
+    entry.key.startsWith('npc_') ||
+    entry.key.startsWith('cust_') ||
+    (entry.slot === 'pet_follower' && entry.key !== 'pet_paper_crane');
+  if (isCharacterOrCreature) {
+    return bible.fluxSettings.loraStrength;
+  }
+  // Inanimate objects, mounts, held props, board tokens, scenes, and tiles use 0.0
+  // (pure FLUX.1-dev with stylized 3D matte-vinyl prompting) so character-LoRA
+  // blind-box animal/humanoid biases can never intrude on props, frames, or icons.
+  return 0;
+}
+
 function buildLive3dWorkflow(
   template: WorkflowGraph,
   bible: StyleBible,
@@ -462,6 +477,7 @@ function buildLive3dWorkflow(
 ): WorkflowGraph {
   const wf = JSON.parse(JSON.stringify(template)) as WorkflowGraph;
   const { genW, genH } = resolveGenerationSize(entry);
+  const loraStrength = resolveLoraStrength(bible, entry);
 
   for (const node of Object.values(wf)) {
     if (!node.inputs) continue;
@@ -475,7 +491,7 @@ function buildLive3dWorkflow(
       node.inputs.vae_name = bible.fluxSettings.vae;
     } else if (node.class_type === 'LoraLoaderModelOnly') {
       node.inputs.lora_name = bible.fluxSettings.lora;
-      node.inputs.strength_model = bible.fluxSettings.loraStrength;
+      node.inputs.strength_model = loraStrength;
     } else if (node.class_type === 'CLIPTextEncode' && node.inputs.text === '__PROMPT__') {
       node.inputs.text = promptText;
     } else if (node.class_type === 'FluxGuidance') {
@@ -484,6 +500,11 @@ function buildLive3dWorkflow(
       node.inputs.width = genW;
       node.inputs.height = genH;
     } else if (node.class_type === 'KSampler') {
+      if (loraStrength <= 0) {
+        // Bypass LoraLoaderModelOnly completely for inanimate icons/objects so
+        // character-LoRA weights cannot bias the diffusion graph.
+        node.inputs.model = ['1', 0];
+      }
       node.inputs.seed = seed;
       node.inputs.steps = bible.fluxSettings.steps;
       node.inputs.sampler_name = bible.fluxSettings.sampler;

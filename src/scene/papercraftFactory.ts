@@ -500,6 +500,7 @@ function roundRect(
 
 export interface DieCutMeshOptions {
   assetKey: string;
+  texturePathOverride?: string;
   width: number;
   height: number;
   tiltX?: number;
@@ -520,6 +521,7 @@ export interface DieCutMeshOptions {
 export function createDieCutPapercraftMesh(opts: DieCutMeshOptions): THREE.Group {
   const {
     assetKey,
+    texturePathOverride,
     width,
     height,
     tiltX = -0.38,
@@ -603,8 +605,7 @@ export function createDieCutPapercraftMesh(opts: DieCutMeshOptions): THREE.Group
   coreMesh.castShadow = false;
   pivot.add(coreMesh);
 
-  // Load real WebP texture asynchronously and hot-swap onto front/back/core + dilated shadow depth
-  loadAssetTexture(assetKey, (tex) => {
+  const applyTexture = (tex: THREE.Texture, silKey: string) => {
     if (group.userData.__disposed) {
       return;
     }
@@ -616,7 +617,7 @@ export function createDieCutPapercraftMesh(opts: DieCutMeshOptions): THREE.Group
     coreMat.needsUpdate = true;
 
     if (castShadow) {
-      const silTex = getOrCreateDilatedSilhouetteTexture(assetKey, tex);
+      const silTex = getOrCreateDilatedSilhouetteTexture(silKey, tex);
       if (silTex) {
         backMesh.customDepthMaterial = new THREE.MeshDepthMaterial({
           depthPacking: THREE.RGBADepthPacking,
@@ -626,10 +627,43 @@ export function createDieCutPapercraftMesh(opts: DieCutMeshOptions): THREE.Group
       }
     }
 
-    fallbackTex.dispose();
-  });
+    if (!group.userData.__fallbackDisposed) {
+      group.userData.__fallbackDisposed = true;
+      fallbackTex.dispose();
+    }
+  };
+
+  group.userData.__applyStandeeTexture = applyTexture;
+
+  // Load real WebP texture asynchronously and hot-swap onto front/back/core + dilated shadow depth
+  if (texturePathOverride) {
+    loadPathTexture(texturePathOverride, (tex) => applyTexture(tex, texturePathOverride));
+  } else {
+    loadAssetTexture(assetKey, (tex) => applyTexture(tex, assetKey));
+  }
 
   return group;
+}
+
+/**
+ * Hot-swaps the standee texture on an existing die-cut standee group (or its child standee)
+ * so native Kontext expressions and outfits update live on the 3D diorama stage.
+ */
+export function updateDieCutStandeeTexturePath(root: THREE.Object3D, texturePath: string): void {
+  if (!texturePath) return;
+  const targets: Array<(tex: THREE.Texture, silKey: string) => void> = [];
+  root.traverse((obj) => {
+    const fn = obj.userData?.__applyStandeeTexture;
+    if (typeof fn === 'function') {
+      targets.push(fn as (tex: THREE.Texture, silKey: string) => void);
+    }
+  });
+  if (targets.length === 0) return;
+  loadPathTexture(texturePath, (tex) => {
+    for (const apply of targets) {
+      apply(tex, texturePath);
+    }
+  });
 }
 
 /**

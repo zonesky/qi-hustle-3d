@@ -57,7 +57,9 @@ export function compileLive3dPrompt(spec: Live3dPromptSpec): string {
         ? '3D cartoon stylized miniature tabletop diorama scene'
         : spec.category === 'tile_texture'
           ? 'flat top-down 3D stylized game texture tile'
-          : '3D cartoon stylized game prop figurine';
+          : spec.slot === 'pet_follower'
+            ? '3D cartoon stylized cute game companion creature'
+            : '3D stylized matte-vinyl game object icon, smooth clay-and-enamel 3D product render, crisp clean studio silhouette';
 
   const parts: string[] = [lead];
   if (spec.primaryMaterial) {
@@ -72,18 +74,18 @@ export function compileLive3dPrompt(spec: Live3dPromptSpec): string {
   } else if (spec.category === 'cosmetic_prop') {
     if (spec.slot === 'mount') {
       parts.push(
-        'viewed flat horizontally left-to-right from front-top 3/4 angle like a clean sturdy hoverboard platform, empty with no rider and no feet'
+        'viewed flat horizontally left-to-right from front-top 3/4 angle like a clean sturdy platform, completely empty top surface with zero rider, zero person, and zero feet'
       );
     } else if (spec.slot === 'held_prop') {
-      parts.push('standalone handheld game prop with clear grip handle, no hand, no arm');
+      parts.push('standalone handheld game prop object isolated alone');
     } else if (spec.slot === 'aura_back') {
-      parts.push('single cohesive connected halo backdrop prop, no detached floating pieces');
+      parts.push('single cohesive connected hollow circular halo ring frame with completely empty open center');
     } else if (spec.slot === 'pet_follower') {
       parts.push('cute stylized 3D chibi companion creature with expressive eyes');
     } else if (spec.slot === 'headgear') {
-      parts.push('standalone wearable headpiece prop only, no face, no head, no eyes');
+      parts.push('standalone wearable headpiece prop isolated alone');
     } else if (spec.slot === 'face_acc') {
-      parts.push('standalone wearable face accessory prop only, no face, no head, no skin');
+      parts.push('standalone flat wearable face patch accessory prop isolated alone');
     }
   }
 
@@ -97,7 +99,7 @@ export function compileLive3dPrompt(spec: Live3dPromptSpec): string {
 }
 
 export function compileKontextCastPrompt(subject: string): string {
-  return `Keep the exact same 3D cartoon figurine art style, identical 2.5-head chibi proportions, identical front-facing standing pose with empty hands relaxed at sides, identical studio lighting, and identical solid warm cream background. Transform this figurine into ${subject.trim()}. Crisp sharp focus from head to toe, no text.`;
+  return `Keep the exact same 3D cartoon figurine art style, identical 2.5-head chibi proportions, identical studio lighting, and identical solid warm cream background. Completely remove the girl's brown twin side hair buns, green leaf sprout clip, and green apron dress; transform this girl figurine into ${subject.trim()}. Crisp sharp focus from head to toe, no text.`;
 }
 
 export function compileKontextExpressionPrompt(subject: string): string {
@@ -155,7 +157,7 @@ function runSelfTest(): void {
         primaryMaterial: 'painted_wood',
         subject: 'blue-and-white Taiwanese slipper flying board',
       },
-      mustInclude: 'viewed flat horizontally left-to-right from front-top 3/4 angle like a clean sturdy hoverboard platform, empty with no rider and no feet',
+      mustInclude: 'viewed flat horizontally left-to-right from front-top 3/4 angle like a clean sturdy platform, completely empty top surface with zero rider, zero person, and zero feet',
     },
     {
       label: 'cosmetic_prop/held_prop',
@@ -165,7 +167,7 @@ function runSelfTest(): void {
         primaryMaterial: 'corrugated_cardboard',
         subject: 'miniature wooden chicken bento box',
       },
-      mustInclude: '3D cartoon stylized game prop figurine',
+      mustInclude: '3D stylized matte-vinyl game object icon',
     },
     {
       label: 'cosmetic_prop/pet_follower',
@@ -175,7 +177,7 @@ function runSelfTest(): void {
         primaryMaterial: 'wool_felt',
         subject: 'chubby calico lucky cat',
       },
-      mustInclude: '3D cartoon stylized game prop figurine',
+      mustInclude: '3D cartoon stylized cute game companion creature',
     },
     {
       label: 'board_token',
@@ -215,7 +217,7 @@ function runSelfTest(): void {
   }
 
   const kontextChecks: Array<[string, string, string]> = [
-    ['kontext_cast', compileKontextCastPrompt('Ahong tired Taiwanese delivery guy'), 'Transform this figurine into Ahong tired Taiwanese delivery guy'],
+    ['kontext_cast', compileKontextCastPrompt('Ahong tired Taiwanese delivery guy'), 'transform this girl figurine into Ahong tired Taiwanese delivery guy'],
     ['kontext_expression', compileKontextExpressionPrompt('sparkling starry eyes excited over tips'), 'Change ONLY the facial expression to sparkling starry eyes excited over tips'],
     ['kontext_outfit', compileKontextOutfitPrompt('green convenience store work apron'), 'Change ONLY the outfit into green convenience store work apron'],
     ['kontext_wear_headgear', compileKontextWearPrompt('green sprout plush hood', 'headgear'), "onto the top of the figurine's head"],
