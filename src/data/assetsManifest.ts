@@ -162,6 +162,12 @@ export const ASSET_MANIFEST: Record<string, AssetManifestEntry> = {
   diorama_lantern: { key: 'diorama_lantern', path: '/assets/diorama/diorama_lantern.webp', fallbackEmoji: '🏮', fallbackColor: '#E85D4A', status: 'approved', category: 'diorama' },
   diorama_title_cup: { key: 'diorama_title_cup', path: '/assets/diorama/diorama_title_cup.webp', fallbackEmoji: '🧋', fallbackColor: '#F4B942', status: 'approved', category: 'diorama' },
   diorama_counter_fg: { key: 'diorama_counter_fg', path: '/assets/papercraft/diorama/alley_counter_fg.webp', fallbackEmoji: '🪵', fallbackColor: '#C89B6E', status: 'approved', category: 'diorama' },
+  prop_gacha_machine: { key: 'prop_gacha_machine', path: '/assets/papercraft/diorama/prop_gacha_machine.webp', fallbackEmoji: '🎰', fallbackColor: '#E85D4A', status: 'approved', category: 'diorama' },
+  prop_race_board: { key: 'prop_race_board', path: '/assets/papercraft/diorama/prop_race_board.webp', fallbackEmoji: '📋', fallbackColor: '#B84A39', status: 'approved', category: 'diorama' },
+  prop_cash_register: { key: 'prop_cash_register', path: '/assets/papercraft/diorama/prop_cash_register.webp', fallbackEmoji: '🧾', fallbackColor: '#8C5E35', status: 'approved', category: 'diorama' },
+  tex_shop_floor: { key: 'tex_shop_floor', path: '/assets/papercraft/diorama/tex_shop_floor.webp', fallbackEmoji: '🧱', fallbackColor: '#D9C8B4', status: 'approved', category: 'diorama' },
+  tex_shop_counter_wood: { key: 'tex_shop_counter_wood', path: '/assets/papercraft/diorama/tex_shop_counter_wood.webp', fallbackEmoji: '🪵', fallbackColor: '#6B3222', status: 'approved', category: 'diorama' },
+  tex_shop_awning_stripe: { key: 'tex_shop_awning_stripe', path: '/assets/papercraft/diorama/tex_shop_awning_stripe.webp', fallbackEmoji: '⛺', fallbackColor: '#B84336', status: 'approved', category: 'diorama' },
 
   // 模組化盤面 Skin（4 款外框 ＋ 4 款內格紋理 — v1.9 Papercraft）
   skin_boba_king: { key: 'skin_boba_king', path: '/assets/papercraft/skins/skin_boba_king.webp', fallbackEmoji: '🧋', fallbackColor: '#C89B6E', status: 'approved', category: 'starter' },

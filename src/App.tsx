@@ -112,11 +112,11 @@ export function App() {
     useGameStore.getState().hydrateFromStorage();
   }, []);
 
-  // Responsive UI scale factor (1.0 on <=1440px so plaques stay <=22vw and mobile HUD fits 360px cleanly; ~1.08 on 1920px)
+  // Responsive UI scale factor: crisp legibility on FHD/QHD/ultrawide while keeping <=22vw plaque and compact 360px mobile HUD
   useEffect(() => {
     const updateUiScale = () => {
       const w = window.innerWidth;
-      const scale = w >= 1600 ? 1.08 : 1.0;
+      const scale = w >= 2200 ? 1.18 : w >= 1760 ? 1.08 : 1.0;
       document.documentElement.style.setProperty('--ui-scale', scale.toFixed(3));
     };
     updateUiScale();

@@ -237,7 +237,7 @@ export class DioramaVfxManager {
       });
     }
 
-    // Trash can flip-top lid & warm floor glow animation
+    // Recycle bucket gentle hover tilt & warm floor glow animation
     if (recycleLidPivot) {
       const openTarget = isDraggingOverRecycle ? 1 : 0;
       if (this.reducedMotion) {
@@ -246,7 +246,8 @@ export class DioramaVfxManager {
         this.recycleLidOpenProgress +=
           (openTarget - this.recycleLidOpenProgress) * Math.min(1, dt * 14);
       }
-      recycleLidPivot.rotation.x = -0.78 * this.recycleLidOpenProgress;
+      recycleLidPivot.rotation.z = Math.sin(elapsed * 10) * 0.08 * this.recycleLidOpenProgress;
+      recycleLidPivot.position.y = 0.055 + 0.09 * this.recycleLidOpenProgress;
     }
     if (recycleGlowRing) {
       const gMat = recycleGlowRing.material as THREE.MeshBasicMaterial;

@@ -63,58 +63,58 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
         >
           <div
             data-testid="hud-wooden-plaque"
-            className="flex min-h-[44px] flex-col justify-center rounded-xl border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-1.5 py-1 text-xs text-[#4A3525] shadow-[0_3px_0_#4A3525] md:min-h-[48px] md:rounded-2xl md:px-1.5 md:py-1 md:shadow-[0_4px_0_#4A3525] xl:px-2.5"
+            className="flex min-h-[44px] flex-col justify-center rounded-xl border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-1.5 py-1 text-xs text-[#4A3525] shadow-[0_3px_0_#4A3525] md:min-h-[48px] md:rounded-2xl md:px-1.5 md:py-1 md:shadow-[0_4px_0_#4A3525] xl:px-2.5 2xl:px-3.5 2xl:py-2"
           >
-            <div className="flex flex-nowrap items-center gap-1 xl:gap-1.5">
+            <div className="flex flex-nowrap items-center gap-1 xl:gap-1.5 2xl:gap-2">
               {/* Day & Chapter */}
-              <span className="shrink-0 text-xs font-black tracking-tight text-[#8C522B] tabular-nums md:text-base">
+              <span className="shrink-0 text-xs font-black tracking-tight text-[#8C522B] tabular-nums md:text-base 2xl:text-lg">
                 <span className="xl:hidden">D{day}</span>
                 <span className="hidden xl:inline">
                   {day > 7 ? `無盡D${day}` : `D${day}/7`}
                 </span>
               </span>
 
-              <span className="h-3.5 w-px shrink-0 bg-[#4A3525]/25" aria-hidden="true" />
+              <span className="h-3.5 w-px shrink-0 bg-[#4A3525]/25 2xl:h-4" aria-hidden="true" />
 
               {/* Steps */}
               <span
-                className="flex shrink-0 items-center gap-0.5 text-xs font-black tabular-nums md:text-base"
+                className="flex shrink-0 items-center gap-0.5 text-xs font-black tabular-nums md:text-base 2xl:text-lg"
                 data-testid="hud-steps"
                 title="剩餘步數"
               >
-                <Footprints className="h-3 w-3 text-[#8C5E35]" />
+                <Footprints className="h-3 w-3 text-[#8C5E35] 2xl:h-4 2xl:w-4" />
                 <span>{stepsLeft}</span>
               </span>
 
-              <span className="h-3.5 w-px shrink-0 bg-[#4A3525]/25" aria-hidden="true" />
+              <span className="h-3.5 w-px shrink-0 bg-[#4A3525]/25 2xl:h-4" aria-hidden="true" />
 
               {/* Gold */}
               <span
-                className="flex shrink-0 items-center gap-0.5 text-xs font-black tabular-nums md:text-base"
+                className="flex shrink-0 items-center gap-0.5 text-xs font-black tabular-nums md:text-base 2xl:text-lg"
                 data-testid="hud-gold"
                 title="金幣"
               >
-                <Coins className="h-3 w-3 text-[#C27832]" />
+                <Coins className="h-3 w-3 text-[#C27832] 2xl:h-4 2xl:w-4" />
                 <span>{shopGold}</span>
               </span>
 
-              <span className="h-3.5 w-px shrink-0 bg-[#4A3525]/25" aria-hidden="true" />
+              <span className="h-3.5 w-px shrink-0 bg-[#4A3525]/25 2xl:h-4" aria-hidden="true" />
 
               {/* Spirit Stone Progress */}
               <div
-                className="flex min-w-[44px] flex-col justify-center gap-0.5 xl:min-w-[68px]"
+                className="flex min-w-[44px] flex-col justify-center gap-0.5 xl:min-w-[66px] 2xl:min-w-[82px]"
                 title="靈石目標進度"
               >
-                <div className="flex items-center justify-between gap-0.5 text-xs leading-none font-black tabular-nums">
+                <div className="flex items-center justify-between gap-0.5 text-xs leading-none font-black tabular-nums 2xl:text-sm">
                   <span className="flex items-center gap-0.5">
-                    <Gem className="h-3 w-3 shrink-0 text-[#4A89B8]" />
-                    <span className="md:text-base md:leading-none">{formatCompactNumber(stageScore)}</span>
+                    <Gem className="h-3 w-3 shrink-0 text-[#4A89B8] 2xl:h-4 2xl:w-4" />
+                    <span className="md:text-base md:leading-none 2xl:text-lg">{formatCompactNumber(stageScore)}</span>
                   </span>
-                  <span className="text-xs font-bold text-[#4A3525]/70">
+                  <span className="text-xs font-bold text-[#4A3525]/75 2xl:text-sm">
                     /{formatCompactNumber(targetScore)}
                   </span>
                 </div>
-                <div className="h-1.5 w-full overflow-hidden rounded-full border border-[#4A3525]/40 bg-[#E8D5BE]">
+                <div className="h-1.5 w-full overflow-hidden rounded-full border border-[#4A3525]/40 bg-[#E8D5BE] 2xl:h-2">
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-[#F4B942] to-[#E85D4A] transition-all duration-300"
                     style={{ width: `${scorePct}%` }}
@@ -122,7 +122,7 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
                 </div>
               </div>
 
-              <span className="h-3.5 w-px shrink-0 bg-[#4A3525]/25" aria-hidden="true" />
+              <span className="h-3.5 w-px shrink-0 bg-[#4A3525]/25 2xl:h-4" aria-hidden="true" />
 
               {/* Fever Shaker Meter */}
               <button
@@ -131,7 +131,7 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
                   if (feverReady) activateFever();
                 }}
                 disabled={!feverReady}
-                className={`flex shrink-0 items-center gap-0.5 rounded-lg px-0.5 py-0.5 text-xs font-black tabular-nums transition-transform ${
+                className={`flex shrink-0 items-center gap-0.5 rounded-lg px-0.5 py-0.5 text-xs font-black tabular-nums transition-transform 2xl:px-1 2xl:text-base ${
                   isFeverActive
                     ? 'animate-pulse bg-[#E85D4A] text-[#FFF8EE]'
                     : feverReady
@@ -140,14 +140,14 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
                 }`}
                 title={feverReady ? '點擊開啟狂熱搖搖杯！' : '狂熱雪克條'}
               >
-                <Flame className="h-3 w-3 text-[#D96B27]" />
+                <Flame className="h-3 w-3 text-[#D96B27] 2xl:h-4 2xl:w-4" />
                 <span>{isFeverActive ? '狂熱!' : `${Math.min(100, Math.round(feverCharge))}%`}</span>
               </button>
             </div>
 
             {/* Integrated Secondary Row inside Desktop Wooden Plaque (Chapter + Season Bracket; zero extra floating bar) */}
             {bandCfg && (
-              <div className="mt-0.5 hidden items-center justify-between gap-1.5 border-t border-[#4A3525]/20 pt-0.5 text-xs md:flex">
+              <div className="mt-0.5 hidden items-center justify-between gap-1.5 border-t border-[#4A3525]/20 pt-0.5 text-xs md:flex 2xl:mt-1 2xl:pt-1 2xl:text-sm">
                 <span
                   data-testid="hud-chapter-label"
                   className="font-bold text-[#8C5E35] tabular-nums"
@@ -163,10 +163,10 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
                     audioManager.playSfx('sfx_ui_click');
                     setShowGachaDressing(true, 'tier');
                   }}
-                  className="inline-flex cursor-pointer items-center gap-0.5 font-black text-[#4A3525] tabular-nums hover:text-[#8C522B]"
+                  className="inline-flex cursor-pointer items-center gap-1 font-black text-[#4A3525] tabular-nums hover:text-[#8C522B]"
                   title="查看本季檔位與難度階級"
                 >
-                  <Calendar className="h-3 w-3 shrink-0 text-[#8C522B]" />
+                  <Calendar className="h-3 w-3 shrink-0 text-[#8C522B] 2xl:h-3.5 2xl:w-3.5" />
                   <span>
                     {bandCfg.shortName}・第{activeTier}階
                   </span>

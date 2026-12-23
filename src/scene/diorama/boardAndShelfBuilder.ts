@@ -105,8 +105,9 @@ export function rebuildBoardFrame(params: {
       const z = startZ + r * CELL_STEP;
 
       if (!cell || cell.terrain === 'VOID') {
-        // Crisp VOID cutout: tabletop shows through!
-        if (cell?.terrain === 'VOID' && (r + c) % 3 === 0) {
+        // Crisp VOID cutout: tabletop shows through! Keep bottom-right corner clear for mobile recycle bucket
+        const isBottomRightCorner = r === rows - 1 && c === cols - 1;
+        if (cell?.terrain === 'VOID' && !isBottomRightCorner && ((r === 0 && c === 0) || (r === rows - 1 && c === 0))) {
           const propKey =
             r === 0 ? 'board_ornament_lantern' : 'board_ornament_leaf';
           const prop = createDieCutPapercraftMesh({

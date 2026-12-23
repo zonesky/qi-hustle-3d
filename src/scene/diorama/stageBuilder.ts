@@ -12,6 +12,7 @@ import {
   createSoftDustTexture,
   createStoneFlagstoneTexture,
   createVignetteFloorTexture,
+  loadAssetTexture,
 } from '../papercraftFactory';
 
 export function setupDioramaLighting(scene: THREE.Scene): {
@@ -54,7 +55,7 @@ export const STAGE_METRICS = {
   boboWorldXDesktop: -2.54,
   boboWorldXMobile: -1.96,
   boboWorldZ: -4.26,
-  boboStandeeWidth: 1.78,
+  boboStandeeWidth: 2.02,
   boboStandeeHeight: 2.06,
   // standee_bobo.webp (1024x1024 diecut_standee): feet ~12.5% from bottom, waist ~44%, chin ~56%, crown ~86.5%
   boboFeetFrac: 0.125,
@@ -82,13 +83,21 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
   lanternGroups: THREE.Group[];
   dustPoints: THREE.Points;
 } {
-  // 1. Warm pale stone-tile / alley flagstone papercraft floor (high contrast vs stall & board)
+  // 1. Warm matte-vinyl clay cobblestone courtyard floor (Live-3D texture mapped seamlessly)
   const stoneTex = createStoneFlagstoneTexture();
   const floorGeo = new THREE.PlaneGeometry(58, 46);
   const floorMat = new THREE.MeshStandardMaterial({
     map: stoneTex,
-    roughness: 0.9,
+    roughness: 0.86,
     metalness: 0.02,
+  });
+  loadAssetTexture('tex_shop_floor', (tex) => {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(7.5, 6);
+    floorMat.map = tex;
+    floorMat.color.setHex(0xf3e8da);
+    floorMat.needsUpdate = true;
   });
   const floorMesh = new THREE.Mesh(floorGeo, floorMat);
   floorMesh.rotation.x = -Math.PI / 2;
@@ -240,14 +249,22 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
     }
   }
 
-  // 5. High-Contrast Two-Tone Miniature Tea Stall Counter (z = -3.92, tabletop top y = 0.84)
+  // 5. High-Contrast Two-Tone Miniature Tea Stall Counter (z = -3.92, tabletop top y = 0.84, Live-3D wood texture + rounded birch edge)
   const counterBaseMat = new THREE.MeshStandardMaterial({
-    color: 0x6b3222,
-    roughness: 0.72,
+    color: 0x7b402b,
+    roughness: 0.70,
+  });
+  loadAssetTexture('tex_shop_counter_wood', (tex) => {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(4, 1);
+    counterBaseMat.map = tex;
+    counterBaseMat.color.setHex(0xfff5e8);
+    counterBaseMat.needsUpdate = true;
   });
   const counterTopMat = new THREE.MeshStandardMaterial({
-    color: 0xecd5b1,
-    roughness: 0.65,
+    color: 0xf1dbc0,
+    roughness: 0.58,
   });
 
   const counterBase = new THREE.Mesh(new THREE.BoxGeometry(9.4, 0.72, 0.86), counterBaseMat);
@@ -256,28 +273,30 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
   counterBase.receiveShadow = true;
   shopStageGroup.add(counterBase);
 
-  // Vertical dark-walnut slat trim along front of counter
-  for (let sx = -4.2; sx <= 4.2; sx += 0.7) {
-    const slat = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.68, 0.06), darkTrimMat);
-    slat.position.set(sx, 0.36, -3.47);
-    shopStageGroup.add(slat);
-  }
-
-  // Cream/honey birch counter tabletop (top surface at y = 0.84, shallower back edge so Bobo stands closer)
+  // Cream/honey birch counter tabletop with soft rounded front edge roll
   const counterTop = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.12, 0.78), counterTopMat);
   counterTop.position.set(0, 0.78, -3.83);
   counterTop.castShadow = true;
   counterTop.receiveShadow = true;
   shopStageGroup.add(counterTop);
 
+  const counterFrontRoll = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.062, 0.062, 9.6, 12),
+    counterTopMat
+  );
+  counterFrontRoll.rotation.z = Math.PI / 2;
+  counterFrontRoll.position.set(0, 0.78, -3.44);
+  counterFrontRoll.castShadow = true;
+  shopStageGroup.add(counterFrontRoll);
+
   // Subtle dark trim lip under tabletop overhang
   const counterLip = new THREE.Mesh(new THREE.BoxGeometry(9.64, 0.045, 0.82), darkTrimMat);
   counterLip.position.set(0, 0.71, -3.83);
   shopStageGroup.add(counterLip);
 
-  // Wooden shopfront side posts
+  // Sculpted rounded wooden shopfront side pillars
   for (const x of [-4.35, 4.35]) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.92, 0.24), darkTrimMat);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.15, 2.92, 12), darkTrimMat);
     post.position.set(x, 1.46, -4.05);
     post.castShadow = true;
     shopStageGroup.add(post);
@@ -290,7 +309,7 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
   shopStageGroup.add(beam);
 
   // Hanging wooden signboard reading 巷口靈茶舖 (mounted cleanly below awning so it is never clipped)
-  const signFrame = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.62, 0.10), darkTrimMat);
+  const signFrame = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.62, 0.12), darkTrimMat);
   signFrame.position.set(0, STAGE_METRICS.signboardCenterY, STAGE_METRICS.signboardZ);
   signFrame.castShadow = true;
   shopStageGroup.add(signFrame);
@@ -299,21 +318,43 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
     new THREE.PlaneGeometry(2.28, 0.48),
     new THREE.MeshBasicMaterial({ map: createShopSignTexture() })
   );
-  signFace.position.set(0, STAGE_METRICS.signboardCenterY, STAGE_METRICS.signboardZ + 0.06);
+  signFace.position.set(0, STAGE_METRICS.signboardCenterY, STAGE_METRICS.signboardZ + 0.065);
   shopStageGroup.add(signFace);
 
-  // Crimson & cream striped cloth awning (compact overhang depth keeps Bobo's head 100% clear on both desktop & mobile!)
+  // Crimson & cream striped cloth awning with Live-3D woven fabric texture + sculpted scalloped valance
   const awningTex = createAwningStripeTexture();
-  const awning = new THREE.Mesh(
-    new THREE.BoxGeometry(9.3, 0.10, 0.60),
-    new THREE.MeshStandardMaterial({ map: awningTex, roughness: 0.8 })
-  );
+  const awningMat = new THREE.MeshStandardMaterial({ map: awningTex, roughness: 0.72 });
+  loadAssetTexture('tex_shop_awning_stripe', (tex) => {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(3, 1);
+    awningMat.map = tex;
+    awningMat.color.setHex(0xffffff);
+    awningMat.needsUpdate = true;
+  });
+  const awning = new THREE.Mesh(new THREE.BoxGeometry(9.3, 0.11, 0.60), awningMat);
   awning.position.set(0, 2.82, -3.78);
   awning.rotation.x = 0.18;
   awning.castShadow = true;
   shopStageGroup.add(awning);
 
-  // Layered 3D papercraft roof tiles above the shopfront beam
+  // Chunky rounded scalloped awning hem (soft matte-vinyl toy café valance)
+  const scallopRedMat = new THREE.MeshStandardMaterial({ color: 0xc24938, roughness: 0.68 });
+  const scallopCreamMat = new THREE.MeshStandardMaterial({ color: 0xfff5e4, roughness: 0.70 });
+  const scallopCount = 24;
+  const scallopStep = 9.2 / scallopCount;
+  for (let i = 0; i < scallopCount; i++) {
+    const sx = -4.6 + (i + 0.5) * scallopStep;
+    const scallop = new THREE.Mesh(
+      new THREE.CylinderGeometry(scallopStep * 0.46, scallopStep * 0.46, 0.08, 10),
+      i % 2 === 0 ? scallopRedMat : scallopCreamMat
+    );
+    scallop.rotation.x = Math.PI / 2;
+    scallop.position.set(sx, 2.79, -3.50);
+    shopStageGroup.add(scallop);
+  }
+
+  // Layered 3D rounded clay roof tiles above the shopfront beam
   for (let tier = 0; tier < 3; tier++) {
     const tileRow = new THREE.Mesh(
       new THREE.BoxGeometry(9.6 + tier * 0.15, 0.14, 0.58),
@@ -324,6 +365,13 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
     tileRow.castShadow = true;
     shopStageGroup.add(tileRow);
   }
+  const ridgeRoll = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.11, 0.11, 9.9, 12),
+    terracottaTileMat
+  );
+  ridgeRoll.rotation.z = Math.PI / 2;
+  ridgeRoll.position.set(0, 3.42, -4.92);
+  shopStageGroup.add(ridgeRoll);
 
   // Hanging swaying miniature lanterns
   const lanternGroups: THREE.Group[] = [];

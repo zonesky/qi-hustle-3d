@@ -1460,6 +1460,7 @@ async function main() {
       // --- Visual Polish 5-Breakpoint Layout Debug, cameraFocus & 100dvh Stability (Issue #20) ---
       const runVisualPolishCheck = async () => {
         const bpSpecs = [
+          { name: '2519x1307', width: 2519, height: 1307, dpr: 1, mobile: false },
           { name: '1920x1080', width: 1920, height: 1080, dpr: 1, mobile: false },
           { name: '1440x900', width: 1440, height: 900, dpr: 1, mobile: false },
           { name: '1024x768', width: 1024, height: 768, dpr: 1, mobile: false },
@@ -1645,11 +1646,12 @@ async function main() {
                       const ld = (window as unknown as {
                         __QI_LAYOUT_DEBUG__?: { boardRectVw: number; cameraFocus: string };
                       }).__QI_LAYOUT_DEBUG__;
-                      return Boolean(ld && ld.cameraFocus === 'board' && Math.abs(ld.boardRectVw - 60) < 3.5);
+                      return Boolean(ld && ld.cameraFocus === 'board' && ld.boardRectVw >= 57.5 && ld.boardRectVw <= 61.5);
                     },
-                    { timeout: 5000 }
+                    { timeout: 12000 }
                   )
                   .catch(() => {});
+                await p.waitForTimeout(250);
               } else {
                 await p.waitForTimeout(1600);
               }
@@ -1904,8 +1906,8 @@ async function main() {
             w.cupHudCheck.recycleBinInViewport &&
             w.cupHudCheck.noOverflow
         ) ||
-        // Visual Polish §5/§6/§8 quantitative assertions (with ±1.5pt tolerance per §3)
-        !(['1920x1080', '1440x900', '1024x768'] as const).every((k) => {
+        // Visual Polish §5/§6/§8 quantitative assertions (with ±1.5pt tolerance per §3, incl. ultrawide 2519x1307)
+        !(['2519x1307', '1920x1080', '1440x900', '1024x768'] as const).every((k) => {
           const b = visualPolishCheck.breakpoints[k];
           const sfMin = k === '1024x768' ? 24.5 : 28.5;
           return (

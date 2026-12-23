@@ -7,9 +7,9 @@ import {
   clearAndDisposeGroup,
   createCosmeticsOverlayGroup,
   createDieCutPapercraftMesh,
-  createWoodenStandBase,
   disposeObject3D,
   loadAssetTexture,
+  setTextureMaxAnisotropy,
   updateDieCutStandeeTexturePath,
 } from './papercraftFactory';
 import {
@@ -169,6 +169,7 @@ export class DioramaGameController {
         alpha: false,
       });
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
+      setTextureMaxAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
       this.renderer.setSize(width, height);
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -247,28 +248,28 @@ export class DioramaGameController {
 
     if (this.gachaMachineGroup) {
       if (this.isPortraitLayout) {
-        this.gachaMachineGroup.position.set(2.86, 0.0, -3.46);
-        this.gachaMachineGroup.scale.setScalar(0.72);
-        this.gachaMachineGroup.rotation.y = -0.28;
-        this.gachaMachineWorldPos.set(2.86, 3.32, -3.46);
+        this.gachaMachineGroup.position.set(2.92, 0.0, -3.02);
+        this.gachaMachineGroup.scale.setScalar(0.68);
+        this.gachaMachineGroup.rotation.y = -0.22;
+        this.gachaMachineWorldPos.set(2.92, 3.32, -3.02);
       } else {
-        this.gachaMachineGroup.position.set(3.26, 0.0, -3.50);
-        this.gachaMachineGroup.scale.setScalar(0.96);
-        this.gachaMachineGroup.rotation.y = -0.24;
-        this.gachaMachineWorldPos.set(3.26, 2.46, -3.50);
+        this.gachaMachineGroup.position.set(3.36, 0.0, -2.98);
+        this.gachaMachineGroup.scale.setScalar(0.92);
+        this.gachaMachineGroup.rotation.y = -0.18;
+        this.gachaMachineWorldPos.set(3.36, 2.02, -2.98);
       }
     }
     if (this.raceBoardGroup) {
       if (this.isPortraitLayout) {
-        this.raceBoardGroup.position.set(-3.45, 0.0, -3.32);
-        this.raceBoardGroup.scale.setScalar(0.60);
-        this.raceBoardGroup.rotation.y = 0.36;
-        this.raceBoardWorldPos.set(-3.45, 3.32, -3.32);
+        this.raceBoardGroup.position.set(-3.36, 0.0, -3.00);
+        this.raceBoardGroup.scale.setScalar(0.58);
+        this.raceBoardGroup.rotation.y = 0.28;
+        this.raceBoardWorldPos.set(-3.36, 3.32, -3.00);
       } else {
-        this.raceBoardGroup.position.set(-4.12, 0.0, -3.38);
+        this.raceBoardGroup.position.set(-4.06, 0.0, -2.98);
         this.raceBoardGroup.scale.setScalar(0.84);
-        this.raceBoardGroup.rotation.y = 0.34;
-        this.raceBoardWorldPos.set(-4.12, 2.16, -3.38);
+        this.raceBoardGroup.rotation.y = 0.24;
+        this.raceBoardWorldPos.set(-4.06, 1.88, -2.98);
       }
     }
     this.anchorsDirty = true;
@@ -415,16 +416,17 @@ export class DioramaGameController {
             const def = SPAWNERS_BY_ID[cell.itemId] ?? ITEMS_BY_ID[cell.itemId];
             if (def) {
               const isSpawner = Boolean(SPAWNERS_BY_ID[cell.itemId]);
-              const itemSize = isSpawner ? 0.72 : 0.66;
+              const itemSize = isSpawner ? 0.78 : 0.72;
               const itemMesh = createDieCutPapercraftMesh({
                 assetKey: def.assetKey,
                 width: itemSize,
                 height: itemSize,
-                tiltX: -0.42,
+                tiltX: -1.12,
                 label: def.name,
                 contactShadow: false,
               });
-              itemMesh.position.set(0, 0.025, CELL_SIZE * 0.16);
+              // Compensate 2.5D upright parallax so the item's visual center projects dead-center in its wooden cell
+              itemMesh.position.set(0, 0.024, CELL_SIZE * 0.49);
               itemMesh.userData = { cellCoord: { row: r, col: c } };
               vis.cellGroup.add(itemMesh);
               vis.itemGroup = itemMesh;
@@ -515,17 +517,15 @@ export class DioramaGameController {
         if (jId && i < maxJokerSlots) {
           const fig = new THREE.Group();
           fig.position.copy(slot.slotMesh.position);
-          fig.position.y = slot.slotMesh.position.y + 0.016;
-          const base = createWoodenStandBase(0.46, 0.32);
-          fig.add(base);
+          fig.position.y = slot.slotMesh.position.y + 0.012;
           const card = createDieCutPapercraftMesh({
             assetKey: jId,
-            width: 0.62,
-            height: 0.74,
+            width: 0.56,
+            height: 0.56,
             tiltX: -0.22,
             contactShadow: false,
           });
-          card.position.y = 0.05;
+          card.position.y = 0.0;
           fig.add(card);
           fig.userData = { jokerIndex: i };
           this.jokerShelfGroup.add(fig);
@@ -599,36 +599,35 @@ export class DioramaGameController {
 
       orders.slice(0, 3).forEach((order) => {
         const group = new THREE.Group();
-        const standBase = createWoodenStandBase(0.76, 0.44);
-        group.add(standBase);
 
         const charId = mapCustomerToCharacterId(order.customerId);
         const standeeKey = mapCustomerToStandeeKey(order.customerId);
         const standeeOverride = charId
           ? resolveCharacterStandeeAsset(charId, characterLoadouts?.[charId])
           : undefined;
+        const customerSize = this.isPortraitLayout ? 1.24 : 1.48;
         const standee = createDieCutPapercraftMesh({
           assetKey: standeeKey,
           texturePathOverride: standeeOverride,
-          width: 1.12,
-          height: 1.32,
+          width: customerSize,
+          height: customerSize,
           tiltX: -0.14,
           label: order.customerName,
-          contactShadow: false,
+          contactShadow: true,
         });
-        standee.position.y = 0.055;
+        standee.position.y = 0.0;
         group.add(standee);
 
         if (charId && characterLoadouts?.[charId]) {
           const cosmeticsOverlay = createCosmeticsOverlayGroup({
             characterId: charId,
             loadout: characterLoadouts[charId],
-            standeeWidth: 1.12,
-            standeeHeight: 1.32,
+            standeeWidth: customerSize,
+            standeeHeight: customerSize,
             tiltX: -0.14,
             suppressExpression: false,
           });
-          cosmeticsOverlay.position.y = 0.055;
+          cosmeticsOverlay.position.y = 0.0;
           group.add(cosmeticsOverlay);
         }
 
@@ -638,7 +637,7 @@ export class DioramaGameController {
         const ready = canFulfillOrder(board, order).canFulfill;
         this.customerMeshes.set(order.id, {
           group,
-          anchorWorld: new THREE.Vector3(0, 1.44, 0),
+          anchorWorld: new THREE.Vector3(0, this.isPortraitLayout ? 1.04 : 1.52, 0),
           ready,
           order,
         });
@@ -687,8 +686,8 @@ export class DioramaGameController {
       const slot = counterFrontSlots[idx] ?? counterFrontSlots[counterFrontSlots.length - 1];
       cust.group.position.set(slot.x, 0.01, slot.z);
       cust.group.rotation.y = slot.rotY;
-      // Anchor order bubble cleanly 6-16px above each customer's head crown (y = 0.055 + 1.32*0.865 ≈ 1.20)
-      cust.anchorWorld.set(slot.x, 1.32, slot.z);
+      // Anchor order bubble cleanly above each customer's head crown without touching Bobo on narrow 360px portrait screens
+      cust.anchorWorld.set(slot.x, this.isPortraitLayout ? 1.12 : 1.38, slot.z);
       idx++;
     });
     this.anchorsDirty = true;
@@ -767,22 +766,29 @@ export class DioramaGameController {
     this.camera.updateProjectionMatrix();
 
     const bounds = this.getBoardOuterWorldBounds();
-    const targetBoardVw = isPortrait ? 94.0 : 60.0;
     const targetBottomDvh = isPortrait ? 4.2 : 3.0;
+    let targetBoardVw = isPortrait
+      ? 94.0
+      : aspect > 1.82
+      ? THREE.MathUtils.lerp(60.0, 58.2, THREE.MathUtils.clamp((aspect - 1.82) / 0.45, 0, 1))
+      : 60.0;
 
     let pitchDeg: number;
     if (isPortrait) {
-      pitchDeg = 44.5;
-    } else {
-      // Smoothly adapt pitch by aspect ratio so desktop storefront lands dead-center in 30-34dvh with signboard & awning unclipped
+      pitchDeg = 42.5;
+    } else if (aspect <= 1.78) {
+      // Smoothly adapt pitch by aspect ratio so desktop storefront lands cleanly in 30-34dvh with roof/awning unclipped
       const tAspect = THREE.MathUtils.clamp((aspect - 1.0) / (1.78 - 1.0), 0, 1);
-      pitchDeg = THREE.MathUtils.lerp(38.0, 33.8, tAspect);
+      pitchDeg = THREE.MathUtils.lerp(38.0, 33.4, tAspect);
+    } else {
+      // Ultrawide / wide-browser windows (>16:9, e.g. 2519x1307 or 1080p with Chrome toolbars):
+      // gently lower pitch so the full shopfront roof & striped awning stay 100% unclipped at the top edge
+      const tWide = THREE.MathUtils.clamp((aspect - 1.78) / 0.52, 0, 1);
+      pitchDeg = THREE.MathUtils.lerp(33.4, 27.2, tWide);
     }
 
-    const pitchRad = THREE.MathUtils.degToRad(pitchDeg);
-    const targetFrac = targetBoardVw / 100;
-    const targetBottomNdcY = -1 + (targetBottomDvh / 100) * 2;
     const lookY = isPortrait ? 0.36 : 0.45;
+    const targetBottomNdcY = -1 + (targetBottomDvh / 100) * 2;
 
     const testCorners = [
       new THREE.Vector3(bounds.leftX, bounds.y, bounds.topZ),
@@ -794,55 +800,79 @@ export class DioramaGameController {
     ];
 
     const projTmp = new THREE.Vector3();
-    const measureBoardAt = (d: number, lz: number) => {
-      this.camera.position.set(0, lookY + d * Math.sin(pitchRad), lz + d * Math.cos(pitchRad));
-      this.camera.lookAt(0, lookY, lz);
-      this.camera.updateMatrixWorld(true);
-      this.camera.matrixWorldInverse.copy(this.camera.matrixWorld).invert();
-      let minX = Infinity;
-      let maxX = -Infinity;
-      let minY = Infinity;
-      for (const pt of testCorners) {
-        projTmp.copy(pt).project(this.camera);
-        if (projTmp.x < minX) minX = projTmp.x;
-        if (projTmp.x > maxX) maxX = projTmp.x;
-        if (projTmp.y < minY) minY = projTmp.y;
-      }
-      return { widthFrac: (maxX - minX) / 2, minY };
-    };
+    const roofCheckPt = new THREE.Vector3(0, STAGE_METRICS.roofTopY, -4.45);
 
-    // Monotonic nested binary search (zero oscillation, exact convergence to ±0.05vw / ±0.05dvh)
-    let distLo = 6.0;
-    let distHi = 40.0;
-    let bestDist = 14.0;
-    let bestLookZ = -0.5;
+    const solveForPitch = (pDeg: number, boardVw: number) => {
+      const pRad = THREE.MathUtils.degToRad(pDeg);
+      const tFrac = boardVw / 100;
+      const measureBoardAt = (d: number, lz: number) => {
+        this.camera.position.set(0, lookY + d * Math.sin(pRad), lz + d * Math.cos(pRad));
+        this.camera.lookAt(0, lookY, lz);
+        this.camera.updateMatrixWorld(true);
+        this.camera.matrixWorldInverse.copy(this.camera.matrixWorld).invert();
+        let minX = Infinity;
+        let maxX = -Infinity;
+        let minY = Infinity;
+        for (const pt of testCorners) {
+          projTmp.copy(pt).project(this.camera);
+          if (projTmp.x < minX) minX = projTmp.x;
+          if (projTmp.x > maxX) maxX = projTmp.x;
+          if (projTmp.y < minY) minY = projTmp.y;
+        }
+        return { widthFrac: (maxX - minX) / 2, minY };
+      };
 
-    for (let dIter = 0; dIter < 14; dIter++) {
-      const midDist = (distLo + distHi) / 2;
-      // For this distance, binary search lookZ so board bottom sits right at targetBottomNdcY.
-      // Larger lookZ shifts board UP on screen (increases minY); smaller lookZ shifts board DOWN (decreases minY).
-      let lzLo = -6.0;
-      let lzHi = 4.5;
-      let curLz = 0.0;
-      let curM = measureBoardAt(midDist, curLz);
-      for (let zIter = 0; zIter < 12; zIter++) {
-        curLz = (lzLo + lzHi) / 2;
-        curM = measureBoardAt(midDist, curLz);
-        if (curM.minY < targetBottomNdcY) {
-          lzLo = curLz;
+      // Monotonic nested binary search (zero oscillation, exact convergence to ±0.05vw / ±0.05dvh)
+      let distLo = 6.0;
+      let distHi = 40.0;
+      let bDist = 14.0;
+      let bLookZ = -0.5;
+
+      for (let dIter = 0; dIter < 14; dIter++) {
+        const midDist = (distLo + distHi) / 2;
+        let lzLo = -6.0;
+        let lzHi = 4.5;
+        let curLz = 0.0;
+        let curM = measureBoardAt(midDist, curLz);
+        for (let zIter = 0; zIter < 12; zIter++) {
+          curLz = (lzLo + lzHi) / 2;
+          curM = measureBoardAt(midDist, curLz);
+          if (curM.minY < targetBottomNdcY) {
+            lzLo = curLz;
+          } else {
+            lzHi = curLz;
+          }
+        }
+        bDist = midDist;
+        bLookZ = curLz;
+        if (curM.widthFrac > tFrac) {
+          distLo = midDist;
         } else {
-          lzHi = curLz;
+          distHi = midDist;
         }
       }
-      bestDist = midDist;
-      bestLookZ = curLz;
-      // Larger dist shrinks widthFrac; smaller dist enlarges widthFrac
-      if (curM.widthFrac > targetFrac) {
-        distLo = midDist;
-      } else {
-        distHi = midDist;
+
+      // Evaluate roof-top NDC Y at solved pose
+      this.camera.position.set(0, lookY + bDist * Math.sin(pRad), bLookZ + bDist * Math.cos(pRad));
+      this.camera.lookAt(0, lookY, bLookZ);
+      this.camera.updateMatrixWorld(true);
+      this.camera.matrixWorldInverse.copy(this.camera.matrixWorld).invert();
+      const roofNdcY = projTmp.copy(roofCheckPt).project(this.camera).y;
+      return { bestDist: bDist, bestLookZ: bLookZ, pitchRad: pRad, roofNdcY };
+    };
+
+    let solved = solveForPitch(pitchDeg, targetBoardVw);
+
+    // Roof-Top Visibility Guard on desktop/ultrawide: prevent roof & striped awning from clipping off the top edge
+    if (!isPortrait && solved.roofNdcY > 0.96) {
+      for (let step = 0; step < 6 && solved.roofNdcY > 0.96; step++) {
+        pitchDeg = Math.max(24.5, pitchDeg - 1.4);
+        targetBoardVw = Math.max(58.0, targetBoardVw - 0.35);
+        solved = solveForPitch(pitchDeg, targetBoardVw);
       }
     }
+
+    const { bestDist, bestLookZ, pitchRad } = solved;
 
     this.baseCamPos.set(
       0,

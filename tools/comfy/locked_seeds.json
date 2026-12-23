@@ -214,7 +214,13 @@
     "standee_danny__expr_deadpan_shift": 232243244,
     "standee_danny__expr_sparkle_tips": 685533291,
     "standee_danny__expr_blush_tipsy": 565921700,
-    "standee_danny__outfit_convenience_apron": 781379057
+    "standee_danny__outfit_convenience_apron": 781379057,
+    "prop_gacha_machine": 615415660,
+    "prop_race_board": 780799029,
+    "prop_cash_register": 330932158,
+    "tex_shop_floor": 96522921,
+    "tex_shop_counter_wood": 510568979,
+    "tex_shop_awning_stripe": 599875582
   },
   "version": "3.0.0"
 }

@@ -1,12 +1,25 @@
 import * as THREE from 'three';
 import { getAssetEntry, shouldRenderRealAsset } from '../data/assetsManifest';
-import { CHARACTER_RIGS, COSMETIC_ITEMS_BY_ID } from '../data/gacha';
+import { CHARACTER_RIGS, COSMETIC_ITEMS_BY_ID, COSMETIC_SLOT_SIZE_RATIO } from '../data/gacha';
 import type { CharacterLoadout, CosmeticSlot } from '../types/cosmetics';
 
 const textureCache = new Map<string, THREE.Texture>();
 const silhouetteCache = new Map<string, THREE.CanvasTexture>();
 const pendingLoads = new Map<string, Promise<THREE.Texture | null>>();
 const textureLoader = new THREE.TextureLoader();
+let textureMaxAnisotropy = 8;
+
+export function setTextureMaxAnisotropy(maxAniso: number): void {
+  textureMaxAnisotropy = Math.max(1, Math.min(16, Math.floor(maxAniso)));
+  for (const tex of textureCache.values()) {
+    tex.anisotropy = textureMaxAnisotropy;
+    tex.needsUpdate = true;
+  }
+  for (const tex of cosmeticTextureCache.values()) {
+    tex.anisotropy = textureMaxAnisotropy;
+    tex.needsUpdate = true;
+  }
+}
 
 export function loadAssetTexture(
   assetKey: string,
@@ -29,7 +42,10 @@ export function loadAssetTexture(
         entry.path,
         (tex) => {
           tex.colorSpace = THREE.SRGBColorSpace;
-          tex.anisotropy = 8;
+          tex.anisotropy = textureMaxAnisotropy;
+          tex.minFilter = THREE.LinearMipmapLinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+          tex.generateMipmaps = true;
           tex.needsUpdate = true;
           textureCache.set(entry.path, tex);
           resolve(tex);
@@ -67,7 +83,10 @@ export function loadPathTexture(
         path,
         (tex) => {
           tex.colorSpace = THREE.SRGBColorSpace;
-          tex.anisotropy = 8;
+          tex.anisotropy = textureMaxAnisotropy;
+          tex.minFilter = THREE.LinearMipmapLinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+          tex.generateMipmaps = true;
           tex.needsUpdate = true;
           textureCache.set(path, tex);
           resolve(tex);
@@ -192,23 +211,47 @@ export function createShopSignTexture(): THREE.CanvasTexture {
 
   const drawSign = () => {
     if (!ctx) return;
-    // Warm cream-parchment plaque
-    ctx.fillStyle = '#FBF1DF';
+    // Warm handcrafted matte-vinyl wooden plaque background with soft top-to-bottom lighting
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, 160);
+    bgGrad.addColorStop(0, '#FFF9EE');
+    bgGrad.addColorStop(0.65, '#F8EBD4');
+    bgGrad.addColorStop(1, '#EAD4B2');
+    ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, 512, 160);
 
-    // Double ink border
-    ctx.strokeStyle = '#4A3525';
+    // Soft carved rounded inner molding frame
+    const drawRoundRect = (x: number, y: number, w: number, h: number, r: number) => {
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, r);
+    };
+    ctx.strokeStyle = '#5A3A26';
     ctx.lineWidth = 10;
-    ctx.strokeRect(8, 8, 496, 144);
-    ctx.strokeStyle = '#B94332';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(18, 18, 476, 124);
+    drawRoundRect(8, 8, 496, 144, 18);
+    ctx.stroke();
 
-    // Title calligraphy
-    ctx.fillStyle = '#4A3525';
+    ctx.strokeStyle = '#C8553D';
+    ctx.lineWidth = 3.5;
+    drawRoundRect(20, 20, 472, 120, 12);
+    ctx.stroke();
+
+    // Brass corner studs matching miniature vinyl toy aesthetic
+    for (const [cx, cy] of [[34, 34], [478, 34], [34, 126], [478, 126]]) {
+      ctx.fillStyle = '#E6B24C';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#5A3A26';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    // Soft warm emboss + crisp calligraphy
     ctx.font = '900 62px "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Heiti TC", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(255, 250, 240, 0.85)';
+    ctx.fillText('巷口靈茶舖', 256, 85);
+    ctx.fillStyle = '#4A3525';
     ctx.fillText('巷口靈茶舖', 256, 82);
   };
 
@@ -723,8 +766,8 @@ export function createWoodenStandBase(width: number, depth: number): THREE.Mesh 
 }
 
 /**
- * Pure 3D miniature papercraft pedal/flip-lid trash can.
- * Returns the root group plus the hinged `lidPivot` and floor `glowRing` for hover animations.
+ * Unified Live-3D Matte-Vinyl miniature recycle bucket (`ui_recycle_tray.webp`)
+ * mounted on a warm wooden stand with animated hover-tilt pivot & golden floor glow ring.
  */
 export function createPapercraftTrashCan(): {
   group: THREE.Group;
@@ -733,128 +776,31 @@ export function createPapercraftTrashCan(): {
 } {
   const group = new THREE.Group();
 
-  const bodyMat = new THREE.MeshStandardMaterial({
-    color: 0xb84032,
-    roughness: 0.68,
-    metalness: 0.04,
-  });
-  const trimMat = new THREE.MeshStandardMaterial({
-    color: 0x4a3525,
-    roughness: 0.78,
-  });
-  const lidMat = new THREE.MeshStandardMaterial({
-    color: 0xd65a47,
-    roughness: 0.62,
-    metalness: 0.05,
-  });
-  const creamMat = new THREE.MeshStandardMaterial({
-    color: 0xf7ecd8,
-    roughness: 0.72,
-  });
-  const brassMat = new THREE.MeshStandardMaterial({
-    color: 0xd8a852,
-    roughness: 0.42,
-    metalness: 0.35,
-  });
-  const jadeMat = new THREE.MeshStandardMaterial({
-    color: 0x4c9a72,
-    roughness: 0.6,
-  });
-
-  // Base foot rim
-  const baseRim = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.38, 0.07, 10), trimMat);
-  baseRim.position.y = 0.035;
-  baseRim.castShadow = true;
-  baseRim.receiveShadow = true;
-  group.add(baseRim);
-
-  // Tapered 10-sided papercraft body
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.43, 0.34, 0.68, 10), bodyMat);
-  body.position.y = 0.40;
-  body.castShadow = true;
-  body.receiveShadow = true;
-  group.add(body);
-
-  // Subtle vertical ribbed slats around the bin
-  for (let i = 0; i < 6; i++) {
-    const angle = (i / 6) * Math.PI * 2 + Math.PI / 6;
-    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.56, 0.04), trimMat);
-    rib.position.set(Math.sin(angle) * 0.38, 0.40, Math.cos(angle) * 0.38);
-    rib.rotation.y = angle;
-    rib.rotation.x = -0.12;
-    group.add(rib);
-  }
-
-  // Upper collar rim
-  const upperRim = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.44, 0.06, 10), trimMat);
-  upperRim.position.y = 0.74;
-  upperRim.castShadow = true;
-  group.add(upperRim);
-
-  // Dark inner cavity visible when lid swings open
-  const innerHole = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.38, 0.36, 0.04, 10),
-    new THREE.MeshStandardMaterial({ color: 0x2a1c14, roughness: 0.95 })
-  );
-  innerHole.position.y = 0.755;
-  group.add(innerHole);
-
-  // Small front recycle emblem plaque (+Z face)
-  const emblemBack = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.03, 12), creamMat);
-  emblemBack.rotation.x = Math.PI / 2 - 0.12;
-  emblemBack.position.set(0, 0.42, 0.39);
-  group.add(emblemBack);
-
-  // Three-bar recycle triangle emblem on the plaque
-  for (let i = 0; i < 3; i++) {
-    const a = (i * Math.PI * 2) / 3;
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.025, 0.02), jadeMat);
-    bar.position.set(Math.sin(a) * 0.038, 0.42 + Math.cos(a) * 0.038, 0.412);
-    bar.rotation.z = -a;
-    group.add(bar);
-  }
-
-  // Front foot pedal
-  const pedalArm = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.03, 0.14), trimMat);
-  pedalArm.position.set(0, 0.04, 0.41);
-  group.add(pedalArm);
-
-  const pedalPad = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.035, 0.11), brassMat);
-  pedalPad.position.set(0, 0.055, 0.48);
-  pedalPad.castShadow = true;
-  group.add(pedalPad);
-
-  // Hinged flip-top lid (pivot at back-top rim z = -0.42)
   const lidPivot = new THREE.Group();
-  lidPivot.position.set(0, 0.77, -0.42);
+  lidPivot.position.set(0, 0.0, 0);
 
-  const lidDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.37, 0.47, 0.10, 10), lidMat);
-  lidDisc.position.set(0, 0.05, 0.42);
-  lidDisc.castShadow = true;
-  lidPivot.add(lidDisc);
-
-  const lidCap = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.35, 0.045, 10), creamMat);
-  lidCap.position.set(0, 0.11, 0.42);
-  lidCap.castShadow = true;
-  lidPivot.add(lidCap);
-
-  // Top handle arch
-  const handleLeft = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.07, 0.04), trimMat);
-  handleLeft.position.set(-0.09, 0.15, 0.42);
-  lidPivot.add(handleLeft);
-  const handleRight = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.07, 0.04), trimMat);
-  handleRight.position.set(0.09, 0.15, 0.42);
-  lidPivot.add(handleRight);
-  const handleBar = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.038, 0.05), trimMat);
-  handleBar.position.set(0, 0.18, 0.42);
-  handleBar.castShadow = true;
-  lidPivot.add(handleBar);
-
+  const bucketStandee = createDieCutPapercraftMesh({
+    assetKey: 'ui_recycle_tray',
+    width: 1.12,
+    height: 1.12,
+    tiltX: -0.22,
+    label: '回收盆',
+    contactShadow: true,
+  });
+  lidPivot.add(bucketStandee);
   group.add(lidPivot);
+
+  // Invisible generous hit-volume cylinder so dragging items onto the bucket feels effortless
+  const hitProxy = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.52, 0.48, 0.96, 12),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+  );
+  hitProxy.position.y = 0.50;
+  group.add(hitProxy);
 
   // Warm floor highlight glow ring (shown on drag hover)
   const glowRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.42, 0.60, 24),
+    new THREE.RingGeometry(0.44, 0.64, 28),
     new THREE.MeshBasicMaterial({
       color: 0xffd24c,
       transparent: true,
@@ -871,82 +817,19 @@ export function createPapercraftTrashCan(): {
 }
 
 /**
- * Miniature 3D vintage papercraft cash register for Bobo's ordering counter.
+ * Unified Live-3D Matte-Vinyl vintage tea shop cash register (`prop_cash_register.webp`).
  */
 export function createPapercraftCashRegister(): THREE.Group {
   const group = new THREE.Group();
-
-  const woodMat = new THREE.MeshStandardMaterial({ color: 0x6b3b28, roughness: 0.72 });
-  const creamMat = new THREE.MeshStandardMaterial({ color: 0xf4e3c8, roughness: 0.65 });
-  const brassMat = new THREE.MeshStandardMaterial({
-    color: 0xd9a74a,
-    roughness: 0.4,
-    metalness: 0.35,
+  const standee = createDieCutPapercraftMesh({
+    assetKey: 'prop_cash_register',
+    width: 0.92,
+    height: 0.86,
+    tiltX: -0.14,
+    label: '收銀機',
+    contactShadow: true,
   });
-  const keyMat = new THREE.MeshStandardMaterial({ color: 0xfff8ee, roughness: 0.55 });
-  const accentKeyMat = new THREE.MeshStandardMaterial({ color: 0xe85d4a, roughness: 0.55 });
-
-  // Cash drawer base
-  const drawerBase = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.18, 0.56), woodMat);
-  drawerBase.position.y = 0.09;
-  drawerBase.castShadow = true;
-  drawerBase.receiveShadow = true;
-  group.add(drawerBase);
-
-  // Brass drawer handle
-  const handle = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.035, 0.05), brassMat);
-  handle.position.set(0, 0.09, 0.295);
-  group.add(handle);
-
-  // Upper register housing
-  const upperBody = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.28, 0.36), creamMat);
-  upperBody.position.set(0, 0.32, -0.06);
-  upperBody.castShadow = true;
-  group.add(upperBody);
-
-  // Dark walnut side trim
-  const trimBand = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.05, 0.38), woodMat);
-  trimBand.position.set(0, 0.45, -0.06);
-  group.add(trimBand);
-
-  // Angled front keypad ramp
-  const keypadSlope = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.08, 0.24), woodMat);
-  keypadSlope.position.set(0, 0.22, 0.15);
-  keypadSlope.rotation.x = 0.42;
-  keypadSlope.castShadow = true;
-  group.add(keypadSlope);
-
-  // Tiny keypad buttons (2 rows x 4 cols)
-  for (let row = 0; row < 2; row++) {
-    for (let col = 0; col < 4; col++) {
-      const btn = new THREE.Mesh(
-        new THREE.BoxGeometry(0.085, 0.032, 0.065),
-        row === 0 && col === 3 ? accentKeyMat : keyMat
-      );
-      btn.position.set(
-        -0.165 + col * 0.11,
-        0.265 + (1 - row) * 0.03,
-        0.105 + row * 0.085
-      );
-      btn.rotation.x = 0.42;
-      group.add(btn);
-    }
-  }
-
-  // Popped-up vintage display flag
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.20, 8), brassMat);
-  stem.position.set(0.14, 0.56, -0.08);
-  group.add(stem);
-
-  const flag = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.035), brassMat);
-  flag.position.set(0.14, 0.67, -0.08);
-  flag.castShadow = true;
-  group.add(flag);
-
-  const flagFace = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.10, 0.042), creamMat);
-  flagFace.position.set(0.14, 0.67, -0.08);
-  group.add(flagFace);
-
+  group.add(standee);
   return group;
 }
 
@@ -1172,37 +1055,29 @@ function getCosmeticTexture(assetPath: string): THREE.Texture {
   if (existing) return existing;
   const tex = cosmeticTextureLoader.load(assetPath);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.minFilter = THREE.LinearFilter;
+  tex.anisotropy = textureMaxAnisotropy;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
   cosmeticTextureCache.set(assetPath, tex);
   return tex;
 }
 
 const SLOT_Z_OFFSET: Record<CosmeticSlot, number> = {
-  mount: -0.045,
-  aura_back: -0.032,
-  outfit: 0.045,
-  expression: 0.055,
-  face_acc: 0.065,
-  headgear: 0.075,
-  held_prop: 0.085,
-  pet_follower: 0.095,
-};
-
-const SLOT_BASE_SIZE_RATIO: Record<CosmeticSlot, number> = {
-  mount: 0.72,
-  aura_back: 0.92,
-  outfit: 0.62,
-  expression: 0.36,
-  face_acc: 0.34,
-  headgear: 0.56,
-  held_prop: 0.48,
-  pet_follower: 0.48,
+  mount: -0.048,
+  aura_back: -0.036,
+  outfit: 0.038,
+  expression: 0.042,
+  face_acc: 0.046,
+  headgear: 0.052,
+  held_prop: 0.058,
+  pet_follower: 0.064,
 };
 
 /**
- * Builds a 3D papercraft cosmetic layer group aligned strictly to `CHARACTER_RIGS[charId]`
- * so equipped wardrobe items reflect live on 3D standees (§4.9, §9-5).
+ * Builds a 3D papercraft cosmetic layer group aligned strictly 1:1 to `CHARACTER_RIGS[charId]`
+ * and sharing the exact same `pivot.rotation.x = tiltX` & `COSMETIC_SLOT_SIZE_RATIO` as the
+ * 2D Wardrobe Preview so equipped items match identically with zero parallax drift (§4.9, §9-5).
  */
 export function createCosmeticsOverlayGroup(params: {
   characterId: string;
@@ -1225,6 +1100,10 @@ export function createCosmeticsOverlayGroup(params: {
   const rig = CHARACTER_RIGS[characterId];
   if (!rig || !loadout) return group;
 
+  const pivot = new THREE.Group();
+  pivot.rotation.x = tiltX;
+  group.add(pivot);
+
   for (const [slotKey, itemId] of Object.entries(loadout.equipped)) {
     if (!itemId) continue;
     const slot = slotKey as CosmeticSlot;
@@ -1241,34 +1120,20 @@ export function createCosmeticsOverlayGroup(params: {
     const scale = (anchor.scale ?? 1.0) * (item.physicalScale ?? 1.0);
     const ax = item.attachPoint?.x ?? 0.5;
     const ay = item.attachPoint?.y ?? 0.5;
+    const layerZ = item.renderBehind ? -0.026 : SLOT_Z_OFFSET[slot];
 
-    if (item.fullCanvas) {
-      const planeW = standeeWidth * scale;
-      const planeH = standeeHeight * scale;
-      const mat = new THREE.MeshBasicMaterial({
-        map: tex,
-        transparent: true,
-        alphaTest: 0.05,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      });
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(planeW, planeH), mat);
-      mesh.position.set(
-        ((anchor.x - 128) / 256) * standeeWidth + (0.5 - ax) * planeW,
-        standeeHeight * 0.5 + ((128 - anchor.y) / 256) * standeeHeight + (ay - 0.5) * planeH,
-        SLOT_Z_OFFSET[slot]
-      );
-      mesh.rotation.x = tiltX;
-      if (anchor.rotation) {
-        mesh.rotation.z = -(anchor.rotation * Math.PI) / 180;
-      }
-      group.add(mesh);
-      continue;
-    }
+    const effX = anchor.x + (item.anchorOffset?.x ?? 0);
+    const effY = anchor.y + (item.anchorOffset?.y ?? 0);
+    const anchorWorldX = ((effX - 128) / 256) * standeeWidth;
+    const anchorWorldY = ((256 - effY) / 256) * standeeHeight;
 
-    const baseRatio = item.replacesBaseBody ? 0.72 : SLOT_BASE_SIZE_RATIO[slot];
+    const baseRatio = item.fullCanvas
+      ? 1.0
+      : item.replacesBaseBody
+      ? 0.58
+      : COSMETIC_SLOT_SIZE_RATIO[slot];
     const planeW = standeeWidth * baseRatio * scale;
-    const planeH = planeW;
+    const planeH = standeeHeight * baseRatio * scale;
 
     const mat = new THREE.MeshBasicMaterial({
       map: tex,
@@ -1278,32 +1143,27 @@ export function createCosmeticsOverlayGroup(params: {
       depthWrite: false,
     });
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(planeW, planeH), mat);
-
-    const normX = (anchor.x - rig.pivot.x) / 256;
-    const normY = (rig.pivot.y - anchor.y) / rig.pivot.y;
-    const posX = normX * standeeWidth + (0.5 - ax) * planeW;
-    const posY = Math.max(0.12, normY * standeeHeight) + (ay - 0.5) * planeH;
-    mesh.position.set(posX, posY, SLOT_Z_OFFSET[slot]);
-    mesh.rotation.x = tiltX;
+    const posX = anchorWorldX + (0.5 - ax) * planeW;
+    const posY = anchorWorldY + (ay - 0.5) * planeH;
+    mesh.position.set(posX, posY, layerZ);
     if (anchor.rotation) {
       mesh.rotation.z = -(anchor.rotation * Math.PI) / 180;
     }
-    group.add(mesh);
+    pivot.add(mesh);
 
     if (slot === 'mount' && item.contactShadow) {
       const shadowGeo = new THREE.CircleGeometry(standeeWidth * 0.28, 24);
       const shadowMat = new THREE.MeshBasicMaterial({
         color: 0x4a3525,
         transparent: true,
-        opacity: 0.26,
+        opacity: 0.24,
         depthWrite: false,
         side: THREE.DoubleSide,
       });
       const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
       shadowMesh.scale.set(1.0, 0.35, 1.0);
-      shadowMesh.position.set(normX * standeeWidth, Math.max(0.08, normY * standeeHeight), SLOT_Z_OFFSET.mount + 0.015);
-      shadowMesh.rotation.x = tiltX;
-      group.add(shadowMesh);
+      shadowMesh.position.set(anchorWorldX, Math.max(0.04, anchorWorldY), SLOT_Z_OFFSET.mount + 0.008);
+      pivot.add(shadowMesh);
     }
   }
 
@@ -1318,136 +1178,24 @@ export function createPapercraftGachaMachine(): THREE.Group {
   group.name = 'gacha_machine';
   group.userData = { interactiveKind: 'gacha_machine' };
 
-  const crimsonMat = new THREE.MeshStandardMaterial({ color: 0xc9493b, roughness: 0.68 });
-  const creamMat = new THREE.MeshStandardMaterial({ color: 0xfff3de, roughness: 0.75 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0x4a3525, roughness: 0.82 });
-  const goldMat = new THREE.MeshStandardMaterial({
-    color: 0xf4b942,
-    roughness: 0.42,
-    metalness: 0.25,
+  const standee = createDieCutPapercraftMesh({
+    assetKey: 'prop_gacha_machine',
+    width: 1.72,
+    height: 2.12,
+    tiltX: -0.10,
+    label: '機緣販賣機',
+    contactShadow: true,
   });
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: 0xfff8ee,
-    transparent: true,
-    opacity: 0.36,
-    roughness: 0.2,
-    metalness: 0.05,
-  });
+  standee.position.y = 0.0;
+  group.add(standee);
 
-  const base = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.14, 0.86), trimMat);
-  base.position.y = 0.07;
-  base.castShadow = true;
-  base.receiveShadow = true;
-  group.add(base);
-
-  const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.92, 0.76), crimsonMat);
-  lowerBody.position.y = 0.60;
-  lowerBody.castShadow = true;
-  lowerBody.receiveShadow = true;
-  group.add(lowerBody);
-
-  const frontPanel = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.62, 0.06), creamMat);
-  frontPanel.position.set(0, 0.58, 0.38);
-  group.add(frontPanel);
-
-  const crankBase = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.06, 14), goldMat);
-  crankBase.rotation.x = Math.PI / 2;
-  crankBase.position.set(0, 0.66, 0.42);
-  group.add(crankBase);
-
-  const crankHandle = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.055, 0.08), trimMat);
-  crankHandle.position.set(0, 0.66, 0.46);
-  crankHandle.rotation.z = 0.35;
-  group.add(crankHandle);
-
-  const chute = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.20, 0.08), trimMat);
-  chute.position.set(0, 0.38, 0.40);
-  group.add(chute);
-
-  const midTrim = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.09, 0.84), goldMat);
-  midTrim.position.y = 1.09;
-  midTrim.castShadow = true;
-  group.add(midTrim);
-
-  const globe = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.72, 0.68), glassMat);
-  globe.position.y = 1.49;
-  group.add(globe);
-
-  for (const sx of [-0.38, 0.38]) {
-    for (const sz of [-0.33, 0.33]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.74, 0.06), trimMat);
-      post.position.set(sx, 1.49, sz);
-      group.add(post);
-    }
-  }
-
-  const capsuleColors = [0xf4b942, 0xe85d4a, 0x8cd790, 0xa8d8ea, 0xffb3c6, 0xefe3f7];
-  const capsuleOffsets: Array<[number, number, number]> = [
-    [-0.18, 1.28, 0.12],
-    [0.16, 1.28, 0.14],
-    [0.0, 1.28, -0.10],
-    [-0.14, 1.46, -0.06],
-    [0.14, 1.48, 0.02],
-    [0.0, 1.56, 0.12],
-    [-0.02, 1.62, -0.10],
-  ];
-  capsuleOffsets.forEach(([cx, cy, cz], idx) => {
-    const cap = new THREE.Mesh(
-      new THREE.SphereGeometry(0.115, 10, 8),
-      new THREE.MeshStandardMaterial({
-        color: capsuleColors[idx % capsuleColors.length],
-        roughness: 0.45,
-      })
-    );
-    cap.position.set(cx, cy, cz);
-    group.add(cap);
-  });
-
-  const capRoof = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.14, 0.84), crimsonMat);
-  capRoof.position.y = 1.92;
-  capRoof.castShadow = true;
-  group.add(capRoof);
-
-  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 10), goldMat);
-  finial.position.y = 2.06;
-  finial.castShadow = true;
-  group.add(finial);
-
-  const noticeCanvas = document.createElement('canvas');
-  noticeCanvas.width = 256;
-  noticeCanvas.height = 96;
-  const ctx = noticeCanvas.getContext('2d');
-  const noticeTex = new THREE.CanvasTexture(noticeCanvas);
-  noticeTex.colorSpace = THREE.SRGBColorSpace;
-  const drawGachaNotice = () => {
-    if (!ctx) return;
-    ctx.fillStyle = '#FFF3C4';
-    ctx.fillRect(0, 0, 256, 96);
-    ctx.strokeStyle = '#4A3525';
-    ctx.lineWidth = 8;
-    ctx.strokeRect(4, 4, 248, 88);
-    ctx.fillStyle = '#4A3525';
-    ctx.font = '900 34px "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Heiti TC", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('機緣販賣機', 128, 36);
-    ctx.font = '700 20px "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Heiti TC", sans-serif';
-    ctx.fillStyle = '#8C5E35';
-    ctx.fillText('機率公開・童叟無欺', 128, 70);
-  };
-  drawGachaNotice();
-  if (typeof document !== 'undefined' && document.fonts?.ready) {
-    document.fonts.ready.then(() => {
-      drawGachaNotice();
-      noticeTex.needsUpdate = true;
-    });
-  }
-  const noticeMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.74, 0.28),
-    new THREE.MeshBasicMaterial({ map: noticeTex })
+  // Invisible click hit-box for reliable pointer interaction
+  const hitBox = new THREE.Mesh(
+    new THREE.BoxGeometry(1.16, 2.05, 0.72),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
   );
-  noticeMesh.position.set(0, 1.92, 0.43);
-  group.add(noticeMesh);
+  hitBox.position.y = 1.05;
+  group.add(hitBox);
 
   group.traverse((obj) => {
     obj.userData.interactiveKind = 'gacha_machine';
@@ -1457,142 +1205,31 @@ export function createPapercraftGachaMachine(): THREE.Group {
 }
 
 /**
- * Physical 3D handcrafted papercraft Race Notice Board ("檢定公告欄") standing beside the tea counter (§7.1, §9-1).
+ * Unified Live-3D Matte-Vinyl street Race Notice Board ("檢定公告欄") standing beside the tea counter (§7.1, §9-1).
  */
 export function createPapercraftRaceBoard(): THREE.Group {
   const group = new THREE.Group();
   group.name = 'race_board';
   group.userData = { interactiveKind: 'race_board' };
 
-  const woodDarkMat = new THREE.MeshStandardMaterial({
-    color: 0x6b4528,
-    roughness: 0.85,
+  const standee = createDieCutPapercraftMesh({
+    assetKey: 'prop_race_board',
+    width: 1.74,
+    height: 2.04,
+    tiltX: -0.10,
+    label: '檢定公告欄',
+    contactShadow: true,
   });
-  const woodLightMat = new THREE.MeshStandardMaterial({
-    color: 0xa47148,
-    roughness: 0.82,
-  });
-  const corkMat = new THREE.MeshStandardMaterial({
-    color: 0xd9b382,
-    roughness: 0.92,
-  });
-  const roofMat = new THREE.MeshStandardMaterial({
-    color: 0xb84a39,
-    roughness: 0.78,
-  });
+  standee.position.y = 0.0;
+  group.add(standee);
 
-  // Base stand feet
-  const base = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.14, 0.56), woodDarkMat);
-  base.position.y = 0.07;
-  base.castShadow = true;
-  base.receiveShadow = true;
-  group.add(base);
-
-  // Two vertical wooden posts
-  const leftPost = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.88, 0.11), woodDarkMat);
-  leftPost.position.set(-0.46, 0.98, 0);
-  leftPost.castShadow = true;
-  group.add(leftPost);
-
-  const rightPost = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.88, 0.11), woodDarkMat);
-  rightPost.position.set(0.46, 0.98, 0);
-  rightPost.castShadow = true;
-  group.add(rightPost);
-
-  // Framed wooden bulletin board
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(1.04, 1.06, 0.14), woodLightMat);
-  frame.position.set(0, 1.24, 0);
-  frame.castShadow = true;
-  frame.receiveShadow = true;
-  group.add(frame);
-
-  const cork = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.90, 0.16), corkMat);
-  cork.position.set(0, 1.24, 0);
-  group.add(cork);
-
-  // Slanted eaves roof
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.12, 0.54), roofMat);
-  roof.position.set(0, 1.94, 0.03);
-  roof.rotation.x = 0.18;
-  roof.castShadow = true;
-  group.add(roof);
-
-  // Handcrafted notice canvas ("宗門打工檢定 / 巷口拚翻桌") with font-ready redraw to prevent tofu boxes (V-12)
-  const boardCanvas = document.createElement('canvas');
-  boardCanvas.width = 256;
-  boardCanvas.height = 256;
-  const ctx = boardCanvas.getContext('2d');
-  const boardTex = new THREE.CanvasTexture(boardCanvas);
-  boardTex.colorSpace = THREE.SRGBColorSpace;
-  const CJK_FONT = '"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Heiti TC", sans-serif';
-  const drawBoard = () => {
-    if (!ctx) return;
-    ctx.fillStyle = '#E5C69B';
-    ctx.fillRect(0, 0, 256, 256);
-
-    // Top banner slip
-    ctx.fillStyle = '#FFF7E8';
-    ctx.fillRect(16, 16, 224, 72);
-    ctx.strokeStyle = '#4A3525';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(16, 16, 224, 72);
-    ctx.fillStyle = '#4A3525';
-    ctx.font = `900 32px ${CJK_FONT}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('檢定公告欄', 128, 44);
-    ctx.font = `700 18px ${CJK_FONT}`;
-    ctx.fillStyle = '#B84A39';
-    ctx.fillText('巷口拚翻桌・同盤公平', 128, 72);
-
-    // Pinned paper flyer 1
-    ctx.fillStyle = '#FFFDF7';
-    ctx.fillRect(20, 106, 102, 124);
-    ctx.strokeStyle = '#4A3525';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(20, 106, 102, 124);
-    ctx.fillStyle = '#4A3525';
-    ctx.font = `900 22px ${CJK_FONT}`;
-    ctx.fillText('打工檢定', 71, 146);
-    ctx.font = `700 16px ${CJK_FONT}`;
-    ctx.fillStyle = '#6E4C32';
-    ctx.fillText('同種子開局', 71, 178);
-    ctx.fillText('勝贈扭蛋券', 71, 204);
-
-    // Pinned paper flyer 2 (Weekend Cup)
-    ctx.fillStyle = '#FFF3C4';
-    ctx.fillRect(134, 112, 102, 118);
-    ctx.strokeStyle = '#4A3525';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(134, 112, 102, 118);
-    ctx.fillStyle = '#9E3728';
-    ctx.font = `900 22px ${CJK_FONT}`;
-    ctx.fillText('週末盃賽', 185, 150);
-    ctx.font = `700 16px ${CJK_FONT}`;
-    ctx.fillStyle = '#4A3525';
-    ctx.fillText('週六日限時', 185, 184);
-    ctx.fillText('全巷同題', 185, 208);
-
-    // Red pushpins
-    ctx.fillStyle = '#D94B38';
-    ctx.beginPath();
-    ctx.arc(71, 114, 7, 0, Math.PI * 2);
-    ctx.arc(185, 120, 7, 0, Math.PI * 2);
-    ctx.fill();
-  };
-  drawBoard();
-  if (typeof document !== 'undefined' && document.fonts?.ready) {
-    document.fonts.ready.then(() => {
-      drawBoard();
-      boardTex.needsUpdate = true;
-    });
-  }
-  const faceMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.84, 0.86),
-    new THREE.MeshBasicMaterial({ map: boardTex })
+  // Invisible click hit-box for reliable pointer interaction
+  const hitBox = new THREE.Mesh(
+    new THREE.BoxGeometry(1.22, 1.98, 0.66),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
   );
-  faceMesh.position.set(0, 1.24, 0.085);
-  group.add(faceMesh);
+  hitBox.position.y = 1.02;
+  group.add(hitBox);
 
   group.traverse((obj) => {
     obj.userData.interactiveKind = 'race_board';

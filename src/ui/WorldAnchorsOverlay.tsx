@@ -440,7 +440,7 @@ export function WorldAnchorsOverlay({
                       setSelectedOrderId(null);
                     }
                   }}
-                  className={`pointer-events-auto flex max-w-full flex-col items-center gap-0.5 rounded-2xl border-2 border-[#4A3525] px-1.5 py-1 text-xs text-[#4A3525] transition-transform sm:px-2.5 sm:py-1.5 ${
+                  className={`pointer-events-auto flex max-w-full flex-col items-center gap-0.5 rounded-2xl border-2 border-[#4A3525] px-1.5 py-1 text-xs text-[#4A3525] transition-transform sm:px-2.5 sm:py-1.5 2xl:px-3 2xl:py-2 2xl:text-sm ${
                     isPreviewSelected
                       ? 'scale-105 cursor-pointer bg-[#FFE8B6] shadow-[0_4px_0_#4A3525] ring-2 ring-[#E85D4A]'
                       : ready
@@ -450,7 +450,7 @@ export function WorldAnchorsOverlay({
                       : 'cursor-default bg-[#FFF8EE]/95 shadow-[0_3px_0_#4A3525]'
                   }`}
                 >
-                  <div className="flex flex-col items-start gap-0.5 xl:flex-row xl:flex-wrap xl:items-center xl:justify-center xl:gap-1.5">
+                  <div className="flex flex-col items-start gap-0.5 2xl:flex-row 2xl:flex-wrap 2xl:items-center 2xl:justify-center 2xl:gap-1.5">
                     {order.limitedOrder && (
                       <div className="flex w-full items-center justify-center gap-1 pb-0.5">
                         <span
@@ -475,18 +475,18 @@ export function WorldAnchorsOverlay({
                             <AssetIcon
                               assetKey={reqItem.assetKey}
                               alt={reqItem.name}
-                              className="h-5 w-5 shrink-0 object-contain sm:h-7 sm:w-7"
+                              className="h-5 w-5 shrink-0 object-contain sm:h-7 sm:w-7 2xl:h-8 2xl:w-8"
                             />
                           )}
                           <div className="flex min-w-0 flex-col items-start leading-tight">
-                            <span className="max-w-[74px] truncate text-xs font-black sm:max-w-[78px]">
+                            <span className="max-w-[74px] truncate text-xs font-black sm:max-w-[84px] 2xl:max-w-[96px] 2xl:text-sm">
                               {reqItem?.shortLabel ?? reqItem?.name ?? '飲品'}
                             </span>
-                            <span className="flex items-center gap-0.5 whitespace-nowrap text-xs font-bold tabular-nums text-[#4A3525]/85 sm:gap-1">
+                            <span className="flex items-center gap-0.5 whitespace-nowrap text-xs font-bold tabular-nums text-[#4A3525]/85 sm:gap-1 2xl:text-sm">
                               <span>{haveCount}/{req.count}</span>
                               {rIdx === 0 && (
                                 <>
-                                  <Gem className="h-3 w-3 shrink-0 text-[#4A89B8]" />
+                                  <Gem className="h-3 w-3 shrink-0 text-[#4A89B8] 2xl:h-3.5 2xl:w-3.5" />
                                   <span>{formatCompactNumber(est.minScore)}</span>
                                 </>
                               )}
@@ -569,10 +569,10 @@ export function WorldAnchorsOverlay({
               type="button"
               data-testid="gacha-machine-anchor"
               onClick={() => setShowGachaDressing(true, 'gacha')}
-              className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#FFF3C4]/95 px-2 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525] transition-transform hover:scale-105"
+              className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#FFF3C4]/95 px-2 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525] transition-transform hover:scale-105 xl:px-3 xl:py-1 xl:text-sm"
               title="點擊機緣販賣機抽取造型"
             >
-              <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#C84B31]" />
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#C84B31] xl:h-4 xl:w-4" />
               <span>{isCompactMobile ? '扭蛋' : '機緣販賣機'}</span>
               {gachaTickets > 0 && (
                 <span className="rounded-full bg-[#E85D4A] px-1.5 text-xs font-black text-[#FFF8EE]">
@@ -585,9 +585,9 @@ export function WorldAnchorsOverlay({
                 type="button"
                 data-testid="weekend-market-return-anchor"
                 onClick={openWeekendMarket}
-                className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#F7A072]/95 px-2 py-0.5 text-xs font-black text-[#4A3525] shadow-[0_2px_0_#4A3525] hover:scale-105"
+                className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#F7A072]/95 px-2 py-0.5 text-xs font-black text-[#4A3525] shadow-[0_2px_0_#4A3525] hover:scale-105 xl:px-3 xl:py-1 xl:text-sm"
               >
-                <Sparkles className="h-3 w-3 shrink-0" />
+                <Sparkles className="h-3 w-3 shrink-0 xl:h-3.5 xl:w-3.5" />
                 <span>巷口市集</span>
               </button>
             ) : nextEv ? (
@@ -595,10 +595,10 @@ export function WorldAnchorsOverlay({
                 type="button"
                 data-testid="weekday-forecast-plaque"
                 onClick={openEventCodex}
-                className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#FFF8EE]/95 px-2 py-0.5 text-xs font-bold text-[#6E4C32] tabular-nums shadow-[0_1px_0_#4A3525] hover:bg-[#FFF3C4]"
+                className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#FFF8EE]/95 px-2 py-0.5 text-xs font-bold text-[#6E4C32] tabular-nums shadow-[0_1px_0_#4A3525] hover:bg-[#FFF3C4] xl:px-2.5 xl:py-1 xl:text-sm"
                 title="平日預告牌：點擊查看未來排程與活動集章冊（週末才可進市集）"
               >
-                <Calendar className="h-3 w-3 shrink-0 text-[#C84B31]" />
+                <Calendar className="h-3 w-3 shrink-0 text-[#C84B31] xl:h-3.5 xl:w-3.5" />
                 <span>
                   {isCompactMobile
                     ? `公休 ${nextEv.daysUntil}天`
@@ -637,20 +637,20 @@ export function WorldAnchorsOverlay({
                 type="button"
                 data-testid="race-board-anchor"
                 onClick={() => openRaceLobby({ isWeekendCup: false })}
-                className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#F7E5C4]/95 px-2.5 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525] transition-transform hover:scale-105"
+                className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#F7E5C4]/95 px-2.5 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525] transition-transform hover:scale-105 xl:px-3 xl:py-1 xl:text-sm"
                 title="點擊檢定公告欄開始巷口拚翻桌"
               >
-                <Swords className="h-3.5 w-3.5 shrink-0 text-[#B84A39]" />
+                <Swords className="h-3.5 w-3.5 shrink-0 text-[#B84A39] xl:h-4 xl:w-4" />
                 <span>{hasActiveResume ? '續打檢定' : isCompactMobile ? '檢定' : '檢定公告欄'}</span>
               </button>
               <button
                 type="button"
                 data-testid="leaderboard-board-anchor"
                 onClick={() => openLeaderboardModal('season')}
-                className="relative flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#FFF3C4]/95 px-2.5 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525] transition-transform hover:scale-105"
+                className="relative flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#FFF3C4]/95 px-2.5 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525] transition-transform hover:scale-105 xl:px-3 xl:py-1 xl:text-sm"
                 title="查看巷口宗門打工檢定榜"
               >
-                <Trophy className="h-3.5 w-3.5 shrink-0 text-[#B86A1E]" />
+                <Trophy className="h-3.5 w-3.5 shrink-0 text-[#B86A1E] xl:h-4 xl:w-4" />
                 <span>{isCompactMobile ? '檢定榜' : '打工檢定榜'}</span>
                 {leaderboardClaims.some((c) => c.claimedAt === null) && (
                   <span className="h-2 w-2 rounded-full bg-[#E85D4A]" aria-label="有未領月結獎勵" />
@@ -661,7 +661,7 @@ export function WorldAnchorsOverlay({
               type="button"
               data-testid="race-weekend-cup-anchor"
               onClick={() => openRaceLobby({ isWeekendCup: true })}
-              className={`flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-[#4A3525] px-2 py-0.5 text-xs font-bold shadow-[0_1px_0_#4A3525] ${
+              className={`flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-[#4A3525] px-2 py-0.5 text-xs font-bold shadow-[0_1px_0_#4A3525] xl:px-2.5 xl:py-1 xl:text-sm ${
                 weekendOpen
                   ? 'bg-[#FFE082]/95 text-[#4A3525]'
                   : 'bg-[#EDE2D0]/95 text-[#6E4C32]'
@@ -750,10 +750,10 @@ export function WorldAnchorsOverlay({
                 transform: 'translate(-50%, 2px) scale(var(--ui-scale))',
                 transformOrigin: 'top center',
               }}
-              className="absolute flex items-center gap-1 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#FFF8EE]/95 px-2 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525]"
+              className="absolute flex items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-2.5 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525] xl:px-3 xl:py-1 xl:text-sm"
             >
               <span>回收 +{recycleGoldLabel}</span>
-              <Coins className="h-3 w-3 text-[#C27832]" />
+              <Coins className="h-3 w-3 text-[#C27832] xl:h-4 xl:w-4" />
             </div>
           </>
         );

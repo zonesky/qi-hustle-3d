@@ -70,7 +70,9 @@ export function DialogueModal() {
     <div
       data-testid="dialogue-modal"
       data-camera-focus={line.cameraFocus ?? 'default'}
-      className="fixed inset-0 z-40 flex items-end justify-center bg-[#362519]/20 px-3 pb-2.5 sm:px-6 sm:pb-4"
+      className={`fixed inset-0 z-40 flex items-end justify-center bg-[#362519]/20 px-3 sm:px-6 ${
+        line.cameraFocus === 'board' ? 'pb-1.5 sm:pb-2' : 'pb-2.5 sm:pb-4'
+      }`}
       onClick={() => {
         audioManager.playSfx('sfx_ui_click');
         advanceDialogue();
@@ -78,7 +80,9 @@ export function DialogueModal() {
     >
       <div
         data-testid="dialogue-card"
-        className="ui-modal-scale origin-bottom flex w-full max-w-xl items-center gap-3 rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE]/98 p-3 text-[#4A3525] shadow-[0_6px_0_#4A3525] sm:p-3.5 sm:shadow-[0_8px_0_#4A3525]"
+        className={`ui-modal-scale origin-bottom flex w-full max-w-xl items-center gap-3 rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE]/98 text-[#4A3525] shadow-[0_6px_0_#4A3525] sm:shadow-[0_8px_0_#4A3525] ${
+          line.cameraFocus === 'board' ? 'p-2 sm:p-2.5' : 'p-3 sm:p-3.5'
+        }`}
         onClick={(e) => {
           e.stopPropagation();
           audioManager.playSfx('sfx_ui_click');
