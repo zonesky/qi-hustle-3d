@@ -61,19 +61,19 @@ export const ASSET_MANIFEST: Record<string, AssetManifestEntry> = {
   spawner_alchemy: { key: 'spawner_alchemy', path: '/assets/papercraft/items/spawner_alchemy.webp', fallbackEmoji: '🔥', fallbackColor: '#B87A56', status: 'approved', category: 'spawner' },
 
   // 五位角色獨立素體
-  char_bobo_base: { key: 'char_bobo_base', path: '/assets/characters/bobo_base.webp', fallbackEmoji: '🍡', fallbackColor: '#FFE5EC', status: 'placeholder', category: 'character' },
-  char_ahong_base: { key: 'char_ahong_base', path: '/assets/characters/ahong_base.webp', fallbackEmoji: '🍱', fallbackColor: '#D8E8C8', status: 'placeholder', category: 'character' },
-  char_dandan_base: { key: 'char_dandan_base', path: '/assets/characters/dandan_base.webp', fallbackEmoji: '💎', fallbackColor: '#F4B942', status: 'placeholder', category: 'character' },
-  char_mimi_base: { key: 'char_mimi_base', path: '/assets/characters/mimi_base.webp', fallbackEmoji: '🍶', fallbackColor: '#FAD2E1', status: 'placeholder', category: 'character' },
-  char_danny_base: { key: 'char_danny_base', path: '/assets/characters/danny_base.webp', fallbackEmoji: '🐱', fallbackColor: '#BDE0FE', status: 'placeholder', category: 'character' },
+  char_bobo_base: { key: 'char_bobo_base', path: '/assets/characters/bobo_base.webp', fallbackEmoji: '🍡', fallbackColor: '#FFE5EC', status: 'approved', category: 'character' },
+  char_ahong_base: { key: 'char_ahong_base', path: '/assets/characters/ahong_base.webp', fallbackEmoji: '🍱', fallbackColor: '#D8E8C8', status: 'approved', category: 'character' },
+  char_dandan_base: { key: 'char_dandan_base', path: '/assets/characters/dandan_base.webp', fallbackEmoji: '💎', fallbackColor: '#F4B942', status: 'approved', category: 'character' },
+  char_mimi_base: { key: 'char_mimi_base', path: '/assets/characters/mimi_base.webp', fallbackEmoji: '🍶', fallbackColor: '#FAD2E1', status: 'approved', category: 'character' },
+  char_danny_base: { key: 'char_danny_base', path: '/assets/characters/danny_base.webp', fallbackEmoji: '🐱', fallbackColor: '#BDE0FE', status: 'approved', category: 'character' },
 
   // 表情貼圖（SVG）
-  expr_deadpan: { key: 'expr_deadpan', path: '/assets/expressions/deadpan.svg', fallbackEmoji: '😐', fallbackColor: '#F7EFE2', status: 'approved', category: 'expression' },
-  expr_sparkle: { key: 'expr_sparkle', path: '/assets/expressions/sparkle.svg', fallbackEmoji: '🤩', fallbackColor: '#F7EFE2', status: 'approved', category: 'expression' },
-  expr_crying: { key: 'expr_crying', path: '/assets/expressions/crying.svg', fallbackEmoji: '😭', fallbackColor: '#F7EFE2', status: 'approved', category: 'expression' },
-  expr_rage_shake: { key: 'expr_rage_shake', path: '/assets/expressions/rage_shake.svg', fallbackEmoji: '😡', fallbackColor: '#F7EFE2', status: 'approved', category: 'expression' },
-  expr_blush_drunk: { key: 'expr_blush_drunk', path: '/assets/expressions/blush_drunk.svg', fallbackEmoji: '🥴', fallbackColor: '#F7EFE2', status: 'approved', category: 'expression' },
-  expr_petrified: { key: 'expr_petrified', path: '/assets/expressions/petrified.svg', fallbackEmoji: '🗿', fallbackColor: '#F7EFE2', status: 'approved', category: 'expression' },
+  expr_deadpan: { key: 'expr_deadpan', path: '/assets/expressions/deadpan.webp', fallbackEmoji: '😐', fallbackColor: '#F7EFE2', status: 'approved', category: 'expression' },
+  expr_sparkle: { key: 'expr_sparkle', path: '/assets/expressions/sparkle.webp', fallbackEmoji: '🤩', fallbackColor: '#F7EFE2', status: 'approved', category: 'expression' },
+  expr_crying: { key: 'expr_crying', path: '/assets/expressions/crying.webp', fallbackEmoji: '😭', fallbackColor: '#F7EFE2', status: 'approved', category: 'expression' },
+  expr_rage_shake: { key: 'expr_rage_shake', path: '/assets/expressions/rage_shake.webp', fallbackEmoji: '😡', fallbackColor: '#F7EFE2', status: 'approved', category: 'expression' },
+  expr_blush_drunk: { key: 'expr_blush_drunk', path: '/assets/expressions/blush_drunk.webp', fallbackEmoji: '🥴', fallbackColor: '#F7EFE2', status: 'approved', category: 'expression' },
+  expr_petrified: { key: 'expr_petrified', path: '/assets/expressions/petrified.webp', fallbackEmoji: '🗿', fallbackColor: '#F7EFE2', status: 'approved', category: 'expression' },
 
   // 2.5D 街景與紙藝盒庭佈景（v1.9 Papercraft 無人物純淨底圖）
   diorama_street_bg: { key: 'diorama_street_bg', path: '/assets/papercraft/diorama/alley_bg_empty.webp', fallbackEmoji: '🏮', fallbackColor: '#F5E6D3', status: 'approved', category: 'diorama' },
@@ -93,21 +93,21 @@ export const ASSET_MANIFEST: Record<string, AssetManifestEntry> = {
   joker_mimi_thermos: { key: 'joker_mimi_thermos', path: '/assets/jokers/joker_mimi_thermos.webp', fallbackEmoji: '🍶', fallbackColor: '#F4B942', status: 'approved', category: 'joker' },
   joker_thunder_insurance: { key: 'joker_thunder_insurance', path: '/assets/jokers/joker_thunder_insurance.webp', fallbackEmoji: '📜', fallbackColor: '#F4B942', status: 'approved', category: 'joker' },
   joker_overdraft_tab: { key: 'joker_overdraft_tab', path: '/assets/jokers/joker_overdraft_tab.webp', fallbackEmoji: '📒', fallbackColor: '#F7A072', status: 'approved', category: 'joker' },
-  joker_loan_shark_abacus: { key: 'joker_loan_shark_abacus', path: '/assets/jokers/joker_loan_shark_abacus.webp', fallbackEmoji: '💰', fallbackColor: '#F4B942', status: 'placeholder', category: 'joker' },
-  joker_dandan_cheercup: { key: 'joker_dandan_cheercup', path: '/assets/jokers/joker_dandan_cheercup.webp', fallbackEmoji: '🧋', fallbackColor: '#FFE0B5', status: 'placeholder', category: 'joker' },
-  joker_mimi_silver_needle: { key: 'joker_mimi_silver_needle', path: '/assets/jokers/joker_mimi_silver_needle.webp', fallbackEmoji: '🪡', fallbackColor: '#E5D4F0', status: 'placeholder', category: 'joker' },
-  joker_ahong_old_broom: { key: 'joker_ahong_old_broom', path: '/assets/jokers/joker_ahong_old_broom.webp', fallbackEmoji: '🧹', fallbackColor: '#D6EAD0', status: 'placeholder', category: 'joker' },
-  joker_danny_blackcard_sub: { key: 'joker_danny_blackcard_sub', path: '/assets/jokers/joker_danny_blackcard_sub.webp', fallbackEmoji: '💳', fallbackColor: '#CBE6F2', status: 'placeholder', category: 'joker' },
+  joker_loan_shark_abacus: { key: 'joker_loan_shark_abacus', path: '/assets/jokers/joker_loan_shark_abacus.webp', fallbackEmoji: '💰', fallbackColor: '#F4B942', status: 'approved', category: 'joker' },
+  joker_dandan_cheercup: { key: 'joker_dandan_cheercup', path: '/assets/jokers/joker_dandan_cheercup.webp', fallbackEmoji: '🧋', fallbackColor: '#FFE0B5', status: 'approved', category: 'joker' },
+  joker_mimi_silver_needle: { key: 'joker_mimi_silver_needle', path: '/assets/jokers/joker_mimi_silver_needle.webp', fallbackEmoji: '🪡', fallbackColor: '#E5D4F0', status: 'approved', category: 'joker' },
+  joker_ahong_old_broom: { key: 'joker_ahong_old_broom', path: '/assets/jokers/joker_ahong_old_broom.webp', fallbackEmoji: '🧹', fallbackColor: '#D6EAD0', status: 'approved', category: 'joker' },
+  joker_danny_blackcard_sub: { key: 'joker_danny_blackcard_sub', path: '/assets/jokers/joker_danny_blackcard_sub.webp', fallbackEmoji: '💳', fallbackColor: '#CBE6F2', status: 'approved', category: 'joker' },
 
   // 紙娃娃扭蛋配件 & 專屬套裝（8 件）
-  mount_blue_white_slipper: { key: 'mount_blue_white_slipper', path: '/assets/cosmetics/mount_slipper.svg', fallbackEmoji: '🩴', fallbackColor: '#A8D8EA', status: 'approved', category: 'cosmetic' },
-  mount_diamond_sword: { key: 'mount_diamond_sword', path: '/assets/cosmetics/mount_diamond_sword.svg', fallbackEmoji: '💎', fallbackColor: '#A8D8EA', status: 'approved', category: 'cosmetic' },
-  aura_merit_halo: { key: 'aura_merit_halo', path: '/assets/cosmetics/aura_merit.svg', fallbackEmoji: '✨', fallbackColor: '#FFF3C4', status: 'approved', category: 'cosmetic' },
-  face_offwork_talisman: { key: 'face_offwork_talisman', path: '/assets/cosmetics/face_offwork.svg', fallbackEmoji: '🔖', fallbackColor: '#F4B942', status: 'approved', category: 'cosmetic' },
-  headgear_sprout_hood: { key: 'headgear_sprout_hood', path: '/assets/cosmetics/headgear_sprout.svg', fallbackEmoji: '🌱', fallbackColor: '#D8E8C8', status: 'approved', category: 'cosmetic' },
-  held_chicken_bento: { key: 'held_chicken_bento', path: '/assets/cosmetics/held_bento.svg', fallbackEmoji: '🍱', fallbackColor: '#F7A072', status: 'approved', category: 'cosmetic' },
-  pet_lazy_cat: { key: 'pet_lazy_cat', path: '/assets/cosmetics/pet_cat.svg', fallbackEmoji: '🐱', fallbackColor: '#BDE0FE', status: 'approved', category: 'cosmetic' },
-  outfit_bobo_nightmarket: { key: 'outfit_bobo_nightmarket', path: '/assets/cosmetics/outfit_bobo_nightmarket.webp', fallbackEmoji: '🎀', fallbackColor: '#FFE5EC', status: 'placeholder', category: 'cosmetic' },
+  mount_blue_white_slipper: { key: 'mount_blue_white_slipper', path: '/assets/cosmetics/mount_slipper.webp', fallbackEmoji: '🩴', fallbackColor: '#A8D8EA', status: 'approved', category: 'cosmetic' },
+  mount_diamond_sword: { key: 'mount_diamond_sword', path: '/assets/cosmetics/mount_diamond_sword.webp', fallbackEmoji: '💎', fallbackColor: '#A8D8EA', status: 'approved', category: 'cosmetic' },
+  aura_merit_halo: { key: 'aura_merit_halo', path: '/assets/cosmetics/aura_merit.webp', fallbackEmoji: '✨', fallbackColor: '#FFF3C4', status: 'approved', category: 'cosmetic' },
+  face_offwork_talisman: { key: 'face_offwork_talisman', path: '/assets/cosmetics/face_offwork.webp', fallbackEmoji: '🔖', fallbackColor: '#F4B942', status: 'approved', category: 'cosmetic' },
+  headgear_sprout_hood: { key: 'headgear_sprout_hood', path: '/assets/cosmetics/headgear_sprout.webp', fallbackEmoji: '🌱', fallbackColor: '#D8E8C8', status: 'approved', category: 'cosmetic' },
+  held_chicken_bento: { key: 'held_chicken_bento', path: '/assets/cosmetics/held_bento.webp', fallbackEmoji: '🍱', fallbackColor: '#F7A072', status: 'approved', category: 'cosmetic' },
+  pet_lazy_cat: { key: 'pet_lazy_cat', path: '/assets/cosmetics/pet_cat.webp', fallbackEmoji: '🐱', fallbackColor: '#BDE0FE', status: 'approved', category: 'cosmetic' },
+  outfit_bobo_nightmarket: { key: 'outfit_bobo_nightmarket', path: '/assets/cosmetics/outfit_bobo_nightmarket.webp', fallbackEmoji: '🎀', fallbackColor: '#FFE5EC', status: 'approved', category: 'cosmetic' },
 
   // 盤面障礙物覆蓋層（3 款 — v1.9 Papercraft）
   obstacle_web: { key: 'obstacle_web', path: '/assets/papercraft/board/obstacle_web.webp', fallbackEmoji: '🕸️', fallbackColor: '#E8D5BE', status: 'approved', category: 'obstacle' },
@@ -120,21 +120,21 @@ export const ASSET_MANIFEST: Record<string, AssetManifestEntry> = {
   terrain_toxic_mist: { key: 'terrain_toxic_mist', path: '/assets/papercraft/board/terrain_toxic_mist.webp', fallbackEmoji: '☠️', fallbackColor: '#EFE3F7', status: 'approved', category: 'terrain' },
 
   // 夜市戰術補給 & 擴充券（3 款）
-  booster_step_insurance: { key: 'booster_step_insurance', path: '/assets/shop/booster_step_insurance.webp', fallbackEmoji: '🛡️', fallbackColor: '#FFF3C4', status: 'placeholder', category: 'booster' },
-  booster_tea_brick: { key: 'booster_tea_brick', path: '/assets/shop/booster_tea_brick.webp', fallbackEmoji: '🧱', fallbackColor: '#D8E8C8', status: 'placeholder', category: 'booster' },
-  shop_slot_unlock: { key: 'shop_slot_unlock', path: '/assets/shop/slot_unlock.webp', fallbackEmoji: '➕', fallbackColor: '#FFF3C4', status: 'placeholder', category: 'booster' },
+  booster_step_insurance: { key: 'booster_step_insurance', path: '/assets/shop/booster_step_insurance.webp', fallbackEmoji: '🛡️', fallbackColor: '#FFF3C4', status: 'approved', category: 'booster' },
+  booster_tea_brick: { key: 'booster_tea_brick', path: '/assets/shop/booster_tea_brick.webp', fallbackEmoji: '🧱', fallbackColor: '#D8E8C8', status: 'approved', category: 'booster' },
+  shop_slot_unlock: { key: 'shop_slot_unlock', path: '/assets/shop/slot_unlock.webp', fallbackEmoji: '➕', fallbackColor: '#FFF3C4', status: 'approved', category: 'booster' },
 
   // 起局執照徽章（4 款）
-  starter_boba_king: { key: 'starter_boba_king', path: '/assets/starters/starter_boba_king.webp', fallbackEmoji: '🧋', fallbackColor: '#F3D299', status: 'placeholder', category: 'starter' },
-  starter_dark_alchemy: { key: 'starter_dark_alchemy', path: '/assets/starters/starter_dark_alchemy.webp', fallbackEmoji: '🧪', fallbackColor: '#C7A4E0', status: 'placeholder', category: 'starter' },
-  starter_thunder_gambler: { key: 'starter_thunder_gambler', path: '/assets/starters/starter_thunder_gambler.webp', fallbackEmoji: '⚡', fallbackColor: '#F4B942', status: 'placeholder', category: 'starter' },
-  starter_chill_mart: { key: 'starter_chill_mart', path: '/assets/starters/starter_chill_mart.webp', fallbackEmoji: '🐱', fallbackColor: '#BDE0FE', status: 'placeholder', category: 'starter' },
+  starter_boba_king: { key: 'starter_boba_king', path: '/assets/starters/starter_boba_king.webp', fallbackEmoji: '🧋', fallbackColor: '#F3D299', status: 'approved', category: 'starter' },
+  starter_dark_alchemy: { key: 'starter_dark_alchemy', path: '/assets/starters/starter_dark_alchemy.webp', fallbackEmoji: '🧪', fallbackColor: '#C7A4E0', status: 'approved', category: 'starter' },
+  starter_thunder_gambler: { key: 'starter_thunder_gambler', path: '/assets/starters/starter_thunder_gambler.webp', fallbackEmoji: '⚡', fallbackColor: '#F4B942', status: 'approved', category: 'starter' },
+  starter_chill_mart: { key: 'starter_chill_mart', path: '/assets/starters/starter_chill_mart.webp', fallbackEmoji: '🐱', fallbackColor: '#BDE0FE', status: 'approved', category: 'starter' },
 
   // 盤面 VOID 缺角裝飾貼紙（4 款）
-  void_crack_tl: { key: 'void_crack_tl', path: '/assets/board/void_plant.webp', fallbackEmoji: '🪴', fallbackColor: '#D8E8C8', status: 'placeholder', category: 'void_prop' },
-  void_crack_tr: { key: 'void_crack_tr', path: '/assets/board/void_lantern.webp', fallbackEmoji: '🏮', fallbackColor: '#E85D4A', status: 'placeholder', category: 'void_prop' },
-  void_stool_bl: { key: 'void_stool_bl', path: '/assets/board/void_stool.webp', fallbackEmoji: '🪑', fallbackColor: '#E85D4A', status: 'placeholder', category: 'void_prop' },
-  void_abacus_br: { key: 'void_abacus_br', path: '/assets/board/void_abacus.webp', fallbackEmoji: '🧮', fallbackColor: '#C89B6E', status: 'placeholder', category: 'void_prop' },
+  void_crack_tl: { key: 'void_crack_tl', path: '/assets/board/void_plant.webp', fallbackEmoji: '🪴', fallbackColor: '#D8E8C8', status: 'approved', category: 'void_prop' },
+  void_crack_tr: { key: 'void_crack_tr', path: '/assets/board/void_lantern.webp', fallbackEmoji: '🏮', fallbackColor: '#E85D4A', status: 'approved', category: 'void_prop' },
+  void_stool_bl: { key: 'void_stool_bl', path: '/assets/board/void_stool.webp', fallbackEmoji: '🪑', fallbackColor: '#E85D4A', status: 'approved', category: 'void_prop' },
+  void_abacus_br: { key: 'void_abacus_br', path: '/assets/board/void_abacus.webp', fallbackEmoji: '🧮', fallbackColor: '#C89B6E', status: 'approved', category: 'void_prop' },
 
   // HUD & 操作列圖示（10 款）
   ui_recipe_book: { key: 'ui_recipe_book', path: '/assets/ui/ui_recipe_book.webp', fallbackEmoji: '📖', fallbackColor: '#FFF3C4', status: 'approved', category: 'ui_icon' },
@@ -207,18 +207,18 @@ export const ASSET_MANIFEST: Record<string, AssetManifestEntry> = {
   ui_joker_shelf: { key: 'ui_joker_shelf', path: '/assets/papercraft/ui/ui_joker_shelf.webp', fallbackEmoji: '🪵', fallbackColor: '#C89B6E', status: 'approved', category: 'ui_icon' },
 
   // 劇情情緒泡泡貼紙（6 款）
-  bubble_exclamation: { key: 'bubble_exclamation', path: '/assets/expressions/bubble_exclamation.webp', fallbackEmoji: '❗', fallbackColor: '#F5E6D3', status: 'placeholder', category: 'expression' },
-  bubble_sweat: { key: 'bubble_sweat', path: '/assets/expressions/bubble_sweat.webp', fallbackEmoji: '💦', fallbackColor: '#F5E6D3', status: 'placeholder', category: 'expression' },
-  bubble_heart: { key: 'bubble_heart', path: '/assets/expressions/bubble_heart.webp', fallbackEmoji: '💖', fallbackColor: '#F5E6D3', status: 'placeholder', category: 'expression' },
-  bubble_money: { key: 'bubble_money', path: '/assets/expressions/bubble_money.webp', fallbackEmoji: '💰', fallbackColor: '#F5E6D3', status: 'placeholder', category: 'expression' },
-  bubble_anger: { key: 'bubble_anger', path: '/assets/expressions/bubble_anger.webp', fallbackEmoji: '💢', fallbackColor: '#F5E6D3', status: 'placeholder', category: 'expression' },
-  bubble_music: { key: 'bubble_music', path: '/assets/expressions/bubble_music.webp', fallbackEmoji: '🎵', fallbackColor: '#F5E6D3', status: 'placeholder', category: 'expression' },
+  bubble_exclamation: { key: 'bubble_exclamation', path: '/assets/expressions/bubble_exclamation.webp', fallbackEmoji: '❗', fallbackColor: '#F5E6D3', status: 'approved', category: 'expression' },
+  bubble_sweat: { key: 'bubble_sweat', path: '/assets/expressions/bubble_sweat.webp', fallbackEmoji: '💦', fallbackColor: '#F5E6D3', status: 'approved', category: 'expression' },
+  bubble_heart: { key: 'bubble_heart', path: '/assets/expressions/bubble_heart.webp', fallbackEmoji: '💖', fallbackColor: '#F5E6D3', status: 'approved', category: 'expression' },
+  bubble_money: { key: 'bubble_money', path: '/assets/expressions/bubble_money.webp', fallbackEmoji: '💰', fallbackColor: '#F5E6D3', status: 'approved', category: 'expression' },
+  bubble_anger: { key: 'bubble_anger', path: '/assets/expressions/bubble_anger.webp', fallbackEmoji: '💢', fallbackColor: '#F5E6D3', status: 'approved', category: 'expression' },
+  bubble_music: { key: 'bubble_music', path: '/assets/expressions/bubble_music.webp', fallbackEmoji: '🎵', fallbackColor: '#F5E6D3', status: 'approved', category: 'expression' },
 
   // 每日教學專屬圖示（4 款）
-  guide_corridor: { key: 'guide_corridor', path: '/assets/ui/guide_corridor.webp', fallbackEmoji: '🧭', fallbackColor: '#FFF8EE', status: 'placeholder', category: 'ui_icon' },
-  guide_dark_skull: { key: 'guide_dark_skull', path: '/assets/ui/guide_dark_skull.webp', fallbackEmoji: '💀', fallbackColor: '#EFE3F7', status: 'placeholder', category: 'ui_icon' },
-  guide_bagua: { key: 'guide_bagua', path: '/assets/ui/guide_bagua.webp', fallbackEmoji: '☯️', fallbackColor: '#FFF8EE', status: 'placeholder', category: 'ui_icon' },
-  guide_twin_bridge: { key: 'guide_twin_bridge', path: '/assets/ui/guide_twin_bridge.webp', fallbackEmoji: '🌉', fallbackColor: '#FFF8EE', status: 'placeholder', category: 'ui_icon' },
+  guide_corridor: { key: 'guide_corridor', path: '/assets/ui/guide_corridor.webp', fallbackEmoji: '🧭', fallbackColor: '#FFF8EE', status: 'approved', category: 'ui_icon' },
+  guide_dark_skull: { key: 'guide_dark_skull', path: '/assets/ui/guide_dark_skull.webp', fallbackEmoji: '💀', fallbackColor: '#EFE3F7', status: 'approved', category: 'ui_icon' },
+  guide_bagua: { key: 'guide_bagua', path: '/assets/ui/guide_bagua.webp', fallbackEmoji: '☯️', fallbackColor: '#FFF8EE', status: 'approved', category: 'ui_icon' },
+  guide_twin_bridge: { key: 'guide_twin_bridge', path: '/assets/ui/guide_twin_bridge.webp', fallbackEmoji: '🌉', fallbackColor: '#FFF8EE', status: 'approved', category: 'ui_icon' },
 };
 
 export function getAssetEntry(key: string): AssetManifestEntry {

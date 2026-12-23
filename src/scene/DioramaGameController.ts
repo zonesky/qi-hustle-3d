@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ICE_TUNING, ITEMS_BY_ID, SPAWNERS_BY_ID } from '../data';
+import { resolveCharacterStandeeAsset } from '../data/gacha';
 import { canFulfillOrder } from '../engine';
 import type { BoardCell, StarterId } from '../types/board';
 import {
@@ -9,6 +10,7 @@ import {
   createWoodenStandBase,
   disposeObject3D,
   loadAssetTexture,
+  updateDieCutStandeeTexturePath,
 } from './papercraftFactory';
 import {
   positionSideProps,
@@ -500,11 +502,13 @@ export class DioramaGameController {
       }
     }
 
-    // Sync Bobo's equipped cosmetics onto her 3D standee (§4.9, §9-5)
+    // Sync Bobo's equipped cosmetics & native Kontext standee variants onto her 3D standee (§4.9, §9-5)
     const lSig = characterLoadouts ? JSON.stringify(characterLoadouts) : '';
     const loadoutsChanged = lSig !== this.loadoutsSignature;
     if (loadoutsChanged && this.boboGroup) {
       this.loadoutsSignature = lSig;
+      const boboStandeePath = resolveCharacterStandeeAsset('bobo', characterLoadouts?.bobo);
+      updateDieCutStandeeTexturePath(this.boboGroup, boboStandeePath);
       if (this.boboCosmeticsGroup) {
         this.boboGroup.remove(this.boboCosmeticsGroup);
         disposeObject3D(this.boboCosmeticsGroup);
@@ -517,7 +521,7 @@ export class DioramaGameController {
           standeeWidth: 1.62,
           standeeHeight: 1.88,
           tiltX: -0.08,
-          suppressExpression: true,
+          suppressExpression: false,
         });
         this.boboGroup.add(this.boboCosmeticsGroup);
       }
@@ -530,6 +534,10 @@ export class DioramaGameController {
       if (raceOpponentCharId) {
         const oppStandee = createDieCutPapercraftMesh({
           assetKey: `standee_${raceOpponentCharId}`,
+          texturePathOverride: resolveCharacterStandeeAsset(
+            raceOpponentCharId,
+            characterLoadouts?.[raceOpponentCharId]
+          ),
           width: 1.56,
           height: 1.82,
           tiltX: -0.08,
@@ -562,9 +570,14 @@ export class DioramaGameController {
         const standBase = createWoodenStandBase(0.76, 0.44);
         group.add(standBase);
 
+        const charId = mapCustomerToCharacterId(order.customerId);
         const standeeKey = mapCustomerToStandeeKey(order.customerId);
+        const standeeOverride = charId
+          ? resolveCharacterStandeeAsset(charId, characterLoadouts?.[charId])
+          : undefined;
         const standee = createDieCutPapercraftMesh({
           assetKey: standeeKey,
+          texturePathOverride: standeeOverride,
           width: 1.12,
           height: 1.32,
           tiltX: -0.14,
@@ -574,7 +587,6 @@ export class DioramaGameController {
         standee.position.y = 0.055;
         group.add(standee);
 
-        const charId = mapCustomerToCharacterId(order.customerId);
         if (charId && characterLoadouts?.[charId]) {
           const cosmeticsOverlay = createCosmeticsOverlayGroup({
             characterId: charId,
@@ -582,7 +594,7 @@ export class DioramaGameController {
             standeeWidth: 1.12,
             standeeHeight: 1.32,
             tiltX: -0.14,
-            suppressExpression: true,
+            suppressExpression: false,
           });
           cosmeticsOverlay.position.y = 0.055;
           group.add(cosmeticsOverlay);
