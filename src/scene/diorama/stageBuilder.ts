@@ -45,8 +45,35 @@ export function setupDioramaLighting(scene: THREE.Scene): {
   return { lanternLight };
 }
 
+// Shared stage geometry landmarks (exported for accurate layout-debug projection)
+export const STAGE_METRICS = {
+  counterTopY: 0.84,
+  counterFrontZ: -3.44,
+  counterBackZ: -4.22,
+  boboBaseY: 0.28,
+  boboWorldXDesktop: -2.54,
+  boboWorldXMobile: -1.96,
+  boboWorldZ: -4.26,
+  boboStandeeWidth: 1.78,
+  boboStandeeHeight: 2.06,
+  // standee_bobo.webp (1024x1024 diecut_standee): feet ~12.5% from bottom, waist ~44%, chin ~56%, crown ~86.5%
+  boboFeetFrac: 0.125,
+  boboWaistFrac: 0.44,
+  boboChinFrac: 0.56,
+  boboCrownFrac: 0.865,
+  awningFrontY: 2.74,
+  awningFrontZ: -3.50,
+  signboardCenterY: 2.46,
+  signboardTopY: 2.77,
+  signboardZ: -3.14,
+  roofTopY: 3.38,
+  shopLeftX: -4.65,
+  shopRightX: 4.65,
+} as const;
+
 export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
   boboGroup: THREE.Group;
+  boboStepCrate: THREE.Group;
   boboWorldPos: THREE.Vector3;
   gachaMachineGroup: THREE.Group;
   gachaMachineWorldPos: THREE.Vector3;
@@ -213,7 +240,7 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
     }
   }
 
-  // 5. High-Contrast Two-Tone Miniature Tea Stall Counter (z = -3.88)
+  // 5. High-Contrast Two-Tone Miniature Tea Stall Counter (z = -3.92, tabletop top y = 0.84)
   const counterBaseMat = new THREE.MeshStandardMaterial({
     color: 0x6b3222,
     roughness: 0.72,
@@ -223,76 +250,76 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
     roughness: 0.65,
   });
 
-  const counterBase = new THREE.Mesh(new THREE.BoxGeometry(9.4, 0.80, 1.02), counterBaseMat);
-  counterBase.position.set(0, 0.40, -3.88);
+  const counterBase = new THREE.Mesh(new THREE.BoxGeometry(9.4, 0.72, 0.86), counterBaseMat);
+  counterBase.position.set(0, 0.36, -3.92);
   counterBase.castShadow = true;
   counterBase.receiveShadow = true;
   shopStageGroup.add(counterBase);
 
   // Vertical dark-walnut slat trim along front of counter
   for (let sx = -4.2; sx <= 4.2; sx += 0.7) {
-    const slat = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.76, 0.06), darkTrimMat);
-    slat.position.set(sx, 0.40, -3.35);
+    const slat = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.68, 0.06), darkTrimMat);
+    slat.position.set(sx, 0.36, -3.47);
     shopStageGroup.add(slat);
   }
 
-  // Cream/honey birch counter tabletop
-  const counterTop = new THREE.Mesh(new THREE.BoxGeometry(9.7, 0.14, 1.18), counterTopMat);
-  counterTop.position.set(0, 0.87, -3.87);
+  // Cream/honey birch counter tabletop (top surface at y = 0.84, shallower back edge so Bobo stands closer)
+  const counterTop = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.12, 0.78), counterTopMat);
+  counterTop.position.set(0, 0.78, -3.83);
   counterTop.castShadow = true;
   counterTop.receiveShadow = true;
   shopStageGroup.add(counterTop);
 
   // Subtle dark trim lip under tabletop overhang
-  const counterLip = new THREE.Mesh(new THREE.BoxGeometry(9.74, 0.05, 1.22), darkTrimMat);
-  counterLip.position.set(0, 0.79, -3.87);
+  const counterLip = new THREE.Mesh(new THREE.BoxGeometry(9.64, 0.045, 0.82), darkTrimMat);
+  counterLip.position.set(0, 0.71, -3.83);
   shopStageGroup.add(counterLip);
 
   // Wooden shopfront side posts
-  for (const x of [-4.25, 4.25]) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 3.18, 0.24), darkTrimMat);
-    post.position.set(x, 1.59, -4.05);
+  for (const x of [-4.35, 4.35]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.92, 0.24), darkTrimMat);
+    post.position.set(x, 1.46, -4.05);
     post.castShadow = true;
     shopStageGroup.add(post);
   }
 
   // 6. Overhead Shop Beam, Signboard (巷口靈茶舖), Striped Awning & Layered 3D Roof Tiles
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(9.1, 0.28, 0.34), darkTrimMat);
-  beam.position.set(0, 3.18, -4.05);
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(9.3, 0.22, 0.34), darkTrimMat);
+  beam.position.set(0, 2.92, -4.05);
   beam.castShadow = true;
   shopStageGroup.add(beam);
 
   // Hanging wooden signboard reading 巷口靈茶舖 (mounted cleanly below awning so it is never clipped)
-  const signFrame = new THREE.Mesh(new THREE.BoxGeometry(2.50, 0.70, 0.10), darkTrimMat);
-  signFrame.position.set(0, 2.68, -3.02);
+  const signFrame = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.62, 0.10), darkTrimMat);
+  signFrame.position.set(0, STAGE_METRICS.signboardCenterY, STAGE_METRICS.signboardZ);
   signFrame.castShadow = true;
   shopStageGroup.add(signFrame);
 
   const signFace = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.34, 0.56),
+    new THREE.PlaneGeometry(2.28, 0.48),
     new THREE.MeshBasicMaterial({ map: createShopSignTexture() })
   );
-  signFace.position.set(0, 2.68, -2.96);
+  signFace.position.set(0, STAGE_METRICS.signboardCenterY, STAGE_METRICS.signboardZ + 0.06);
   shopStageGroup.add(signFace);
 
-  // Crimson & cream striped cloth awning
+  // Crimson & cream striped cloth awning (compact overhang depth keeps Bobo's head 100% clear on both desktop & mobile!)
   const awningTex = createAwningStripeTexture();
   const awning = new THREE.Mesh(
-    new THREE.BoxGeometry(9.2, 0.10, 1.14),
+    new THREE.BoxGeometry(9.3, 0.10, 0.60),
     new THREE.MeshStandardMaterial({ map: awningTex, roughness: 0.8 })
   );
-  awning.position.set(0, 3.06, -3.55);
-  awning.rotation.x = 0.28;
+  awning.position.set(0, 2.82, -3.78);
+  awning.rotation.x = 0.18;
   awning.castShadow = true;
   shopStageGroup.add(awning);
 
   // Layered 3D papercraft roof tiles above the shopfront beam
   for (let tier = 0; tier < 3; tier++) {
     const tileRow = new THREE.Mesh(
-      new THREE.BoxGeometry(9.5 + tier * 0.15, 0.14, 0.58),
+      new THREE.BoxGeometry(9.6 + tier * 0.15, 0.14, 0.58),
       tier % 2 === 0 ? roofTileMat : terracottaTileMat
     );
-    tileRow.position.set(0, 3.36 + tier * 0.14, -4.16 - tier * 0.38);
+    tileRow.position.set(0, 3.08 + tier * 0.14, -4.16 - tier * 0.38);
     tileRow.rotation.x = 0.24;
     tileRow.castShadow = true;
     shopStageGroup.add(tileRow);
@@ -300,59 +327,84 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
 
   // Hanging swaying miniature lanterns
   const lanternGroups: THREE.Group[] = [];
-  for (const lx of [-3.35, 3.35]) {
+  for (const lx of [-3.55, 3.55]) {
     const lPivot = new THREE.Group();
-    lPivot.position.set(lx, 2.92, -3.12);
-    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.28, 6), darkTrimMat);
-    cord.position.y = -0.14;
+    lPivot.position.set(lx, 2.66, -3.12);
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.26, 6), darkTrimMat);
+    cord.position.y = -0.13;
     lPivot.add(cord);
 
     const lanternSprite = createDieCutPapercraftMesh({
       assetKey: 'diorama_lantern',
-      width: 0.52,
-      height: 0.62,
+      width: 0.50,
+      height: 0.60,
       tiltX: 0,
     });
-    lanternSprite.position.y = -0.80;
+    lanternSprite.position.y = -0.78;
     lPivot.add(lanternSprite);
     shopStageGroup.add(lPivot);
     lanternGroups.push(lPivot);
   }
 
-  // 7. Bobo standing BEHIND the counter on the stone floor (clear of customer head bubbles & never clipped!)
+  // 7. Bobo standing BEHIND the counter on her wooden tea-shop step-crate (墊腳木箱)
+  // Worldview: Bobo is petite and stands on a cedar step-crate behind the counter so customers can see her shaking tea (>=60% visible desktop, >=50% mobile)
+  const boboStepCrate = new THREE.Group();
+  boboStepCrate.position.set(STAGE_METRICS.boboWorldXDesktop, 0.0, STAGE_METRICS.boboWorldZ);
+  const crateMat = new THREE.MeshStandardMaterial({ color: 0x8c5a34, roughness: 0.82 });
+  const crateBody = new THREE.Mesh(
+    new THREE.BoxGeometry(0.96, STAGE_METRICS.boboBaseY, 0.54),
+    crateMat
+  );
+  crateBody.position.y = STAGE_METRICS.boboBaseY / 2;
+  crateBody.receiveShadow = true;
+  crateBody.castShadow = true;
+  boboStepCrate.add(crateBody);
+  const crateTrim = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.04, 0.58), darkTrimMat);
+  crateTrim.position.y = STAGE_METRICS.boboBaseY;
+  boboStepCrate.add(crateTrim);
+  shopStageGroup.add(boboStepCrate);
+
   const boboGroup = new THREE.Group();
-  boboGroup.position.set(-2.38, 0.0, -4.68);
+  boboGroup.position.set(
+    STAGE_METRICS.boboWorldXDesktop,
+    STAGE_METRICS.boboBaseY,
+    STAGE_METRICS.boboWorldZ
+  );
   const boboStandee = createDieCutPapercraftMesh({
     assetKey: 'standee_bobo',
-    width: 1.62,
-    height: 1.88,
-    tiltX: -0.08,
+    width: STAGE_METRICS.boboStandeeWidth,
+    height: STAGE_METRICS.boboStandeeHeight,
+    tiltX: -0.06,
     contactShadow: false,
   });
   boboGroup.add(boboStandee);
   shopStageGroup.add(boboGroup);
-  const boboWorldPos = new THREE.Vector3(-2.38, 1.98, -4.68);
+  const boboWorldPos = new THREE.Vector3(
+    STAGE_METRICS.boboWorldXDesktop,
+    STAGE_METRICS.boboBaseY + STAGE_METRICS.boboStandeeHeight * STAGE_METRICS.boboCrownFrac,
+    STAGE_METRICS.boboWorldZ
+  );
 
   // 7b. 3D Miniature Vintage Cash Register on the right side of the counter
   const cashRegister = createPapercraftCashRegister();
-  cashRegister.position.set(1.78, 0.945, -3.82);
+  cashRegister.position.set(2.26, STAGE_METRICS.counterTopY + 0.005, -3.86);
   cashRegister.rotation.y = -0.18;
   shopStageGroup.add(cashRegister);
 
   // 7c. 3D Physical Papercraft Gacha Machine ("機緣販賣機") beside the tea shop counter (§7.1, §9-1)
   const gachaMachineGroup = createPapercraftGachaMachine();
-  gachaMachineGroup.position.set(2.96, 0.0, -3.52);
+  gachaMachineGroup.position.set(3.22, 0.0, -3.50);
   gachaMachineGroup.rotation.y = -0.24;
   shopStageGroup.add(gachaMachineGroup);
-  const gachaMachineWorldPos = new THREE.Vector3(2.96, 2.25, -3.52);
+  const gachaMachineWorldPos = new THREE.Vector3(3.22, 2.38, -3.50);
 
   // 7d. 3D Physical Papercraft Race Notice Board ("檢定公告欄") tucked left of Bobo so her head & upper body are 100% clear (V-13)
   const raceBoardGroup = createPapercraftRaceBoard();
-  raceBoardGroup.position.set(-3.82, 0.0, -3.38);
-  raceBoardGroup.scale.setScalar(0.88);
+  raceBoardGroup.position.set(-4.12, 0.0, -3.38);
+  raceBoardGroup.scale.setScalar(0.86);
   raceBoardGroup.rotation.y = 0.34;
   shopStageGroup.add(raceBoardGroup);
-  const raceBoardWorldPos = new THREE.Vector3(-3.82, 2.08, -3.38);
+  const raceBoardWorldPos = new THREE.Vector3(-4.12, 2.28, -3.38);
 
   // Warm floating bokeh dust motes
   const dustCount = 48;
@@ -377,6 +429,7 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
 
   return {
     boboGroup,
+    boboStepCrate,
     boboWorldPos,
     gachaMachineGroup,
     gachaMachineWorldPos,

@@ -4,6 +4,8 @@ import { resolveStageBgm } from './audio/audioManager';
 import { canFulfillOrder } from './engine';
 import {
   DioramaGameController,
+  type CameraFocusMode,
+  type LayoutDebugSnapshot,
   type SceneAnchorsSnapshot,
 } from './scene/DioramaGameController';
 import { useGameStore } from './store/useGameStore';
@@ -36,6 +38,10 @@ export function App() {
   const [hoveredJokerIndex, setHoveredJokerIndex] = useState<number | null>(null);
   const [webglFailed, setWebglFailed] = useState(false);
   const [debugDrawerOpen, setDebugDrawerOpen] = useState(false);
+  const [showLayoutOverlay, setShowLayoutOverlay] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('layoutOverlay') === '1';
+  });
 
   const isDebugEnabled = useMemo(() => {
     if (import.meta.env.DEV) return true;
@@ -62,6 +68,8 @@ export function App() {
   const selectedOrderId = useGameStore((s) => s.selectedOrderId);
   const showGachaDressing = useGameStore((s) => s.showGachaDressing);
   const characterLoadouts = useGameStore((s) => s.characterLoadouts);
+  const activeEpisode = useGameStore((s) => s.activeEpisode);
+  const dialogueLineIndex = useGameStore((s) => s.dialogueLineIndex);
   const racePhase = useGameStore((s) => s.racePhase);
   const raceActiveSession = useGameStore((s) => s.race.activeSession);
   const isRacing = racePhase === 'racing' && Boolean(raceActiveSession);
@@ -80,10 +88,22 @@ export function App() {
     return check.matchedCells.map((c) => ({ row: c.row, col: c.col }));
   }, [selectedOrderId, orders, board]);
 
+  const activeCameraFocus: CameraFocusMode = useMemo(() => {
+    if (phase === 'DIALOGUE_LOCK' && activeEpisode) {
+      return activeEpisode.lines[dialogueLineIndex]?.cameraFocus ?? 'default';
+    }
+    return 'default';
+  }, [phase, activeEpisode, dialogueLineIndex]);
+
   const handleAnchorsUpdate = useCallback((next: SceneAnchorsSnapshot) => {
     setAnchors(next);
     if (isDebugEnabled && typeof window !== 'undefined') {
-      (window as unknown as { __qiAnchors?: SceneAnchorsSnapshot }).__qiAnchors = next;
+      const w = window as unknown as {
+        __qiAnchors?: SceneAnchorsSnapshot;
+        __QI_LAYOUT_DEBUG__?: LayoutDebugSnapshot;
+      };
+      w.__qiAnchors = next;
+      w.__QI_LAYOUT_DEBUG__ = next.layoutDebug;
     }
   }, [isDebugEnabled]);
 
@@ -92,15 +112,11 @@ export function App() {
     useGameStore.getState().hydrateFromStorage();
   }, []);
 
-  // Responsive UI scale factor (~1.0 on 390x844 mobile, ~1.15 on 1280x800, ~1.35-1.52 on 1080p-1440p)
+  // Responsive UI scale factor (1.0 on <=1440px so plaques stay <=22vw and mobile HUD fits 360px cleanly; ~1.08 on 1920px)
   useEffect(() => {
     const updateUiScale = () => {
       const w = window.innerWidth;
-      const h = window.innerHeight;
-      const scale =
-        w < 640
-          ? 1
-          : Math.min(1.55, Math.max(1.0, 0.85 + Math.min(w / 1920, h / 1080) * 0.5));
+      const scale = w >= 1600 ? 1.08 : 1.0;
       document.documentElement.style.setProperty('--ui-scale', scale.toFixed(3));
     };
     updateUiScale();
@@ -225,6 +241,7 @@ export function App() {
           ? raceActiveSession.config.opponent.characterId
           : null,
       isInputLocked: !isRacing && Boolean(iceSpreadAnim),
+      cameraFocus: isRacing ? 'default' : activeCameraFocus,
     });
   }, [
     displayBoard,
@@ -243,6 +260,7 @@ export function App() {
     hintPair,
     previewCells,
     characterLoadouts,
+    activeCameraFocus,
   ]);
 
   // Race timer & race Fever countdown loop (P0-2 & P1-4)
@@ -389,9 +407,15 @@ export function App() {
       <EventCodexModal />
       <DayGuideModal />
 
-      {/* DEV / ?debug=1 Debug Drawer & window.__qiGame bridge */}
+      {/* DEV / ?debug=1 Debug Drawer, Layout Measurement Overlay & window.__qiGame bridge */}
       {isDebugEnabled && (
-        <DebugOverlay open={debugDrawerOpen} onClose={() => setDebugDrawerOpen(false)} />
+        <DebugOverlay
+          open={debugDrawerOpen}
+          onClose={() => setDebugDrawerOpen(false)}
+          layoutDebug={anchors?.layoutDebug ?? null}
+          showLayoutOverlay={showLayoutOverlay}
+          onToggleLayoutOverlay={() => setShowLayoutOverlay((v) => !v)}
+        />
       )}
     </main>
   );

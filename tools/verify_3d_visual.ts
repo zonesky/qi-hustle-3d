@@ -471,6 +471,46 @@ async function main() {
         await page.screenshot({ path: 'qa_output/desktop_drag_blocked.png' });
       }
 
+      // Deterministic desktop merge-preview mid-drag capture -> qa_output/desktop_drag_merge.png
+      const mergeDragCoords = await page.evaluate(() => {
+        const w = window as unknown as {
+          __qiGame: {
+            store: {
+              getState: () => {
+                board: Array<Array<{ row: number; col: number; itemId: string | null; isLocked: boolean; obstacle: string; terrain: string }>>;
+              };
+              setState: (patch: Record<string, unknown>) => void;
+            };
+          };
+          __qiAnchors?: { cells: Record<string, { x: number; y: number; visible: boolean }> };
+        };
+        const st = w.__qiGame.store.getState();
+        const nextBoard = st.board.map((row) => row.map((c) => ({ ...c })));
+        // Place two matching tea_2 items with clear corridor (row 3, col 1 -> row 3, col 4)
+        for (const col of [1, 2, 3, 4]) {
+          if (nextBoard[3]?.[col] && nextBoard[3][col].terrain !== 'VOID') {
+            nextBoard[3][col].obstacle = 'NONE';
+            nextBoard[3][col].isLocked = false;
+            nextBoard[3][col].itemId = col === 1 || col === 4 ? 'tea_2' : null;
+          }
+        }
+        w.__qiGame.store.setState({ board: nextBoard });
+        const anchors = w.__qiAnchors?.cells ?? {};
+        return {
+          from: anchors['3,1'] ?? null,
+          to: anchors['3,4'] ?? null,
+        };
+      });
+      await page.waitForTimeout(350);
+      if (mergeDragCoords.from && mergeDragCoords.to) {
+        await page.mouse.move(mergeDragCoords.from.x, mergeDragCoords.from.y);
+        await page.mouse.down();
+        await page.mouse.move(mergeDragCoords.to.x, mergeDragCoords.to.y, { steps: 14 });
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: 'qa_output/desktop_drag_merge.png' });
+        await page.mouse.up();
+      }
+
       // Bounty Errand Wooden Plaque + Order Delivery Preview QA on Desktop (1920x1080)
       await page.evaluate(() => {
         const g = (window as unknown as {
@@ -1417,6 +1457,285 @@ async function main() {
       const mobileWeekendCheck = await runWeekendE2E(390, 844, 'mobile');
       const mobile360WeekendCheck = await runWeekendE2E(360, 800, 'mobile360');
 
+      // --- Visual Polish 5-Breakpoint Layout Debug, cameraFocus & 100dvh Stability (Issue #20) ---
+      const runVisualPolishCheck = async () => {
+        const bpSpecs = [
+          { name: '1920x1080', width: 1920, height: 1080, dpr: 1, mobile: false },
+          { name: '1440x900', width: 1440, height: 900, dpr: 1, mobile: false },
+          { name: '1024x768', width: 1024, height: 768, dpr: 1, mobile: false },
+          { name: '390x844', width: 390, height: 844, dpr: 2, mobile: true },
+          { name: '360x800', width: 360, height: 800, dpr: 2, mobile: true },
+        ] as const;
+
+        type BpResult = {
+          boardRectVw: number;
+          boardBottomDvh: number;
+          cellPx: number;
+          storefrontDvh: number;
+          signboardTopDvh: number;
+          boardAreaPct: number;
+          storefrontAreaPct: number;
+          boboVisibleRatio: number;
+          boboChinAboveCounterPx: number;
+          boboHeadBelowAwningPx: number;
+          jokerGapToBoardPx: number;
+          recycleGapToBoardPx: number;
+          plaqueWidthVw: number;
+          plaqueHeightDvh: number;
+          hudBarBottomPx: number;
+          rightBtnSizesOk: boolean;
+          rightBtnGapsOk: boolean;
+          bubblesOverlap: boolean;
+          boboOverlapByBubble: boolean;
+          noScrollbars: boolean;
+        };
+
+        const breakpoints: Record<string, BpResult> = {};
+        let cameraFocusCheck = {
+          counterOk: false,
+          streetOk: false,
+          boardOk: false,
+        };
+        let mobileDvhDiff = 99;
+        let boundaryNoScrollOrJump = true;
+
+        for (const bp of bpSpecs) {
+          const ctx = await browser.newContext({
+            viewport: { width: bp.width, height: bp.height },
+            deviceScaleFactor: bp.dpr,
+            isMobile: bp.mobile,
+          });
+          const p = await ctx.newPage();
+          p.on('console', (msg) => {
+            if (msg.type() === 'error') consoleErrors.push(`[vp-${bp.name}] ${msg.text()}`);
+          });
+          p.on('pageerror', (err) => pageErrors.push(`[vp-${bp.name}] ${err.message}`));
+
+          await p.goto(`${BASE_URL}/?debug=1&jump=day_1`, { waitUntil: 'networkidle' });
+          await p.waitForSelector('canvas');
+          await p.waitForTimeout(900);
+
+          const res = await p.evaluate((isMobile) => {
+            const ld = (window as unknown as {
+              __QI_LAYOUT_DEBUG__?: {
+                boardRectVw: number;
+                boardBottomDvh: number;
+                cellPx: number;
+                storefrontDvh: number;
+                signboardTopDvh: number;
+                boardAreaPct: number;
+                storefrontAreaPct: number;
+                boboVisibleRatio: number;
+                boboChinAboveCounterPx: number;
+                boboHeadBelowAwningPx: number;
+                jokerGapToBoardPx: number;
+                recycleGapToBoardPx: number;
+                anchors: {
+                  boboHead: { x: number; y: number };
+                  boboWaist: { x: number; y: number };
+                };
+              };
+            }).__QI_LAYOUT_DEBUG__;
+            const plaque = document.querySelector('[data-testid="hud-wooden-plaque"]')?.getBoundingClientRect();
+            const hudBar = document.querySelector('[data-testid="top-hud-bar"]')?.getBoundingClientRect();
+            const rightBtns = Array.from(document.querySelectorAll('[data-testid="hud-right-buttons"] > button')).map((el) =>
+              el.getBoundingClientRect()
+            );
+            const rightBtnSizesOk =
+              rightBtns.length === 3 &&
+              rightBtns.every((r) =>
+                isMobile ? r.width >= 43.5 && r.height >= 43.5 : r.width >= 47.5 && r.width <= 56.5 && r.height >= 47.5 && r.height <= 56.5
+              );
+            const rightBtnGapsOk =
+              isMobile ||
+              rightBtns.slice(1).every((r, i) => r.left - rightBtns[i].right >= 9.5);
+            const bubbles = Array.from(document.querySelectorAll('[data-testid^="order-bubble-"]')).map((el) =>
+              el.getBoundingClientRect()
+            );
+            let bubblesOverlap = false;
+            for (let i = 0; i < bubbles.length; i++) {
+              for (let j = i + 1; j < bubbles.length; j++) {
+                const a = bubbles[i];
+                const b = bubbles[j];
+                if (!(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)) {
+                  bubblesOverlap = true;
+                }
+              }
+            }
+            let boboOverlapByBubble = false;
+            if (ld?.anchors) {
+              const bRect = {
+                left: ld.anchors.boboHead.x - 24,
+                right: ld.anchors.boboHead.x + 24,
+                top: ld.anchors.boboHead.y,
+                bottom: ld.anchors.boboWaist.y,
+              };
+              for (const b of bubbles) {
+                if (!(b.right <= bRect.left || bRect.right <= b.left || b.bottom <= bRect.top || bRect.bottom <= b.top)) {
+                  boboOverlapByBubble = true;
+                }
+              }
+            }
+            return {
+              boardRectVw: ld?.boardRectVw ?? 0,
+              boardBottomDvh: ld?.boardBottomDvh ?? 0,
+              cellPx: ld?.cellPx ?? 0,
+              storefrontDvh: ld?.storefrontDvh ?? 0,
+              signboardTopDvh: ld?.signboardTopDvh ?? 0,
+              boardAreaPct: ld?.boardAreaPct ?? 0,
+              storefrontAreaPct: ld?.storefrontAreaPct ?? 0,
+              boboVisibleRatio: ld?.boboVisibleRatio ?? 0,
+              boboChinAboveCounterPx: ld?.boboChinAboveCounterPx ?? 0,
+              boboHeadBelowAwningPx: ld?.boboHeadBelowAwningPx ?? 0,
+              jokerGapToBoardPx: ld?.jokerGapToBoardPx ?? 999,
+              recycleGapToBoardPx: ld?.recycleGapToBoardPx ?? 0,
+              plaqueWidthVw: plaque ? Number(((plaque.width / window.innerWidth) * 100).toFixed(2)) : 0,
+              plaqueHeightDvh: plaque ? Number(((plaque.height / window.innerHeight) * 100).toFixed(2)) : 0,
+              hudBarBottomPx: hudBar ? Math.round(hudBar.bottom) : 0,
+              rightBtnSizesOk,
+              rightBtnGapsOk,
+              bubblesOverlap,
+              boboOverlapByBubble,
+              noScrollbars:
+                document.documentElement.scrollWidth <= document.documentElement.clientWidth &&
+                document.documentElement.scrollHeight <= document.documentElement.clientHeight,
+            };
+          }, bp.mobile);
+
+          breakpoints[bp.name] = res;
+            await p.screenshot({ path: `qa_output/vp_${bp.name}.png` });
+
+            if (bp.name === '1920x1080') {
+              await p.goto(`${BASE_URL}/?debug=1&jump=day_1&layoutOverlay=1`, { waitUntil: 'networkidle' });
+              await p.waitForSelector('[data-testid="layout-debug-overlay"]');
+              await p.waitForTimeout(500);
+              await p.screenshot({ path: 'qa_output/layout_debug_1920x1080.png' });
+              await p.goto(`${BASE_URL}/?debug=1&jump=day_1`, { waitUntil: 'networkidle' });
+              await p.waitForSelector('canvas');
+              await p.waitForTimeout(700);
+            }
+
+          if (bp.name === '1920x1080') {
+            // Verify cameraFocus smooth transitions across counter / street / board
+            const fStates: Record<string, { focus: string; boardRectVw: number; boboVisibleRatio: number; signboardTopDvh: number; cardTopY: number; boardMidY: number }> = {};
+            for (const mode of ['counter', 'street', 'board'] as const) {
+              await p.evaluate((m) => {
+                const g = (window as unknown as { __qiGame: { store: { setState: (patch: Record<string, unknown>) => void } } }).__qiGame;
+                g.store.setState({
+                  phase: 'DIALOGUE_LOCK',
+                  dialogueLineIndex: 0,
+                  activeEpisode: {
+                    id: `e2e_focus_${m}`,
+                    title: `鏡頭檢核：${m}`,
+                    trigger: 'manual',
+                    lines: [
+                      {
+                        speakerId: 'bobo',
+                        text: `茶舖鏡頭焦點測試（${m}）：構圖清晰、字卡不遮中央盤面！`,
+                        cameraFocus: m,
+                      },
+                    ],
+                  },
+                });
+              }, mode);
+              if (mode === 'board') {
+                await p
+                  .waitForFunction(
+                    () => {
+                      const ld = (window as unknown as {
+                        __QI_LAYOUT_DEBUG__?: { boardRectVw: number; cameraFocus: string };
+                      }).__QI_LAYOUT_DEBUG__;
+                      return Boolean(ld && ld.cameraFocus === 'board' && Math.abs(ld.boardRectVw - 60) < 3.5);
+                    },
+                    { timeout: 5000 }
+                  )
+                  .catch(() => {});
+              } else {
+                await p.waitForTimeout(1600);
+              }
+              fStates[mode] = await p.evaluate(() => {
+                const ld = (window as unknown as {
+                  __QI_LAYOUT_DEBUG__?: {
+                    cameraFocus: string;
+                    boardRectVw: number;
+                    boboVisibleRatio: number;
+                    signboardTopDvh: number;
+                    anchors: { boardCorners: Array<{ y: number }> };
+                  };
+                }).__QI_LAYOUT_DEBUG__;
+                const card = document.querySelector('[data-testid="dialogue-card"]')?.getBoundingClientRect();
+                const corners = ld?.anchors.boardCorners ?? [];
+                const bTop = corners[0]?.y ?? 0;
+                const bBot = corners[2]?.y ?? 1080;
+                return {
+                  focus: ld?.cameraFocus ?? '',
+                  boardRectVw: ld?.boardRectVw ?? 0,
+                  boboVisibleRatio: ld?.boboVisibleRatio ?? 0,
+                  signboardTopDvh: ld?.signboardTopDvh ?? 0,
+                  cardTopY: card ? card.top : 0,
+                  boardMidY: bTop + (bBot - bTop) * 0.75,
+                };
+              });
+              if (mode === 'counter') {
+                await p.screenshot({ path: 'qa_output/dialogue_counter_desktop.png' });
+              }
+            }
+            cameraFocusCheck = {
+              counterOk: fStates.counter.focus === 'counter' && fStates.counter.boboVisibleRatio >= 0.6,
+              streetOk: fStates.street.focus === 'street' && fStates.street.signboardTopDvh >= 1.5,
+              boardOk:
+                fStates.board.focus === 'board' &&
+                fStates.board.boardRectVw >= 56.5 &&
+                fStates.board.cardTopY >= fStates.board.boardMidY,
+            };
+          }
+
+          if (bp.name === '390x844') {
+            await p.setViewportSize({ width: 390, height: 764 });
+            await p.waitForTimeout(350);
+            const afterVw = await p.evaluate(
+              () => (window as unknown as { __QI_LAYOUT_DEBUG__?: { boardRectVw: number } }).__QI_LAYOUT_DEBUG__?.boardRectVw ?? 0
+            );
+            mobileDvhDiff = Number(Math.abs(afterVw - res.boardRectVw).toFixed(2));
+          }
+
+          await ctx.close();
+        }
+
+        // Desktop window boundary resize check: 1024 -> 768 -> 767px (zero scrollbars, no ratio jump)
+        const bCtx = await browser.newContext({ viewport: { width: 1024, height: 768 } });
+        const bPage = await bCtx.newPage();
+        await bPage.goto(`${BASE_URL}/?debug=1&jump=day_1`, { waitUntil: 'networkidle' });
+        await bPage.waitForSelector('canvas');
+        await bPage.waitForTimeout(600);
+        const widthsSeen: number[] = [];
+        for (const w of [1024, 768, 767]) {
+          await bPage.setViewportSize({ width: w, height: 768 });
+          await bPage.waitForTimeout(300);
+          const bCheck = await bPage.evaluate(() => ({
+            vw: (window as unknown as { __QI_LAYOUT_DEBUG__?: { boardRectVw: number } }).__QI_LAYOUT_DEBUG__?.boardRectVw ?? 0,
+            noScroll:
+              document.documentElement.scrollWidth <= document.documentElement.clientWidth &&
+              document.documentElement.scrollHeight <= document.documentElement.clientHeight,
+          }));
+          if (!bCheck.noScroll) boundaryNoScrollOrJump = false;
+          widthsSeen.push(bCheck.vw);
+        }
+        if (Math.abs(widthsSeen[1] - widthsSeen[2]) > 2) {
+          boundaryNoScrollOrJump = false;
+        }
+        await bCtx.close();
+
+        return {
+          breakpoints,
+          cameraFocusCheck,
+          mobileDvhDiff,
+          boundaryNoScrollOrJump,
+        };
+      };
+
+      const visualPolishCheck = await runVisualPolishCheck();
+
       const report = {
         consoleErrors,
         pageErrors,
@@ -1445,6 +1764,7 @@ async function main() {
         desktopWeekendCheck,
         mobileWeekendCheck,
         mobile360WeekendCheck,
+        visualPolishCheck,
       };
       console.log(JSON.stringify(report, null, 2));
 
@@ -1583,7 +1903,55 @@ async function main() {
             w.cupHudCheck.hudInViewport &&
             w.cupHudCheck.recycleBinInViewport &&
             w.cupHudCheck.noOverflow
-        )
+        ) ||
+        // Visual Polish §5/§6/§8 quantitative assertions (with ±1.5pt tolerance per §3)
+        !(['1920x1080', '1440x900', '1024x768'] as const).every((k) => {
+          const b = visualPolishCheck.breakpoints[k];
+          const sfMin = k === '1024x768' ? 24.5 : 28.5;
+          return (
+            b.boardRectVw >= 56.5 &&
+            b.boardRectVw <= 65.5 &&
+            b.boardBottomDvh >= 0.5 &&
+            b.boardBottomDvh <= 6.5 &&
+            b.storefrontDvh >= sfMin &&
+            b.storefrontDvh <= 35.5 &&
+            b.signboardTopDvh >= 1.5 &&
+            b.boardAreaPct > b.storefrontAreaPct &&
+            b.boboVisibleRatio >= 0.6 &&
+            b.boboChinAboveCounterPx >= 24 &&
+            b.boboHeadBelowAwningPx >= 12 &&
+            b.jokerGapToBoardPx <= 10 &&
+            b.recycleGapToBoardPx >= 16 &&
+            b.plaqueWidthVw <= 23.5 &&
+            b.plaqueHeightDvh <= 14 &&
+            b.rightBtnSizesOk &&
+            b.rightBtnGapsOk &&
+            !b.bubblesOverlap &&
+            !b.boboOverlapByBubble &&
+            b.noScrollbars
+          );
+        }) ||
+        !(['390x844', '360x800'] as const).every((k) => {
+          const b = visualPolishCheck.breakpoints[k];
+          return (
+            b.boardRectVw >= 92.5 &&
+            b.boardRectVw <= 95.5 &&
+            b.cellPx >= 48 &&
+            b.storefrontDvh <= 19.5 &&
+            b.boardBottomDvh <= 6.5 &&
+            b.boboVisibleRatio >= 0.5 &&
+            b.hudBarBottomPx <= 56 &&
+            b.rightBtnSizesOk &&
+            !b.bubblesOverlap &&
+            !b.boboOverlapByBubble &&
+            b.noScrollbars
+          );
+        }) ||
+        !visualPolishCheck.cameraFocusCheck.counterOk ||
+        !visualPolishCheck.cameraFocusCheck.streetOk ||
+        !visualPolishCheck.cameraFocusCheck.boardOk ||
+        visualPolishCheck.mobileDvhDiff > 2 ||
+        !visualPolishCheck.boundaryNoScrollOrJump
       ) {
         process.exitCode = 1;
       }

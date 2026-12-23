@@ -2,10 +2,52 @@ import * as THREE from 'three';
 import type { BoardCell, CustomerOrder, GridCoord, StarterId } from '../../types/board';
 import type { CharacterLoadout } from '../../types/cosmetics';
 
+export type CameraFocusMode = 'default' | 'counter' | 'street' | 'board';
+
 export interface ScreenAnchor {
   x: number;
   y: number;
   visible: boolean;
+}
+
+export interface LayoutDebugSnapshot {
+  viewport: {
+    width: number;
+    height: number;
+    aspect: number;
+    breakpoint: 'desktop' | 'tablet' | 'mobile';
+  };
+  boardRectVw: number;
+  boardHeightDvh: number;
+  boardLeftMarginVw: number;
+  boardRightMarginVw: number;
+  boardBottomDvh: number;
+  cellPx: number;
+  storefrontDvh: number;
+  storefrontWidthVw: number;
+  signboardTopDvh: number;
+  boardAreaPct: number;
+  storefrontAreaPct: number;
+  boboVisibleRatio: number;
+  boboChinAboveCounterPx: number;
+  boboHeadBelowAwningPx: number;
+  jokerGapToBoardPx: number;
+  recycleGapToBoardPx: number;
+  cameraFocus: CameraFocusMode;
+  anchors: {
+    boardCorners: [ScreenAnchor, ScreenAnchor, ScreenAnchor, ScreenAnchor];
+    boboHead: ScreenAnchor;
+    boboChin: ScreenAnchor;
+    boboWaist: ScreenAnchor;
+    boboFeet: ScreenAnchor;
+    counterTop: ScreenAnchor;
+    awningBottom: ScreenAnchor;
+    signboardTop: ScreenAnchor;
+    jokerRackBottom: ScreenAnchor;
+    recycleBinCenter: ScreenAnchor;
+    recycleBinLeft: ScreenAnchor;
+    customerFeet: ScreenAnchor[];
+  };
 }
 
 export interface SceneAnchorsSnapshot {
@@ -20,6 +62,8 @@ export interface SceneAnchorsSnapshot {
   raceOpponent: ScreenAnchor;
   isPortrait: boolean;
   blockedHint: ScreenAnchor | null;
+  cellPx: number;
+  layoutDebug: LayoutDebugSnapshot;
 }
 
 export interface DioramaCallbacks {
@@ -60,6 +104,7 @@ export interface DioramaSyncParams {
   characterLoadouts?: Record<string, CharacterLoadout>;
   raceOpponentCharId?: string | null;
   isInputLocked?: boolean;
+  cameraFocus?: CameraFocusMode | null;
 }
 
 export interface CellVisualState {

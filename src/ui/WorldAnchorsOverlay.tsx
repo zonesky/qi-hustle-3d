@@ -273,7 +273,7 @@ export function WorldAnchorsOverlay({
       {isBoardPlayable && !showWeekendMarket &&
         (() => {
           const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
-          const isMobileViewport = vw < 640;
+          const isMobileViewport = anchors.isPortrait || vw < 768;
           const visibleOrders = orders
             .slice(0, 3)
             .map((order) => ({ order, pos: anchors.orders[order.id] }))
@@ -450,7 +450,7 @@ export function WorldAnchorsOverlay({
                       : 'cursor-default bg-[#FFF8EE]/95 shadow-[0_3px_0_#4A3525]'
                   }`}
                 >
-                  <div className="flex flex-col items-start gap-0.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-center sm:gap-1.5">
+                  <div className="flex flex-col items-start gap-0.5 xl:flex-row xl:flex-wrap xl:items-center xl:justify-center xl:gap-1.5">
                     {order.limitedOrder && (
                       <div className="flex w-full items-center justify-center gap-1 pb-0.5">
                         <span
@@ -547,16 +547,19 @@ export function WorldAnchorsOverlay({
       {/* 1b. 3D Physical Gacha Machine Anchor Tag + Weekday Forecast / Weekend Return Pill (right side, V2 non-overlapping) */}
       {isBoardPlayable && !showWeekendMarket && activeRunMode !== 'weekend_cup' && racePhase === 'idle' && anchors.gachaMachine?.visible && (() => {
         const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
-        const isCompactMobile = anchors.isPortrait || vw < 640;
-        const edgePad = isCompactMobile ? 64 : 88;
+        const isCompactMobile = anchors.isPortrait || vw < 768;
+        const edgePad = isCompactMobile ? 56 : 88;
         const clampedX = Math.max(edgePad, Math.min(anchors.gachaMachine.x, vw - edgePad));
+        const safeGachaTop = isCompactMobile
+          ? Math.max(94, Math.min(anchors.gachaMachine.y, (anchors.bobo?.y ?? 160) - 6))
+          : Math.max(96, anchors.gachaMachine.y);
         const cal = getCalendarState();
         const nextEv = !cal.isWeekend ? getUpcomingWeekendSchedule(undefined, 1)[0] : null;
         return (
           <div
             style={{
               left: `${clampedX}px`,
-              top: `${Math.max(isCompactMobile ? 76 : 96, anchors.gachaMachine.y)}px`,
+              top: `${safeGachaTop}px`,
               transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
               transformOrigin: 'bottom center',
             }}
@@ -610,9 +613,12 @@ export function WorldAnchorsOverlay({
       {/* 1c. 3D Physical Race Notice Board Anchor Tag (檢定公告欄 + 週末盃賽狀態, zero emoji V-12) */}
       {isBoardPlayable && !showWeekendMarket && activeRunMode !== 'weekend_cup' && racePhase !== 'racing' && !showRaceModal && anchors.raceBoard?.visible && (() => {
         const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
-        const isCompactMobile = anchors.isPortrait || vw < 640;
+        const isCompactMobile = anchors.isPortrait || vw < 768;
         const edgePad = isCompactMobile ? 64 : 138;
         const clampedX = Math.max(edgePad, Math.min(anchors.raceBoard.x, vw - edgePad));
+        const safeTopY = isCompactMobile
+          ? Math.max(94, Math.min(anchors.raceBoard.y, (anchors.bobo?.y ?? 140) - 8))
+          : Math.max(138, anchors.raceBoard.y);
         const wk = getWeekendStatus();
         const weekendOpen = wk.isWeekend && (!seasonBand || featureGate(seasonBand, 'weekendRanked'));
         const hasActiveResume = Boolean(race.activeSession && race.activeSession.phase !== 'settled');
@@ -620,13 +626,13 @@ export function WorldAnchorsOverlay({
           <div
             style={{
               left: `${clampedX}px`,
-              top: `${Math.max(isCompactMobile ? 108 : 136, anchors.raceBoard.y)}px`,
+              top: `${safeTopY}px`,
               transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
               transformOrigin: 'bottom center',
             }}
             className="pointer-events-auto absolute flex flex-col items-center gap-1"
           >
-            <div className={isCompactMobile ? 'flex flex-col items-center gap-1' : 'flex items-center gap-1.5'}>
+            <div className="flex items-center gap-1 sm:gap-1.5">
               <button
                 type="button"
                 data-testid="race-board-anchor"
@@ -744,7 +750,7 @@ export function WorldAnchorsOverlay({
                 transform: 'translate(-50%, 2px) scale(var(--ui-scale))',
                 transformOrigin: 'top center',
               }}
-              className="absolute flex items-center gap-1 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#FFF8EE]/95 px-2 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-sm"
+              className="absolute flex items-center gap-1 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#FFF8EE]/95 px-2 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525]"
             >
               <span>回收 +{recycleGoldLabel}</span>
               <Coins className="h-3 w-3 text-[#C27832]" />
@@ -794,7 +800,7 @@ export function WorldAnchorsOverlay({
                 {cell.toppings?.map((tId, idx) => (
                   <span
                     key={`${tId}-${idx}`}
-                    className="rounded-full border border-[#4A3525] bg-[#FFF8EE] px-1 text-xs leading-tight shadow-sm"
+                    className="rounded-full border border-[#4A3525] bg-[#FFF8EE] px-1 text-xs leading-tight shadow-[0_1px_0_#4A3525]"
                   >
                     {TOPPINGS_BY_ID[tId]?.emoji}
                   </span>
@@ -946,7 +952,7 @@ export function WorldAnchorsOverlay({
       )}
 
       {/* 5. Inspected Item / Obstacle Compact Floating Chip */}
-      {/* 4b. 3D-Anchored Ice Countdown Paper Tags (strictly inside own cell, >= 12px, #4A3525 outline) */}
+      {/* 4b. 3D-Anchored Ice Countdown Paper Tags (hung at cell top-right corner, >=12px, <=25% item coverage, #4A3525 outline) */}
       {isBoardPlayable &&
         iceSpreadEnabled &&
         board.map((rowCells, r) =>
@@ -957,6 +963,9 @@ export function WorldAnchorsOverlay({
             const countdown = cell.iceCountdown ?? ICE_TUNING.iceSpreadSteps;
             const isWarning = countdown <= ICE_TUNING.iceWarningSteps;
             const isUrgent = countdown <= 1;
+            const cellPx = Math.max(48, anchors.cellPx || 64);
+            const cornerOffsetX = Math.round(cellPx * 0.23);
+            const cornerOffsetY = -Math.round(cellPx * 0.23);
             return (
               <div
                 key={`ice-tag-${r}-${c}`}
@@ -964,8 +973,8 @@ export function WorldAnchorsOverlay({
                 data-countdown={countdown}
                 data-warning={isWarning ? 'true' : 'false'}
                 style={{
-                  left: `${pos.x}px`,
-                  top: `${pos.y}px`,
+                  left: `${pos.x + cornerOffsetX}px`,
+                  top: `${pos.y + cornerOffsetY}px`,
                   transform: 'translate(-50%, -50%) scale(var(--ui-scale))',
                   transformOrigin: 'center center',
                   fontFamily: "'Noto Sans TC', sans-serif",
@@ -973,7 +982,7 @@ export function WorldAnchorsOverlay({
                 className="pointer-events-none absolute z-15"
               >
                 <span
-                  className={`inline-flex min-w-[26px] items-center justify-center rounded-lg border-2 px-1.5 py-0.5 text-xs font-black leading-none tabular-nums shadow-[0_2px_0_#4A3525] ${
+                  className={`inline-flex min-w-[24px] items-center justify-center rounded-lg border-2 px-1.5 py-0.5 text-xs font-black leading-none tabular-nums shadow-[0_2px_0_#4A3525] ${
                     isUrgent
                       ? 'animate-pulse border-[#C84B31] bg-[#FFD6CC] text-[#4A3525] ring-2 ring-[#E85D4A]'
                       : isWarning
@@ -1126,7 +1135,7 @@ export function WorldAnchorsOverlay({
               }}
               className="pointer-events-none absolute z-20"
             >
-              <div className="flex animate-bounce items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#FFF3C4] px-2.5 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-sm">
+              <div className="flex animate-bounce items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#FFF3C4] px-2.5 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525]">
                 <span>+{lastMergeFx.score}</span>
                 <Gem className="h-3 w-3 text-[#4A89B8]" />
                 {lastMergeFx.badgeText ? <span>· {lastMergeFx.badgeText}</span> : null}

@@ -951,7 +951,8 @@ export function createPapercraftCashRegister(): THREE.Group {
 }
 
 /**
- * Builds a crisp 3D corridor route line + stepping dots + chevron along `points`.
+ * Builds a crisp 3D rounded-cap dashed corridor route (6-8px visual width) with dark cocoa (#4A3525) underlay,
+ * stepping dots, and directional chevron along `points` (§5.4).
  */
 export function createCorridorPathVisual(params: {
   points: THREE.Vector3[];
@@ -962,26 +963,38 @@ export function createCorridorPathVisual(params: {
   const group = new THREE.Group();
   if (points.length < 2) return group;
 
+  const underlayMat = new THREE.MeshBasicMaterial({
+    color: 0x4a3525,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+  });
   const lineMat = new THREE.MeshBasicMaterial({
     color: colorHex,
     transparent: true,
-    opacity: 0.88,
+    opacity: 0.94,
     depthWrite: false,
   });
   const dotMat = new THREE.MeshBasicMaterial({
     color: 0xfff8ee,
     transparent: true,
-    opacity: 0.94,
+    opacity: 0.96,
     depthWrite: false,
   });
   const veinMat = new THREE.MeshBasicMaterial({
     color: 0x4ce8ff,
     transparent: true,
-    opacity: 0.92,
+    opacity: 0.94,
     depthWrite: false,
   });
 
-  const y = 0.255;
+  const y = 0.256;
+  const dashWidth = 0.088;
+  const underlayWidth = 0.135;
+  const capRadius = dashWidth / 2;
+  const underlayCapRadius = underlayWidth / 2;
+  const dashStep = 0.24;
+  const dashLen = 0.12;
 
   for (let i = 0; i < points.length - 1; i++) {
     const a = points[i];
@@ -989,23 +1002,67 @@ export function createCorridorPathVisual(params: {
     const dx = b.x - a.x;
     const dz = b.z - a.z;
     const len = Math.hypot(dx, dz);
-    if (len > 0.01) {
-      const seg = new THREE.Mesh(new THREE.BoxGeometry(len, 0.026, 0.11), lineMat);
-      seg.position.set((a.x + b.x) / 2, y, (a.z + b.z) / 2);
-      seg.rotation.y = -Math.atan2(dz, dx);
-      group.add(seg);
+    if (len > 0.02) {
+      const angle = Math.atan2(dz, dx);
+      const ux = dx / len;
+      const uz = dz / len;
+      // Continuous subtle dark cocoa underlay rail for crisp figure-ground separation
+      const rail = new THREE.Mesh(
+        new THREE.BoxGeometry(len, 0.016, underlayWidth),
+        underlayMat
+      );
+      rail.position.set((a.x + b.x) / 2, y - 0.004, (a.z + b.z) / 2);
+      rail.rotation.y = -angle;
+      group.add(rail);
+
+      // Rounded-cap bright dashes on top
+      const count = Math.max(2, Math.floor(len / dashStep));
+      for (let d = 0; d < count; d++) {
+        const t = (d + 0.5) / count;
+        const cx = a.x + dx * t;
+        const cz = a.z + dz * t;
+        const seg = new THREE.Mesh(
+          new THREE.BoxGeometry(dashLen, 0.024, dashWidth),
+          lineMat
+        );
+        seg.position.set(cx, y + 0.004, cz);
+        seg.rotation.y = -angle;
+        group.add(seg);
+
+        // Rounded end-caps on each dash
+        const halfD = dashLen / 2;
+        for (const dir of [-1, 1]) {
+          const cap = new THREE.Mesh(
+            new THREE.CylinderGeometry(capRadius, capRadius, 0.024, 10),
+            lineMat
+          );
+          cap.position.set(cx + ux * halfD * dir, y + 0.004, cz + uz * halfD * dir);
+          group.add(cap);
+
+          const uCap = new THREE.Mesh(
+            new THREE.CylinderGeometry(underlayCapRadius, underlayCapRadius, 0.016, 10),
+            underlayMat
+          );
+          uCap.position.set(cx + ux * halfD * dir, y - 0.004, cz + uz * halfD * dir);
+          group.add(uCap);
+        }
+      }
     }
   }
 
   // Stepping dots at intermediate corridor cells
   for (let i = 1; i < points.length - 1; i++) {
     const p = points[i];
-    const outerDot = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.03, 16), lineMat);
-    outerDot.position.set(p.x, y + 0.004, p.z);
+    const outerDot = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.03, 16), underlayMat);
+    outerDot.position.set(p.x, y + 0.003, p.z);
     group.add(outerDot);
 
-    const innerDot = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.036, 12), dotMat);
-    innerDot.position.set(p.x, y + 0.008, p.z);
+    const midDot = new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.098, 0.034, 14), lineMat);
+    midDot.position.set(p.x, y + 0.006, p.z);
+    group.add(midDot);
+
+    const innerDot = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.038, 12), dotMat);
+    innerDot.position.set(p.x, y + 0.009, p.z);
     group.add(innerDot);
   }
 
@@ -1023,10 +1080,20 @@ export function createCorridorPathVisual(params: {
   const prev = points[points.length - 2];
   const end = points[points.length - 1];
   const angle = Math.atan2(end.z - prev.z, end.x - prev.x);
-  const chevron = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.26, 4), lineMat);
+  const chevronBack = new THREE.Mesh(new THREE.ConeGeometry(0.175, 0.29, 4), underlayMat);
+  chevronBack.position.set(
+    end.x - Math.cos(angle) * 0.24,
+    y + 0.015,
+    end.z - Math.sin(angle) * 0.24
+  );
+  chevronBack.rotation.z = -Math.PI / 2;
+  chevronBack.rotation.y = -angle;
+  group.add(chevronBack);
+
+  const chevron = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.24, 4), lineMat);
   chevron.position.set(
     end.x - Math.cos(angle) * 0.24,
-    y + 0.02,
+    y + 0.022,
     end.z - Math.sin(angle) * 0.24
   );
   chevron.rotation.z = -Math.PI / 2;
@@ -1037,14 +1104,21 @@ export function createCorridorPathVisual(params: {
 }
 
 /**
- * Builds a dashed crimson line from `from` to `to` plus a bold 3D `✕` marker at `to`.
+ * Builds a rounded-cap dashed crimson line with dark cocoa (#4A3525) underlay from `from` to `to`
+ * plus a bold 3D `✕` marker at `to` (§5.4).
  */
 export function createBlockedRouteVisual(from: THREE.Vector3, to: THREE.Vector3): THREE.Group {
   const group = new THREE.Group();
+  const underlayMat = new THREE.MeshBasicMaterial({
+    color: 0x4a3525,
+    transparent: true,
+    opacity: 0.82,
+    depthWrite: false,
+  });
   const redMat = new THREE.MeshBasicMaterial({
     color: 0xe8483c,
     transparent: true,
-    opacity: 0.92,
+    opacity: 0.94,
     depthWrite: false,
   });
 
@@ -1055,28 +1129,37 @@ export function createBlockedRouteVisual(from: THREE.Vector3, to: THREE.Vector3)
   const angle = Math.atan2(dz, dx);
 
   if (dist > 0.15) {
-    const step = 0.28;
-    const dashLen = 0.14;
+    const step = 0.26;
+    const dashLen = 0.13;
     const count = Math.max(1, Math.floor((dist - 0.2) / step));
     for (let i = 0; i < count; i++) {
       const t = (i + 0.5) / count;
+      const cx = from.x + dx * t;
+      const cz = from.z + dz * t;
+      const uDash = new THREE.Mesh(new THREE.BoxGeometry(dashLen + 0.04, 0.022, 0.13), underlayMat);
+      uDash.position.set(cx, y - 0.004, cz);
+      uDash.rotation.y = -angle;
+      group.add(uDash);
+
       const dash = new THREE.Mesh(new THREE.BoxGeometry(dashLen, 0.028, 0.085), redMat);
-      dash.position.set(from.x + dx * t, y, from.z + dz * t);
+      dash.position.set(cx, y + 0.002, cz);
       dash.rotation.y = -angle;
       group.add(dash);
     }
   }
 
-  // Bold 3D X cross marker on the blocked target cell
-  const barA = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.04, 0.11), redMat);
-  barA.position.set(to.x, y + 0.015, to.z);
-  barA.rotation.y = Math.PI / 4;
-  group.add(barA);
+  // Bold 3D X cross marker with #4A3525 dark cocoa outline on the blocked target cell
+  for (const rot of [Math.PI / 4, -Math.PI / 4]) {
+    const uBar = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.032, 0.16), underlayMat);
+    uBar.position.set(to.x, y + 0.008, to.z);
+    uBar.rotation.y = rot;
+    group.add(uBar);
 
-  const barB = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.04, 0.11), redMat);
-  barB.position.set(to.x, y + 0.015, to.z);
-  barB.rotation.y = -Math.PI / 4;
-  group.add(barB);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.04, 0.105), redMat);
+    bar.position.set(to.x, y + 0.016, to.z);
+    bar.rotation.y = rot;
+    group.add(bar);
+  }
 
   return group;
 }

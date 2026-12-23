@@ -140,7 +140,7 @@ function PaperDollPreview({
   return (
     <div
       data-testid="wardrobe-doll-preview"
-      className="relative mx-auto h-40 w-40 shrink-0 overflow-hidden rounded-2xl border-2 border-[#4A3525] bg-gradient-to-b from-[#FFF3C4] to-[#F5E6D3] shadow-inner sm:h-48 sm:w-48"
+      className="relative mx-auto h-44 w-44 shrink-0 overflow-hidden rounded-2xl border-2 border-[#4A3525] bg-gradient-to-b from-[#FFF3C4] to-[#F5E6D3] shadow-[inset_0_2px_6px_rgba(74,53,37,0.16)] sm:h-52 sm:w-52"
     >
       {/* Base character standee (uses native character_variant asset when available, with onError fallback) */}
       <img
@@ -149,10 +149,10 @@ function PaperDollPreview({
         onError={() => {
           if (usingVariant) setVariantFailed(true);
         }}
-        className="pointer-events-none absolute inset-0 z-[3] h-full w-full object-contain p-2"
+        className="pointer-events-none absolute inset-0 z-[3] h-full w-full object-contain px-2 pt-3 pb-4"
       />
       {/* Rig-anchored cosmetic layers (strictly from CHARACTER_RIGS, zero hardcoded UI offsets) */}
-      <div className="pointer-events-none absolute inset-0 p-2">
+      <div className="pointer-events-none absolute inset-0 px-2 pt-3 pb-4">
         <div className="relative h-full w-full">
           {mountEntry && mountAnchor && (mountEntry.item.contactShadow ?? true) && (
             <div
