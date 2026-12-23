@@ -10,6 +10,13 @@ export type CosmeticSlot =
   | 'held_prop'
   | 'pet_follower';
 
+export type CosmeticRenderMode = 'attached_prop' | 'character_variant';
+
+export interface AttachPoint {
+  x: number; // 0..1 normalized contact point X inside prop texture
+  y: number; // 0..1 normalized contact point Y inside prop texture
+}
+
 export type Rarity = 'N' | 'R' | 'SR' | 'SSR';
 
 export interface AnchorTransform {
@@ -22,6 +29,7 @@ export interface AnchorTransform {
 export interface CharacterRigConfig {
   characterId: string;
   baseBodyAsset: string;
+  facelessBodyAsset?: string;
   pivot: { x: number; y: number }; // 預設 { x: 128, y: 224 }
   anchors: Record<CosmeticSlot, AnchorTransform>;
 }
@@ -39,7 +47,13 @@ export interface CosmeticItem {
   slot: CosmeticSlot;
   rarity: Rarity;
   compatibility: 'universal' | { exclusiveCharacterIds: string[] };
+  renderMode?: CosmeticRenderMode;
+  attachPoint?: AttachPoint;
+  physicalScale?: number;
+  contactShadow?: boolean;
+  perCharacterAssets?: Record<string, string>;
   replacesBaseBody?: boolean; // 專用於角色專屬服裝零穿模替換
+  fullCanvas?: boolean; // 1024x1024 同座標系全畫布疊層（1:1 對位）
   assetType: 'svg' | 'webp';
   assetPath: string;
   setId?: string;

@@ -1,0 +1,32 @@
+{
+  "diorama_counter": {
+    "key": "diorama_counter",
+    "seed": 497162358,
+    "approvedAt": "2026-12-22T01:24:02.954Z",
+    "targetPath": "/assets/diorama/counter.webp"
+  },
+  "item_tea_4": {
+    "key": "item_tea_4",
+    "seed": 203062045,
+    "approvedAt": "2026-12-22T01:24:10.771Z",
+    "targetPath": "/assets/papercraft/items/tea_4.webp"
+  },
+  "mount_blue_white_slipper": {
+    "key": "mount_blue_white_slipper",
+    "seed": 271130794,
+    "approvedAt": "2026-12-22T01:24:19.009Z",
+    "targetPath": "/assets/cosmetics/mount_slipper.webp"
+  },
+  "standee_bobo": {
+    "key": "standee_bobo",
+    "seed": 882798891,
+    "approvedAt": "2026-12-22T01:24:24.020Z",
+    "targetPath": "/assets/papercraft/standees/standee_bobo.webp"
+  },
+  "standee_ahong": {
+    "key": "standee_ahong",
+    "seed": 90059224,
+    "approvedAt": "2026-12-22T01:24:37.719Z",
+    "targetPath": "/assets/papercraft/standees/standee_ahong.webp"
+  }
+}

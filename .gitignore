@@ -10,3 +10,4 @@ __pycache__/
 *.pyc
 raw_assets/stitch/
 *:Zone.Identifier
+.comfy-staging/
