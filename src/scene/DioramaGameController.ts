@@ -7,9 +7,9 @@ import {
   clearAndDisposeGroup,
   createCosmeticsOverlayGroup,
   createDieCutPapercraftMesh,
-  createWoodenStandBase,
   disposeObject3D,
   loadAssetTexture,
+  setTextureMaxAnisotropy,
   updateDieCutStandeeTexturePath,
 } from './papercraftFactory';
 import {
@@ -19,6 +19,7 @@ import {
 } from './diorama/boardAndShelfBuilder';
 import { DioramaDragController } from './diorama/dragInteraction';
 import {
+  STAGE_METRICS,
   buildEnvironmentStage,
   buildRecycleBin,
   setupDioramaLighting,
@@ -29,17 +30,19 @@ import {
   CELL_STEP,
   mapCustomerToCharacterId,
   mapCustomerToStandeeKey,
+  type CameraFocusMode,
   type CellVisualState,
   type CustomerVisualState,
   type DioramaCallbacks,
   type DioramaSyncParams,
   type JokerSlotVisualState,
+  type LayoutDebugSnapshot,
   type SceneAnchorsSnapshot,
   type ScreenAnchor,
 } from './diorama/types';
 import { DioramaVfxManager } from './diorama/vfxAndAnimation';
 
-export type { DioramaCallbacks, SceneAnchorsSnapshot, ScreenAnchor };
+export type { CameraFocusMode, DioramaCallbacks, LayoutDebugSnapshot, SceneAnchorsSnapshot, ScreenAnchor };
 
 export class DioramaGameController {
   private container: HTMLElement;
@@ -59,6 +62,7 @@ export class DioramaGameController {
   private effectsGroup = new THREE.Group();
 
   private boboGroup: THREE.Group | null = null;
+  private boboStepCrate: THREE.Group | null = null;
   private boboCosmeticsGroup: THREE.Group | null = null;
   private raceOpponentGroup = new THREE.Group();
   private raceOpponentCharId: string | null = null;
@@ -75,12 +79,18 @@ export class DioramaGameController {
   private recycleLidPivot: THREE.Group | null = null;
   private recycleGlowRing: THREE.Mesh | null = null;
   private recycleBinWorldPos = new THREE.Vector3(3.6, 0.4, 2.4);
-  private boboWorldPos = new THREE.Vector3(-2.38, 1.98, -4.68);
-  private raceOpponentWorldPos = new THREE.Vector3(2.38, 1.98, -4.68);
-  private gachaMachineWorldPos = new THREE.Vector3(2.96, 2.25, -3.52);
-  private raceBoardWorldPos = new THREE.Vector3(-3.82, 2.08, -3.38);
+  private boboWorldPos = new THREE.Vector3(
+    STAGE_METRICS.boboWorldXDesktop,
+    STAGE_METRICS.boboBaseY + STAGE_METRICS.boboStandeeHeight * STAGE_METRICS.boboCrownFrac,
+    STAGE_METRICS.boboWorldZ
+  );
+  private raceOpponentWorldPos = new THREE.Vector3(2.45, 2.22, STAGE_METRICS.boboWorldZ);
+  private gachaMachineWorldPos = new THREE.Vector3(3.22, 2.38, -3.50);
+  private raceBoardWorldPos = new THREE.Vector3(-4.12, 2.28, -3.38);
   private loadoutsSignature = '';
   private isPortraitLayout = false;
+  private lastViewportWidth = 1280;
+  private cameraFocus: CameraFocusMode = 'default';
 
   private dragController: DioramaDragController;
   private vfxManager: DioramaVfxManager;
@@ -105,6 +115,8 @@ export class DioramaGameController {
   private anchorsDirty = true;
   private baseCamPos = new THREE.Vector3(0, 10.5, 11.2);
   private baseCamLookAt = new THREE.Vector3(0, 0.25, -0.75);
+  private targetCamPos = new THREE.Vector3(0, 10.5, 11.2);
+  private targetCamLookAt = new THREE.Vector3(0, 0.25, -0.75);
 
   constructor(container: HTMLElement, callbacks: DioramaCallbacks) {
     this.container = container;
@@ -157,6 +169,7 @@ export class DioramaGameController {
         alpha: false,
       });
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
+      setTextureMaxAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
       this.renderer.setSize(width, height);
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -187,6 +200,7 @@ export class DioramaGameController {
 
     const stage = buildEnvironmentStage(this.shopStageGroup);
     this.boboGroup = stage.boboGroup;
+    this.boboStepCrate = stage.boboStepCrate;
     this.boboWorldPos.copy(stage.boboWorldPos);
     this.gachaMachineGroup = stage.gachaMachineGroup;
     this.gachaMachineWorldPos.copy(stage.gachaMachineWorldPos);
@@ -199,51 +213,63 @@ export class DioramaGameController {
     this.recycleLidPivot = bin.lidPivot;
     this.recycleGlowRing = bin.glowRing;
     this.vfxManager.resetRecycleLid();
+    this.updateCameraFraming(true);
     this.positionSideProps();
-
-    this.updateCameraFraming();
     this.bindEvents();
     this.startLoop();
   }
 
   private positionSideProps(): void {
+    const viewportWidth = Math.max(1, this.container.clientWidth);
     positionSideProps({
       cols: this.cols,
       rows: this.rows,
       isPortraitLayout: this.isPortraitLayout,
+      viewportWidth,
       currentBoard: this.currentBoard,
       recycleBinGroup: this.recycleBinGroup,
       recycleBinWorldPos: this.recycleBinWorldPos,
     });
+
+    const boboX = this.isPortraitLayout
+      ? STAGE_METRICS.boboWorldXMobile
+      : STAGE_METRICS.boboWorldXDesktop;
+    if (this.boboGroup) {
+      this.boboGroup.position.set(boboX, STAGE_METRICS.boboBaseY, STAGE_METRICS.boboWorldZ);
+    }
+    if (this.boboStepCrate) {
+      this.boboStepCrate.position.set(boboX, 0.0, STAGE_METRICS.boboWorldZ);
+    }
+    this.boboWorldPos.set(
+      boboX,
+      STAGE_METRICS.boboBaseY + STAGE_METRICS.boboStandeeHeight * STAGE_METRICS.boboCrownFrac,
+      STAGE_METRICS.boboWorldZ
+    );
+
     if (this.gachaMachineGroup) {
       if (this.isPortraitLayout) {
-        // Mobile portrait: tuck machine inward & scale slightly so full 3D cabinet stays unclipped
-        // inside 390px viewport, and anchor tag floats cleanly above the 3rd customer's order bubble.
-        this.gachaMachineGroup.position.set(2.66, 0.0, -3.48);
-        this.gachaMachineGroup.scale.setScalar(0.74);
-        this.gachaMachineGroup.rotation.y = -0.28;
-        this.gachaMachineWorldPos.set(2.66, 2.62, -3.48);
+        this.gachaMachineGroup.position.set(2.92, 0.0, -3.02);
+        this.gachaMachineGroup.scale.setScalar(0.68);
+        this.gachaMachineGroup.rotation.y = -0.22;
+        this.gachaMachineWorldPos.set(2.92, 3.32, -3.02);
       } else {
-        this.gachaMachineGroup.position.set(2.96, 0.0, -3.52);
-        this.gachaMachineGroup.scale.setScalar(1.0);
-        this.gachaMachineGroup.rotation.y = -0.24;
-        this.gachaMachineWorldPos.set(2.96, 2.25, -3.52);
+        this.gachaMachineGroup.position.set(3.36, 0.0, -2.98);
+        this.gachaMachineGroup.scale.setScalar(0.92);
+        this.gachaMachineGroup.rotation.y = -0.18;
+        this.gachaMachineWorldPos.set(3.36, 2.02, -2.98);
       }
     }
     if (this.raceBoardGroup) {
       if (this.isPortraitLayout) {
-        // Mobile portrait: tuck notice board left & compact so Bobo (-2.38, -4.68) head & upper body stay 100% clear (V-13),
-        // and float anchor tag at y=2.62 cleanly above the 1st customer's order bubble (mirroring gachaMachineWorldPos).
-        this.raceBoardGroup.position.set(-3.32, 0.0, -3.34);
-        this.raceBoardGroup.scale.setScalar(0.62);
-        this.raceBoardGroup.rotation.y = 0.36;
-        this.raceBoardWorldPos.set(-3.32, 2.62, -3.34);
+        this.raceBoardGroup.position.set(-3.36, 0.0, -3.00);
+        this.raceBoardGroup.scale.setScalar(0.58);
+        this.raceBoardGroup.rotation.y = 0.28;
+        this.raceBoardWorldPos.set(-3.36, 3.32, -3.00);
       } else {
-        // Desktop: place left of Bobo beside the shopfront post so Bobo is never occluded (V-13)
-        this.raceBoardGroup.position.set(-3.82, 0.0, -3.38);
-        this.raceBoardGroup.scale.setScalar(0.88);
-        this.raceBoardGroup.rotation.y = 0.34;
-        this.raceBoardWorldPos.set(-3.82, 2.15, -3.38);
+        this.raceBoardGroup.position.set(-4.06, 0.0, -2.98);
+        this.raceBoardGroup.scale.setScalar(0.84);
+        this.raceBoardGroup.rotation.y = 0.24;
+        this.raceBoardWorldPos.set(-4.06, 1.88, -2.98);
       }
     }
     this.anchorsDirty = true;
@@ -290,6 +316,7 @@ export class DioramaGameController {
       characterLoadouts,
       raceOpponentCharId = null,
       isInputLocked,
+      cameraFocus = 'default',
     } = params;
 
     this.currentBoard = board;
@@ -297,6 +324,12 @@ export class DioramaGameController {
     this.isFeverActive = isFeverActive;
     this.isInputLocked = Boolean(isInputLocked);
     this.dragController.setPreviewCells(previewCells ?? null);
+
+    const nextFocus: CameraFocusMode = cameraFocus ?? 'default';
+    if (nextFocus !== this.cameraFocus) {
+      this.cameraFocus = nextFocus;
+      this.applyCameraFocusTarget(false);
+    }
 
     // Check if layout structure changed
     const layoutSig =
@@ -383,16 +416,17 @@ export class DioramaGameController {
             const def = SPAWNERS_BY_ID[cell.itemId] ?? ITEMS_BY_ID[cell.itemId];
             if (def) {
               const isSpawner = Boolean(SPAWNERS_BY_ID[cell.itemId]);
-              const itemSize = isSpawner ? 0.72 : 0.66;
+              const itemSize = isSpawner ? 0.78 : 0.72;
               const itemMesh = createDieCutPapercraftMesh({
                 assetKey: def.assetKey,
                 width: itemSize,
                 height: itemSize,
-                tiltX: -0.42,
+                tiltX: -1.12,
                 label: def.name,
                 contactShadow: false,
               });
-              itemMesh.position.set(0, 0.025, CELL_SIZE * 0.16);
+              // Compensate 2.5D upright parallax so the item's visual center projects dead-center in its wooden cell
+              itemMesh.position.set(0, 0.024, CELL_SIZE * 0.49);
               itemMesh.userData = { cellCoord: { row: r, col: c } };
               vis.cellGroup.add(itemMesh);
               vis.itemGroup = itemMesh;
@@ -483,17 +517,15 @@ export class DioramaGameController {
         if (jId && i < maxJokerSlots) {
           const fig = new THREE.Group();
           fig.position.copy(slot.slotMesh.position);
-          fig.position.y = slot.slotMesh.position.y + 0.016;
-          const base = createWoodenStandBase(0.46, 0.32);
-          fig.add(base);
+          fig.position.y = slot.slotMesh.position.y + 0.012;
           const card = createDieCutPapercraftMesh({
             assetKey: jId,
-            width: 0.62,
-            height: 0.74,
+            width: 0.56,
+            height: 0.56,
             tiltX: -0.22,
             contactShadow: false,
           });
-          card.position.y = 0.05;
+          card.position.y = 0.0;
           fig.add(card);
           fig.userData = { jokerIndex: i };
           this.jokerShelfGroup.add(fig);
@@ -518,9 +550,9 @@ export class DioramaGameController {
         this.boboCosmeticsGroup = createCosmeticsOverlayGroup({
           characterId: 'bobo',
           loadout: characterLoadouts.bobo,
-          standeeWidth: 1.62,
-          standeeHeight: 1.88,
-          tiltX: -0.08,
+          standeeWidth: STAGE_METRICS.boboStandeeWidth,
+          standeeHeight: STAGE_METRICS.boboStandeeHeight,
+          tiltX: -0.06,
           suppressExpression: false,
         });
         this.boboGroup.add(this.boboCosmeticsGroup);
@@ -543,7 +575,7 @@ export class DioramaGameController {
           tiltX: -0.08,
           contactShadow: false,
         });
-        this.raceOpponentGroup.position.set(2.38, 0.0, -4.68);
+        this.raceOpponentGroup.position.set(2.45, STAGE_METRICS.boboBaseY, STAGE_METRICS.boboWorldZ);
         this.raceOpponentGroup.add(oppStandee);
       }
       this.anchorsDirty = true;
@@ -567,36 +599,35 @@ export class DioramaGameController {
 
       orders.slice(0, 3).forEach((order) => {
         const group = new THREE.Group();
-        const standBase = createWoodenStandBase(0.76, 0.44);
-        group.add(standBase);
 
         const charId = mapCustomerToCharacterId(order.customerId);
         const standeeKey = mapCustomerToStandeeKey(order.customerId);
         const standeeOverride = charId
           ? resolveCharacterStandeeAsset(charId, characterLoadouts?.[charId])
           : undefined;
+        const customerSize = this.isPortraitLayout ? 1.24 : 1.48;
         const standee = createDieCutPapercraftMesh({
           assetKey: standeeKey,
           texturePathOverride: standeeOverride,
-          width: 1.12,
-          height: 1.32,
+          width: customerSize,
+          height: customerSize,
           tiltX: -0.14,
           label: order.customerName,
-          contactShadow: false,
+          contactShadow: true,
         });
-        standee.position.y = 0.055;
+        standee.position.y = 0.0;
         group.add(standee);
 
         if (charId && characterLoadouts?.[charId]) {
           const cosmeticsOverlay = createCosmeticsOverlayGroup({
             characterId: charId,
             loadout: characterLoadouts[charId],
-            standeeWidth: 1.12,
-            standeeHeight: 1.32,
+            standeeWidth: customerSize,
+            standeeHeight: customerSize,
             tiltX: -0.14,
             suppressExpression: false,
           });
-          cosmeticsOverlay.position.y = 0.055;
+          cosmeticsOverlay.position.y = 0.0;
           group.add(cosmeticsOverlay);
         }
 
@@ -606,7 +637,7 @@ export class DioramaGameController {
         const ready = canFulfillOrder(board, order).canFulfill;
         this.customerMeshes.set(order.id, {
           group,
-          anchorWorld: new THREE.Vector3(0, 1.44, 0),
+          anchorWorld: new THREE.Vector3(0, this.isPortraitLayout ? 1.04 : 1.52, 0),
           ready,
           order,
         });
@@ -635,21 +666,28 @@ export class DioramaGameController {
   }
 
   private layoutCustomers(): void {
-    // Fixed spatial anchor: 3 customers ALWAYS stand in front of the tea counter
-    // with order bubbles anchored directly above each customer's head on both desktop & mobile.
-    const counterFrontSlots: Array<{ x: number; z: number; rotY: number }> = [
-      { x: -1.78, z: -2.96, rotY: 0.14 },
-      { x: 0.0, z: -3.02, rotY: 0.0 },
-      { x: 1.78, z: -2.96, rotY: -0.14 },
-    ];
+    // Fixed spatial anchor: 3 customers stand in front of the tea counter on the same ground line (y = 0.01).
+    // On desktop, shift customer slots right of Bobo (-2.58) so Customer 1's order bubble never overlaps Bobo's face/body.
+    // On portrait mobile, distribute evenly across the 3 horizontal bubble lanes while Bobo stands cleanly visible above.
+    const counterFrontSlots: Array<{ x: number; z: number; rotY: number }> = this.isPortraitLayout
+      ? [
+          { x: -1.72, z: -2.84, rotY: 0.14 },
+          { x: 0.0, z: -2.88, rotY: 0.0 },
+          { x: 1.72, z: -2.84, rotY: -0.14 },
+        ]
+      : [
+          { x: -1.24, z: -2.92, rotY: 0.12 },
+          { x: 0.34, z: -2.96, rotY: 0.0 },
+          { x: 1.94, z: -2.92, rotY: -0.12 },
+        ];
 
     let idx = 0;
     this.customerMeshes.forEach((cust) => {
       const slot = counterFrontSlots[idx] ?? counterFrontSlots[counterFrontSlots.length - 1];
       cust.group.position.set(slot.x, 0.01, slot.z);
       cust.group.rotation.y = slot.rotY;
-      // Anchor order bubble cleanly above each customer's head
-      cust.anchorWorld.set(slot.x, 1.42, slot.z);
+      // Anchor order bubble cleanly above each customer's head crown without touching Bobo on narrow 360px portrait screens
+      cust.anchorWorld.set(slot.x, this.isPortraitLayout ? 1.12 : 1.38, slot.z);
       idx++;
     });
     this.anchorsDirty = true;
@@ -660,53 +698,198 @@ export class DioramaGameController {
     this.vfxManager.triggerOrderDeliveryFx(cust?.anchorWorld ?? null);
   }
 
-  private updateCameraFraming(): void {
+  private getBoardOuterWorldBounds(): {
+    leftX: number;
+    rightX: number;
+    topZ: number;
+    bottomZ: number;
+    y: number;
+  } {
+    const halfColsSpan = ((this.cols - 1) * CELL_STEP) / 2;
+    const halfRowsSpan = ((this.rows - 1) * CELL_STEP) / 2;
+    const outerHalfCell = (CELL_STEP + 0.32) / 2;
+    return {
+      leftX: -(halfColsSpan + outerHalfCell),
+      rightX: halfColsSpan + outerHalfCell,
+      topZ: BOARD_Z_OFFSET - (halfRowsSpan + outerHalfCell),
+      bottomZ: BOARD_Z_OFFSET + (halfRowsSpan + outerHalfCell),
+      y: 0.22,
+    };
+  }
+
+  private applyCameraFocusTarget(immediate: boolean): void {
+    const mode = this.cameraFocus;
+    if (mode === 'counter') {
+      const lookTarget = this.isPortraitLayout
+        ? new THREE.Vector3(-0.35, 1.25, -3.25)
+        : new THREE.Vector3(-0.45, 1.28, -3.35);
+      const offset = this.baseCamPos.clone().sub(this.baseCamLookAt).multiplyScalar(0.76);
+      offset.y = Math.max(2.8, offset.y * 0.72);
+      this.targetCamLookAt.copy(lookTarget);
+      this.targetCamPos.copy(lookTarget).add(offset);
+    } else if (mode === 'street') {
+      const lookTarget = this.isPortraitLayout
+        ? new THREE.Vector3(0.0, 2.15, -3.75)
+        : new THREE.Vector3(0.0, 2.05, -3.85);
+      const offset = this.baseCamPos.clone().sub(this.baseCamLookAt).multiplyScalar(0.92);
+      offset.y = Math.max(2.6, offset.y * 0.62);
+      this.targetCamLookAt.copy(lookTarget);
+      this.targetCamPos.copy(lookTarget).add(offset);
+    } else {
+      // 'default' and 'board' keep the calibrated gameplay framing (board >= 58vw desktop / 94vw mobile)
+      this.targetCamPos.copy(this.baseCamPos);
+      this.targetCamLookAt.copy(this.baseCamLookAt);
+    }
+
+    if (immediate) {
+      this.camera.position.copy(this.targetCamPos);
+      this.camera.lookAt(this.targetCamLookAt);
+      this.camera.updateMatrixWorld();
+      this.vfxManager.snapCameraImmediate(this.targetCamPos, this.targetCamLookAt);
+    }
+    this.anchorsDirty = true;
+  }
+
+  private updateCameraFraming(immediate = false): void {
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
     const aspect = w / h;
-    const isPortrait = aspect < 0.85;
-    const portraitChanged = isPortrait !== this.isPortraitLayout;
+    // Portrait phone layout when aspect < 0.80 (390x844=0.46, 360x800=0.45);
+    // landscape / desktop / tablet / resized desktop window (>=0.80) stays continuous across 1024/768/767px with zero jump!
+    const isPortrait = aspect < 0.80;
+    const layoutChanged = isPortrait !== this.isPortraitLayout || Math.abs(w - this.lastViewportWidth) > 1;
     this.isPortraitLayout = isPortrait;
+    this.lastViewportWidth = w;
 
     this.camera.aspect = aspect;
-    this.camera.fov = isPortrait ? 33 : 32.5;
+    this.camera.fov = isPortrait ? 32.0 : 30.5;
     this.camera.updateProjectionMatrix();
 
+    const bounds = this.getBoardOuterWorldBounds();
+    const targetBottomDvh = isPortrait ? 4.2 : 3.0;
+    let targetBoardVw = isPortrait
+      ? 94.0
+      : aspect > 1.82
+      ? THREE.MathUtils.lerp(60.0, 58.2, THREE.MathUtils.clamp((aspect - 1.82) / 0.45, 0, 1))
+      : 60.0;
+
+    let pitchDeg: number;
     if (isPortrait) {
-      // Portrait mobile framing: 44° cozy 2.5D angle keeps signboard + Bobo clearly visible under the awning
-      // above customer order bubbles, board fills ~94vw (>=48px/cell), shopfront <=18dvh, bottom floor <=6dvh.
-      const safeAspect = Math.max(0.38, aspect);
-      const halfFovRad = THREE.MathUtils.degToRad(this.camera.fov / 2);
-      const boardHalfSpan = (this.cols * CELL_STEP) / 2 + 0.16;
-      const dist = Math.max(21.0, (boardHalfSpan / (0.94 * Math.tan(halfFovRad) * safeAspect)) * 1.03);
-      const pitchRad = THREE.MathUtils.degToRad(44);
-      const lookZ = -1.05;
-      this.baseCamPos.set(0.0, 0.45 + dist * Math.sin(pitchRad), lookZ + dist * Math.cos(pitchRad));
-      this.baseCamLookAt.set(0.0, 0.45, lookZ);
+      pitchDeg = 42.5;
+    } else if (aspect <= 1.78) {
+      // Smoothly adapt pitch by aspect ratio so desktop storefront lands cleanly in 30-34dvh with roof/awning unclipped
+      const tAspect = THREE.MathUtils.clamp((aspect - 1.0) / (1.78 - 1.0), 0, 1);
+      pitchDeg = THREE.MathUtils.lerp(38.0, 33.4, tAspect);
     } else {
-      // Desktop framing: push closer so board occupies ~58-64vw and shopfront ~30-34dvh
-      // while keeping signboard, awning, Bobo, customers, joker rack & bottom-right recycle bin 100% unclipped
-      const safeAspect = Math.max(1.0, aspect);
-      const halfFovRad = THREE.MathUtils.degToRad(this.camera.fov / 2);
-      const boardHalfSpan = (this.cols * CELL_STEP) / 2 + 0.16;
-      const targetDist = boardHalfSpan / (0.58 * Math.tan(halfFovRad) * safeAspect);
-      const dist = THREE.MathUtils.clamp(targetDist, 13.8, 16.2);
-      const pitchRad = THREE.MathUtils.degToRad(38.5);
-      const lookZ = -0.36;
-      this.baseCamPos.set(0.0, 0.62 + dist * Math.sin(pitchRad), lookZ + dist * Math.cos(pitchRad));
-      this.baseCamLookAt.set(0.0, 0.62, lookZ);
+      // Ultrawide / wide-browser windows (>16:9, e.g. 2519x1307 or 1080p with Chrome toolbars):
+      // gently lower pitch so the full shopfront roof & striped awning stay 100% unclipped at the top edge
+      const tWide = THREE.MathUtils.clamp((aspect - 1.78) / 0.52, 0, 1);
+      pitchDeg = THREE.MathUtils.lerp(33.4, 27.2, tWide);
     }
+
+    const lookY = isPortrait ? 0.36 : 0.45;
+    const targetBottomNdcY = -1 + (targetBottomDvh / 100) * 2;
+
+    const testCorners = [
+      new THREE.Vector3(bounds.leftX, bounds.y, bounds.topZ),
+      new THREE.Vector3(bounds.rightX, bounds.y, bounds.topZ),
+      new THREE.Vector3(bounds.rightX, bounds.y, bounds.bottomZ),
+      new THREE.Vector3(bounds.leftX, bounds.y, bounds.bottomZ),
+      new THREE.Vector3(bounds.leftX, bounds.y, bounds.bottomZ - CELL_STEP),
+      new THREE.Vector3(bounds.rightX, bounds.y, bounds.bottomZ - CELL_STEP),
+    ];
+
+    const projTmp = new THREE.Vector3();
+    const roofCheckPt = new THREE.Vector3(0, STAGE_METRICS.roofTopY, -4.45);
+
+    const solveForPitch = (pDeg: number, boardVw: number) => {
+      const pRad = THREE.MathUtils.degToRad(pDeg);
+      const tFrac = boardVw / 100;
+      const measureBoardAt = (d: number, lz: number) => {
+        this.camera.position.set(0, lookY + d * Math.sin(pRad), lz + d * Math.cos(pRad));
+        this.camera.lookAt(0, lookY, lz);
+        this.camera.updateMatrixWorld(true);
+        this.camera.matrixWorldInverse.copy(this.camera.matrixWorld).invert();
+        let minX = Infinity;
+        let maxX = -Infinity;
+        let minY = Infinity;
+        for (const pt of testCorners) {
+          projTmp.copy(pt).project(this.camera);
+          if (projTmp.x < minX) minX = projTmp.x;
+          if (projTmp.x > maxX) maxX = projTmp.x;
+          if (projTmp.y < minY) minY = projTmp.y;
+        }
+        return { widthFrac: (maxX - minX) / 2, minY };
+      };
+
+      // Monotonic nested binary search (zero oscillation, exact convergence to ±0.05vw / ±0.05dvh)
+      let distLo = 6.0;
+      let distHi = 40.0;
+      let bDist = 14.0;
+      let bLookZ = -0.5;
+
+      for (let dIter = 0; dIter < 14; dIter++) {
+        const midDist = (distLo + distHi) / 2;
+        let lzLo = -6.0;
+        let lzHi = 4.5;
+        let curLz = 0.0;
+        let curM = measureBoardAt(midDist, curLz);
+        for (let zIter = 0; zIter < 12; zIter++) {
+          curLz = (lzLo + lzHi) / 2;
+          curM = measureBoardAt(midDist, curLz);
+          if (curM.minY < targetBottomNdcY) {
+            lzLo = curLz;
+          } else {
+            lzHi = curLz;
+          }
+        }
+        bDist = midDist;
+        bLookZ = curLz;
+        if (curM.widthFrac > tFrac) {
+          distLo = midDist;
+        } else {
+          distHi = midDist;
+        }
+      }
+
+      // Evaluate roof-top NDC Y at solved pose
+      this.camera.position.set(0, lookY + bDist * Math.sin(pRad), bLookZ + bDist * Math.cos(pRad));
+      this.camera.lookAt(0, lookY, bLookZ);
+      this.camera.updateMatrixWorld(true);
+      this.camera.matrixWorldInverse.copy(this.camera.matrixWorld).invert();
+      const roofNdcY = projTmp.copy(roofCheckPt).project(this.camera).y;
+      return { bestDist: bDist, bestLookZ: bLookZ, pitchRad: pRad, roofNdcY };
+    };
+
+    let solved = solveForPitch(pitchDeg, targetBoardVw);
+
+    // Roof-Top Visibility Guard on desktop/ultrawide: prevent roof & striped awning from clipping off the top edge
+    if (!isPortrait && solved.roofNdcY > 0.96) {
+      for (let step = 0; step < 6 && solved.roofNdcY > 0.96; step++) {
+        pitchDeg = Math.max(24.5, pitchDeg - 1.4);
+        targetBoardVw = Math.max(58.0, targetBoardVw - 0.35);
+        solved = solveForPitch(pitchDeg, targetBoardVw);
+      }
+    }
+
+    const { bestDist, bestLookZ, pitchRad } = solved;
+
+    this.baseCamPos.set(
+      0,
+      lookY + bestDist * Math.sin(pitchRad),
+      bestLookZ + bestDist * Math.cos(pitchRad)
+    );
+    this.baseCamLookAt.set(0, lookY, bestLookZ);
 
     // Keep fog strictly behind the diorama stage regardless of portrait/desktop camera distance
     if (this.scene.fog instanceof THREE.Fog) {
       const camDist = this.baseCamPos.distanceTo(this.baseCamLookAt);
-      this.scene.fog.near = camDist + 10;
-      this.scene.fog.far = camDist + 34;
+      this.scene.fog.near = camDist + 12;
+      this.scene.fog.far = camDist + 38;
     }
 
-    this.camera.position.copy(this.baseCamPos);
-    this.camera.lookAt(this.baseCamLookAt);
-    if (portraitChanged) {
+    this.applyCameraFocusTarget(immediate);
+    if (layoutChanged) {
       this.positionSideProps();
       this.layoutCustomers();
     }
@@ -725,7 +908,7 @@ export class DioramaGameController {
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
     this.renderer.setSize(w, h);
-    this.updateCameraFraming();
+    this.updateCameraFraming(true);
   };
 
   private projectToScreen(worldPos: THREE.Vector3): ScreenAnchor {
@@ -774,6 +957,8 @@ export class DioramaGameController {
       BOARD_Z_OFFSET - (this.rows / 2) * CELL_STEP - 0.36
     );
 
+    const layoutDebug = this.computeLayoutDebugSnapshot();
+
     this.callbacks.onAnchorsUpdate({
       cells,
       orders,
@@ -781,8 +966,8 @@ export class DioramaGameController {
       recycleBin: this.projectToScreen(
         this.recycleBinWorldPos.clone().add(
           this.isPortraitLayout
-            ? new THREE.Vector3(0, 0.04, 0.46)
-            : new THREE.Vector3(0, 0.02, 0.52)
+            ? new THREE.Vector3(0, 0.04, 0.44)
+            : new THREE.Vector3(0, 0.02, 0.50)
         )
       ),
       bobo: this.projectToScreen(this.boboWorldPos),
@@ -792,7 +977,179 @@ export class DioramaGameController {
       raceOpponent: this.projectToScreen(this.raceOpponentWorldPos),
       isPortrait: this.isPortraitLayout,
       blockedHint,
+      cellPx: layoutDebug.cellPx,
+      layoutDebug,
     });
+  }
+
+  private computeLayoutDebugSnapshot(): LayoutDebugSnapshot {
+    const vw = Math.max(1, this.container.clientWidth);
+    const vh = Math.max(1, this.container.clientHeight);
+    const aspect = vw / vh;
+    const breakpoint: 'desktop' | 'tablet' | 'mobile' =
+      vw < 768 ? 'mobile' : vw < 1024 ? 'tablet' : 'desktop';
+
+    const bounds = this.getBoardOuterWorldBounds();
+    const tl = this.projectToScreen(new THREE.Vector3(bounds.leftX, bounds.y, bounds.topZ));
+    const tr = this.projectToScreen(new THREE.Vector3(bounds.rightX, bounds.y, bounds.topZ));
+    const br = this.projectToScreen(new THREE.Vector3(bounds.rightX, bounds.y, bounds.bottomZ));
+    const bl = this.projectToScreen(new THREE.Vector3(bounds.leftX, bounds.y, bounds.bottomZ));
+    const midL = this.projectToScreen(
+      new THREE.Vector3(bounds.leftX, bounds.y, bounds.bottomZ - CELL_STEP)
+    );
+    const midR = this.projectToScreen(
+      new THREE.Vector3(bounds.rightX, bounds.y, bounds.bottomZ - CELL_STEP)
+    );
+
+    const boardMinX = Math.min(tl.x, bl.x, midL.x);
+    const boardMaxX = Math.max(tr.x, br.x, midR.x);
+    const boardMinY = Math.min(tl.y, tr.y);
+    const boardMaxY = Math.max(bl.y, br.y);
+
+    const boardRectVw = Number((((boardMaxX - boardMinX) / vw) * 100).toFixed(2));
+    const boardHeightDvh = Number((((boardMaxY - boardMinY) / vh) * 100).toFixed(2));
+    const boardLeftMarginVw = Number(((boardMinX / vw) * 100).toFixed(2));
+    const boardRightMarginVw = Number((((vw - boardMaxX) / vw) * 100).toFixed(2));
+    const boardBottomDvh = Number((((vh - boardMaxY) / vh) * 100).toFixed(2));
+
+    // Average projected cell width across central row
+    const midRow = Math.floor(this.rows / 2);
+    const cLeft = this.projectToScreen(
+      new THREE.Vector3(-((this.cols - 1) * CELL_STEP) / 2, 0.24, BOARD_Z_OFFSET + (midRow - (this.rows - 1) / 2) * CELL_STEP)
+    );
+    const cRight = this.projectToScreen(
+      new THREE.Vector3(((this.cols - 1) * CELL_STEP) / 2, 0.24, BOARD_Z_OFFSET + (midRow - (this.rows - 1) / 2) * CELL_STEP)
+    );
+    const cellPx =
+      this.cols > 1 ? Number(((cRight.x - cLeft.x) / (this.cols - 1)).toFixed(1)) : 0;
+
+    // Storefront band: signboard/awning top down to counter front floor line (y=0, z=-3.44)
+    const signboardTop = this.projectToScreen(
+      new THREE.Vector3(0, STAGE_METRICS.signboardTopY, STAGE_METRICS.signboardZ)
+    );
+    const awningTop = this.projectToScreen(
+      new THREE.Vector3(0, 2.92, -4.05)
+    );
+    const awningBottom = this.projectToScreen(
+      new THREE.Vector3(
+        this.boboWorldPos.x,
+        STAGE_METRICS.awningFrontY,
+        STAGE_METRICS.awningFrontZ
+      )
+    );
+    const storefrontTopY = Math.max(0, Math.min(signboardTop.y, awningTop.y));
+    const counterBaseBottom = this.projectToScreen(
+      new THREE.Vector3(0, 0.0, STAGE_METRICS.counterFrontZ)
+    );
+    const shopLeft = this.projectToScreen(
+      new THREE.Vector3(STAGE_METRICS.shopLeftX, 0.84, STAGE_METRICS.counterFrontZ)
+    );
+    const shopRight = this.projectToScreen(
+      new THREE.Vector3(STAGE_METRICS.shopRightX, 0.84, STAGE_METRICS.counterFrontZ)
+    );
+    const storefrontDvh = Number(
+      (((counterBaseBottom.y - storefrontTopY) / vh) * 100).toFixed(2)
+    );
+    const storefrontWidthVw = Number(
+      (((Math.min(vw, shopRight.x) - Math.max(0, shopLeft.x)) / vw) * 100).toFixed(2)
+    );
+    const signboardTopDvh = Number(((signboardTop.y / vh) * 100).toFixed(2));
+
+    // Bobo visibility landmarks (from actual standee geometry)
+    const boboX = this.boboWorldPos.x;
+    const boboZ = STAGE_METRICS.boboWorldZ;
+    const boboBase = STAGE_METRICS.boboBaseY;
+    const boboH = STAGE_METRICS.boboStandeeHeight;
+    const boboHead = this.projectToScreen(
+      new THREE.Vector3(boboX, boboBase + boboH * STAGE_METRICS.boboCrownFrac, boboZ)
+    );
+    const boboChin = this.projectToScreen(
+      new THREE.Vector3(boboX, boboBase + boboH * STAGE_METRICS.boboChinFrac, boboZ)
+    );
+    const boboWaist = this.projectToScreen(
+      new THREE.Vector3(boboX, boboBase + boboH * STAGE_METRICS.boboWaistFrac, boboZ)
+    );
+    const boboFeet = this.projectToScreen(
+      new THREE.Vector3(boboX, boboBase + boboH * STAGE_METRICS.boboFeetFrac, boboZ)
+    );
+    const counterTop = this.projectToScreen(
+      new THREE.Vector3(boboX, STAGE_METRICS.counterTopY, STAGE_METRICS.counterBackZ)
+    );
+
+    const boboTotalPx = Math.max(1, boboFeet.y - boboHead.y);
+    const visibleTopY = Math.max(boboHead.y, Math.max(0, awningBottom.y));
+    const visibleBottomY = Math.min(boboFeet.y, counterTop.y);
+    const boboVisibleRatio = Number(
+      Math.max(0, Math.min(1, (visibleBottomY - visibleTopY) / boboTotalPx)).toFixed(3)
+    );
+    const boboChinAboveCounterPx = Number((counterTop.y - boboChin.y).toFixed(1));
+    const boboHeadBelowAwningPx = Number((boboHead.y - awningBottom.y).toFixed(1));
+
+    // Joker rack gap to board top edge
+    const boardTopZ = BOARD_Z_OFFSET - (this.rows * CELL_STEP) / 2;
+    const jokerRackBottom = this.projectToScreen(
+      new THREE.Vector3(0, 0.16, boardTopZ - 0.48 + 0.58 / 2 + 0.12)
+    );
+    const jokerGapToBoardPx = Number((boardMinY - jokerRackBottom.y).toFixed(1));
+
+    // Recycle bin gap to board right edge
+    const binRadiusWorld = 0.42 * this.recycleBinGroup.scale.x;
+    const recycleBinCenter = this.projectToScreen(this.recycleBinWorldPos);
+    const recycleBinLeft = this.projectToScreen(
+      new THREE.Vector3(
+        this.recycleBinWorldPos.x - binRadiusWorld,
+        0.2,
+        this.recycleBinWorldPos.z
+      )
+    );
+    const recycleGapToBoardPx = Number((recycleBinLeft.x - boardMaxX).toFixed(1));
+
+    const customerFeet: ScreenAnchor[] = [];
+    this.customerMeshes.forEach((cust) => {
+      customerFeet.push(
+        this.projectToScreen(new THREE.Vector3(cust.group.position.x, 0.01, cust.group.position.z))
+      );
+    });
+
+    return {
+      viewport: {
+        width: vw,
+        height: vh,
+        aspect: Number(aspect.toFixed(3)),
+        breakpoint,
+      },
+      boardRectVw,
+      boardHeightDvh,
+      boardLeftMarginVw,
+      boardRightMarginVw,
+      boardBottomDvh,
+      cellPx,
+      storefrontDvh,
+      storefrontWidthVw,
+      signboardTopDvh,
+      boardAreaPct: Number((boardRectVw * boardHeightDvh).toFixed(1)),
+      storefrontAreaPct: Number((storefrontWidthVw * storefrontDvh).toFixed(1)),
+      boboVisibleRatio,
+      boboChinAboveCounterPx,
+      boboHeadBelowAwningPx,
+      jokerGapToBoardPx,
+      recycleGapToBoardPx,
+      cameraFocus: this.cameraFocus,
+      anchors: {
+        boardCorners: [tl, tr, br, bl],
+        boboHead,
+        boboChin,
+        boboWaist,
+        boboFeet,
+        counterTop,
+        awningBottom,
+        signboardTop,
+        jokerRackBottom,
+        recycleBinCenter,
+        recycleBinLeft,
+        customerFeet,
+      },
+    };
   }
 
   private startLoop(): void {
@@ -821,6 +1178,9 @@ export class DioramaGameController {
         camera: this.camera,
         baseCamPos: this.baseCamPos,
         baseCamLookAt: this.baseCamLookAt,
+        targetCamPos: this.targetCamPos,
+        targetCamLookAt: this.targetCamLookAt,
+        boboBaseY: STAGE_METRICS.boboBaseY,
       });
 
       if (frameResult.anchorsDirty) {

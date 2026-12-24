@@ -49,7 +49,9 @@ export interface CosmeticItem {
   compatibility: 'universal' | { exclusiveCharacterIds: string[] };
   renderMode?: CosmeticRenderMode;
   attachPoint?: AttachPoint;
+  anchorOffset?: { x?: number; y?: number }; // 256x256 骨架座標系微調偏移（相對於槽位基準錨點）
   physicalScale?: number;
+  renderBehind?: boolean; // 渲染於角色立牌後方（例如背後飄逸長髮假髮，確保不遮臉）
   contactShadow?: boolean;
   perCharacterAssets?: Record<string, string>;
   replacesBaseBody?: boolean; // 專用於角色專屬服裝零穿模替換

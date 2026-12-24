@@ -29,18 +29,26 @@ export function DialogueModal() {
   if (!line) return null;
 
   const speakerName = CHARACTERS_BY_ID[line.speakerId]?.name ?? line.speakerId;
-  const npcEmoji = NPC_FALLBACK_EMOJI[line.speakerId];
   const speakerKey =
     line.speakerId === 'bobo'
       ? 'standee_bobo'
+      : line.speakerId === 'ahong'
+      ? 'standee_ahong'
       : line.speakerId === 'dandan'
       ? 'cust_dandan'
       : line.speakerId === 'mimi'
       ? 'cust_mimi'
       : line.speakerId === 'danny'
       ? 'cust_danny'
+      : line.speakerId === 'sword_immortal'
+      ? 'cust_sword_immortal'
+      : line.speakerId === 'landlady_turtle'
+      ? 'cust_landlady'
+      : line.speakerId === 'master'
+      ? 'standee_master'
       : 'standee_bobo';
   const portrait = getAssetEntry(speakerKey);
+  const npcEmoji = shouldRenderRealAsset(portrait) ? undefined : NPC_FALLBACK_EMOJI[line.speakerId];
 
   const interpolatedText = interpolateDialogueText(line.text, {
     targetStones: targetScore,
@@ -61,14 +69,20 @@ export function DialogueModal() {
   return (
     <div
       data-testid="dialogue-modal"
-      className="fixed inset-0 z-40 flex items-end justify-center bg-[#362519]/30 p-4 sm:p-6"
+      data-camera-focus={line.cameraFocus ?? 'default'}
+      className={`fixed inset-0 z-40 flex items-end justify-center bg-[#362519]/20 px-3 sm:px-6 ${
+        line.cameraFocus === 'board' ? 'pb-1.5 sm:pb-2' : 'pb-2.5 sm:pb-4'
+      }`}
       onClick={() => {
         audioManager.playSfx('sfx_ui_click');
         advanceDialogue();
       }}
     >
       <div
-        className="ui-modal-scale origin-bottom flex w-full max-w-xl items-center gap-3 rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-4 text-[#4A3525] shadow-[0_8px_0_#4A3525]"
+        data-testid="dialogue-card"
+        className={`ui-modal-scale origin-bottom flex w-full max-w-xl items-center gap-3 rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE]/98 text-[#4A3525] shadow-[0_6px_0_#4A3525] sm:shadow-[0_8px_0_#4A3525] ${
+          line.cameraFocus === 'board' ? 'p-2 sm:p-2.5' : 'p-3 sm:p-3.5'
+        }`}
         onClick={(e) => {
           e.stopPropagation();
           audioManager.playSfx('sfx_ui_click');

@@ -18,6 +18,7 @@ import {
   COSMETIC_SETS,
   COSMETIC_SLOT_LABELS,
   COSMETIC_SLOT_ORDER,
+  COSMETIC_SLOT_SIZE_RATIO,
   DIFFICULTY_TIERS,
   GACHA_POOLS,
   GACHA_TUNING,
@@ -69,17 +70,6 @@ const SLOT_PREVIEW_Z: Record<CosmeticSlot, number> = {
   headgear: 7,
   held_prop: 8,
   pet_follower: 9,
-};
-
-const SLOT_PREVIEW_SIZE_PCT: Record<CosmeticSlot, number> = {
-  mount: 54,
-  aura_back: 68,
-  outfit: 52,
-  expression: 28,
-  face_acc: 28,
-  headgear: 44,
-  held_prop: 38,
-  pet_follower: 36,
 };
 
 function getItemAcquisitionHint(item: CosmeticItem): string {
@@ -140,20 +130,20 @@ function PaperDollPreview({
   return (
     <div
       data-testid="wardrobe-doll-preview"
-      className="relative mx-auto h-40 w-40 shrink-0 overflow-hidden rounded-2xl border-2 border-[#4A3525] bg-gradient-to-b from-[#FFF3C4] to-[#F5E6D3] shadow-inner sm:h-48 sm:w-48"
+      className="relative mx-auto h-44 w-44 shrink-0 overflow-hidden rounded-2xl border-2 border-[#4A3525] bg-gradient-to-b from-[#FFF3C4] to-[#F5E6D3] shadow-[inset_0_2px_6px_rgba(74,53,37,0.16)] sm:h-52 sm:w-52"
     >
-      {/* Base character standee (uses native character_variant asset when available, with onError fallback) */}
-      <img
-        src={baseSrc}
-        alt={CHARACTER_DISPLAY_NAMES[charId] ?? charId}
-        onError={() => {
-          if (usingVariant) setVariantFailed(true);
-        }}
-        className="pointer-events-none absolute inset-0 z-[3] h-full w-full object-contain p-2"
-      />
-      {/* Rig-anchored cosmetic layers (strictly from CHARACTER_RIGS, zero hardcoded UI offsets) */}
-      <div className="pointer-events-none absolute inset-0 p-2">
+      {/* Strictly 1:1 square stage matching 1024x1024 standee & 3D Diorama coordinates */}
+      <div className="pointer-events-none absolute inset-2.5">
         <div className="relative h-full w-full">
+          {/* Base character standee (uses native character_variant asset when available, with onError fallback) */}
+          <img
+            src={baseSrc}
+            alt={CHARACTER_DISPLAY_NAMES[charId] ?? charId}
+            onError={() => {
+              if (usingVariant) setVariantFailed(true);
+            }}
+            className="pointer-events-none absolute inset-0 z-[3] h-full w-full object-contain"
+          />
           {mountEntry && mountAnchor && (mountEntry.item.contactShadow ?? true) && (
             <div
               aria-hidden="true"
@@ -184,6 +174,7 @@ function PaperDollPreview({
             const scale = (anchor.scale ?? 1.0) * (item.physicalScale ?? 1.0);
             const ax = item.attachPoint?.x ?? 0.5;
             const ay = item.attachPoint?.y ?? 0.5;
+            const layerZ = item.renderBehind ? 2 : SLOT_PREVIEW_Z[slot];
 
             if (item.fullCanvas) {
               const leftPct = 50 + ((anchor.x - 128) / 256) * 100;
@@ -199,7 +190,7 @@ function PaperDollPreview({
                     top: `${topPct}%`,
                     width: `${sizePct}%`,
                     height: `${sizePct}%`,
-                    zIndex: SLOT_PREVIEW_Z[slot],
+                    zIndex: layerZ,
                     transform: `translate(-${ax * 100}%, -${ay * 100}%) rotate(${rot}deg)`,
                   }}
                   className="pointer-events-none absolute object-contain"
@@ -207,10 +198,12 @@ function PaperDollPreview({
               );
             }
 
-            const leftPct = (anchor.x / 256) * 100;
-            const topPct = (anchor.y / 256) * 100;
+            const effX = anchor.x + (item.anchorOffset?.x ?? 0);
+            const effY = anchor.y + (item.anchorOffset?.y ?? 0);
+            const leftPct = (effX / 256) * 100;
+            const topPct = (effY / 256) * 100;
             const sizePct =
-              (item.replacesBaseBody ? 58 : SLOT_PREVIEW_SIZE_PCT[slot]) * scale;
+              (item.replacesBaseBody ? 58 : COSMETIC_SLOT_SIZE_RATIO[slot] * 100) * scale;
             return (
               <img
                 key={`${slot}-${item.id}`}
@@ -221,7 +214,7 @@ function PaperDollPreview({
                   top: `${topPct}%`,
                   width: `${sizePct}%`,
                   height: `${sizePct}%`,
-                  zIndex: SLOT_PREVIEW_Z[slot],
+                  zIndex: layerZ,
                   transform: `translate(-${ax * 100}%, -${ay * 100}%) rotate(${rot}deg)`,
                 }}
                 className="pointer-events-none absolute object-contain"

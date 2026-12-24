@@ -35,6 +35,9 @@ export interface AnimationFrameContext {
   camera: THREE.PerspectiveCamera;
   baseCamPos: THREE.Vector3;
   baseCamLookAt: THREE.Vector3;
+  targetCamPos: THREE.Vector3;
+  targetCamLookAt: THREE.Vector3;
+  boboBaseY: number;
 }
 
 export class DioramaVfxManager {
@@ -45,6 +48,15 @@ export class DioramaVfxManager {
   private shakeIntensity = 0;
   private boboExcitedTimer = 0;
   private recycleLidOpenProgress = 0;
+  private currentCamPos = new THREE.Vector3();
+  private currentCamLookAt = new THREE.Vector3();
+  private camStartPos = new THREE.Vector3();
+  private camStartLookAt = new THREE.Vector3();
+  private lastTargetPos = new THREE.Vector3();
+  private lastTargetLookAt = new THREE.Vector3();
+  private camLerpElapsed = 1;
+  private camLerpDuration = 0.45;
+  private camInitialized = false;
 
   constructor(effectsGroup: THREE.Group, reducedMotion: boolean) {
     this.effectsGroup = effectsGroup;
@@ -53,6 +65,17 @@ export class DioramaVfxManager {
 
   public resetRecycleLid(): void {
     this.recycleLidOpenProgress = 0;
+  }
+
+  public snapCameraImmediate(pos: THREE.Vector3, lookAt: THREE.Vector3): void {
+    this.currentCamPos.copy(pos);
+    this.currentCamLookAt.copy(lookAt);
+    this.camStartPos.copy(pos);
+    this.camStartLookAt.copy(lookAt);
+    this.lastTargetPos.copy(pos);
+    this.lastTargetLookAt.copy(lookAt);
+    this.camLerpElapsed = this.camLerpDuration;
+    this.camInitialized = true;
   }
 
   public triggerOrderDeliveryFx(customerAnchor: THREE.Vector3 | null): void {
@@ -171,7 +194,12 @@ export class DioramaVfxManager {
       camera,
       baseCamPos,
       baseCamLookAt,
+      targetCamPos,
+      targetCamLookAt,
+      boboBaseY,
     } = ctx;
+    void baseCamPos;
+    void baseCamLookAt;
 
     // Lantern gentle sway & warm light flicker
     if (!this.reducedMotion) {
@@ -195,7 +223,7 @@ export class DioramaVfxManager {
       const sY = 1 + Math.sin(elapsed * freq) * amp;
       const sX = 1 - Math.sin(elapsed * freq) * (amp * 0.6);
       boboGroup.scale.set(sX, sY, 1);
-      boboGroup.position.y = 0.0 + (excited ? Math.abs(Math.sin(elapsed * freq)) * 0.16 : 0);
+      boboGroup.position.y = boboBaseY + (excited ? Math.abs(Math.sin(elapsed * freq)) * 0.14 : 0);
     }
 
     // Customer standees subtle breathing / ready bounce
@@ -209,7 +237,7 @@ export class DioramaVfxManager {
       });
     }
 
-    // Trash can flip-top lid & warm floor glow animation
+    // Recycle bucket gentle hover tilt & warm floor glow animation
     if (recycleLidPivot) {
       const openTarget = isDraggingOverRecycle ? 1 : 0;
       if (this.reducedMotion) {
@@ -218,7 +246,8 @@ export class DioramaVfxManager {
         this.recycleLidOpenProgress +=
           (openTarget - this.recycleLidOpenProgress) * Math.min(1, dt * 14);
       }
-      recycleLidPivot.rotation.x = -0.78 * this.recycleLidOpenProgress;
+      recycleLidPivot.rotation.z = Math.sin(elapsed * 10) * 0.08 * this.recycleLidOpenProgress;
+      recycleLidPivot.position.y = 0.055 + 0.09 * this.recycleLidOpenProgress;
     }
     if (recycleGlowRing) {
       const gMat = recycleGlowRing.material as THREE.MeshBasicMaterial;
@@ -290,6 +319,22 @@ export class DioramaVfxManager {
         }
       }
 
+      if (vis.highlightRing) {
+        const isBlockedHover =
+          isDraggingCell &&
+          hoveredCell?.row === rowNum &&
+          hoveredCell?.col === colNum &&
+          getDragTargetKind(rowNum, colNum) === 'blocked';
+        if (isBlockedHover && !this.reducedMotion) {
+          const pulse = 0.5 + 0.5 * Math.sin(elapsed * 12.0);
+          const rMat = vis.highlightRing.material as THREE.MeshBasicMaterial;
+          rMat.opacity = 0.55 + 0.45 * pulse;
+          vis.highlightRing.scale.setScalar(0.95 + 0.11 * pulse);
+        } else {
+          vis.highlightRing.scale.setScalar(1);
+        }
+      }
+
       if (vis.iceWarningRing) {
         const ringMat = vis.iceWarningRing.material as THREE.MeshBasicMaterial;
         if (this.reducedMotion) {
@@ -348,21 +393,51 @@ export class DioramaVfxManager {
       (b.points.material as THREE.PointsMaterial).opacity = Math.max(0, 1 - b.age / b.maxAge);
     }
 
-    // Camera micro-shake
+    // Smooth camera focus transition (<= 600ms cubic ease-out) + micro-shake
     let anchorsDirty = false;
+    if (!this.camInitialized) {
+      this.currentCamPos.copy(targetCamPos);
+      this.currentCamLookAt.copy(targetCamLookAt);
+      this.lastTargetPos.copy(targetCamPos);
+      this.lastTargetLookAt.copy(targetCamLookAt);
+      this.camLerpElapsed = this.camLerpDuration;
+      this.camInitialized = true;
+    } else if (
+      this.lastTargetPos.distanceToSquared(targetCamPos) > 1e-6 ||
+      this.lastTargetLookAt.distanceToSquared(targetCamLookAt) > 1e-6
+    ) {
+      this.camStartPos.copy(this.currentCamPos);
+      this.camStartLookAt.copy(this.currentCamLookAt);
+      this.lastTargetPos.copy(targetCamPos);
+      this.lastTargetLookAt.copy(targetCamLookAt);
+      this.camLerpElapsed = this.reducedMotion ? this.camLerpDuration : 0;
+    }
+
+    if (this.camLerpElapsed < this.camLerpDuration) {
+      this.camLerpElapsed = Math.min(this.camLerpDuration, this.camLerpElapsed + dt);
+      const t = this.camLerpElapsed / this.camLerpDuration;
+      const eased = 1 - Math.pow(1 - t, 3);
+      this.currentCamPos.lerpVectors(this.camStartPos, targetCamPos, eased);
+      this.currentCamLookAt.lerpVectors(this.camStartLookAt, targetCamLookAt, eased);
+      anchorsDirty = true;
+    } else {
+      this.currentCamPos.copy(targetCamPos);
+      this.currentCamLookAt.copy(targetCamLookAt);
+    }
+
     const isShaking = this.shakeIntensity > 0.001 && !this.reducedMotion;
     if (isShaking) {
       camera.position.set(
-        baseCamPos.x + (Math.random() - 0.5) * this.shakeIntensity,
-        baseCamPos.y + (Math.random() - 0.5) * this.shakeIntensity,
-        baseCamPos.z
+        this.currentCamPos.x + (Math.random() - 0.5) * this.shakeIntensity,
+        this.currentCamPos.y + (Math.random() - 0.5) * this.shakeIntensity,
+        this.currentCamPos.z
       );
       this.shakeIntensity *= Math.pow(0.08, dt);
       anchorsDirty = true;
     } else {
-      camera.position.copy(baseCamPos);
+      camera.position.copy(this.currentCamPos);
     }
-    camera.lookAt(baseCamLookAt);
+    camera.lookAt(this.currentCamLookAt);
 
     return { anchorsDirty };
   }

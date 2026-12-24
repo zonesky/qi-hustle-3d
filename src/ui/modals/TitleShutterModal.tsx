@@ -39,7 +39,7 @@ export function TitleShutterModal() {
             <img
               src={titleCup.path}
               alt="靈茶招牌杯"
-              className="h-full w-full object-contain drop-shadow-md"
+              className="h-full w-full object-contain drop-shadow-[0_4px_6px_rgba(74,53,37,0.35)]"
             />
           ) : (
             <span className="text-6xl">{titleCup.fallbackEmoji}</span>

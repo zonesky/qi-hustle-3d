@@ -493,7 +493,7 @@ export class DioramaDragController {
     }
 
     if (this.isDragging && this.pointerDownKind === 'cell') {
-      // On touch drag, offset raycast upward by 32px so the player's finger never occludes the item or target cell
+      // Lift drag proxy cleanly above pointer (+18px desktop §5.4, +32px touch) while keeping cell hit-test accurate
       const isTouch = e.pointerType === 'touch';
       if (isTouch) {
         const liftNdc = this.getNDC(e.clientX, e.clientY - 32);
@@ -508,10 +508,12 @@ export class DioramaDragController {
         this.host.callbacks.onHoverOrder(custId);
       }
 
+      const proxyRayNdc = this.getNDC(e.clientX, e.clientY - (isTouch ? 32 : 18));
+      this.raycaster.setFromCamera(proxyRayNdc, this.host.camera);
       const hitPt = new THREE.Vector3();
       if (this.raycaster.ray.intersectPlane(this.dragPlane, hitPt)) {
         if (this.dragProxyGroup) {
-          this.dragProxyGroup.position.set(hitPt.x, isTouch ? 0.96 : 0.78, hitPt.z);
+          this.dragProxyGroup.position.set(hitPt.x, isTouch ? 0.92 : 0.72, hitPt.z);
         }
 
         // Snap drop guide footprint + vertical drop beam onto exact hoveredCell center to eliminate parallax guesswork
@@ -673,8 +675,8 @@ export class DioramaDragController {
 
     const proxy = createDieCutPapercraftMesh({
       assetKey: def.assetKey,
-      width: 0.92,
-      height: 0.92,
+      width: 0.60,
+      height: 0.60,
       tiltX: -0.35,
       label: def.name,
     });

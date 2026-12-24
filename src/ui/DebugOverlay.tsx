@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { JOKERS, LEADERBOARD_WORLDVIEW_COPY } from '../data';
+import type { LayoutDebugSnapshot } from '../scene/DioramaGameController';
 import { useGameStore } from '../store/useGameStore';
 import type { DebugJumpTargetId } from '../types/debug';
 
@@ -36,9 +37,18 @@ const JUMP_TARGETS: Array<{ id: DebugJumpTargetId; label: string }> = [
 interface DebugOverlayProps {
   open: boolean;
   onClose: () => void;
+  layoutDebug?: LayoutDebugSnapshot | null;
+  showLayoutOverlay?: boolean;
+  onToggleLayoutOverlay?: () => void;
 }
 
-export function DebugOverlay({ open, onClose }: DebugOverlayProps) {
+export function DebugOverlay({
+  open,
+  onClose,
+  layoutDebug,
+  showLayoutOverlay = false,
+  onToggleLayoutOverlay,
+}: DebugOverlayProps) {
   const debugJumpDay = useGameStore((s) => s.debugJumpDay);
   const debugAddResources = useGameStore((s) => s.debugAddResources);
   const debugAddJoker = useGameStore((s) => s.debugAddJoker);
@@ -80,10 +90,57 @@ export function DebugOverlay({ open, onClose }: DebugOverlayProps) {
     }
   }, []);
 
-  if (!open) return null;
+  const layoutVisualOverlay =
+    showLayoutOverlay && layoutDebug ? (
+      <div
+        data-testid="layout-debug-overlay"
+        className="pointer-events-none fixed inset-0 z-40 overflow-hidden text-xs font-bold text-[#4A3525]"
+      >
+        <svg className="h-full w-full">
+          {/* Board Outer Frame Polygon */}
+          <polygon
+            points={layoutDebug.anchors.boardCorners
+              .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+              .join(' ')}
+            fill="rgba(244, 185, 66, 0.12)"
+            stroke="#E85D4A"
+            strokeWidth="2"
+            strokeDasharray="6 4"
+          />
+          {/* Bobo vertical span: head -> chin -> waist -> feet */}
+          <line
+            x1={layoutDebug.anchors.boboHead.x}
+            y1={layoutDebug.anchors.boboHead.y}
+            x2={layoutDebug.anchors.boboFeet.x}
+            y2={layoutDebug.anchors.boboFeet.y}
+            stroke="#2F855A"
+            strokeWidth="2.5"
+          />
+          <circle cx={layoutDebug.anchors.boboHead.x} cy={layoutDebug.anchors.boboHead.y} r="4" fill="#2F855A" />
+          <circle cx={layoutDebug.anchors.boboChin.x} cy={layoutDebug.anchors.boboChin.y} r="4" fill="#F4B942" />
+          <circle cx={layoutDebug.anchors.counterTop.x} cy={layoutDebug.anchors.counterTop.y} r="4" fill="#C84B31" />
+          <circle cx={layoutDebug.anchors.awningBottom.x} cy={layoutDebug.anchors.awningBottom.y} r="4" fill="#4A89B8" />
+        </svg>
+        <div className="absolute right-2 bottom-2 rounded-xl border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-2.5 py-1.5 text-xs tabular-nums shadow-[0_3px_0_#4A3525]">
+          <div>
+            {layoutDebug.viewport.width}×{layoutDebug.viewport.height} ({layoutDebug.viewport.breakpoint}) · focus:{layoutDebug.cameraFocus}
+          </div>
+          <div>
+            board:{layoutDebug.boardRectVw}vw (bot {layoutDebug.boardBottomDvh}dvh, cell {layoutDebug.cellPx}px) · shop:{layoutDebug.storefrontDvh}dvh
+          </div>
+          <div>
+            bobo:{Math.round(layoutDebug.boboVisibleRatio * 100)}% (chin+{layoutDebug.boboChinAboveCounterPx}px, awning+{layoutDebug.boboHeadBelowAwningPx}px) · binGap:{layoutDebug.recycleGapToBoardPx}px
+          </div>
+        </div>
+      </div>
+    ) : null;
+
+  if (!open) return layoutVisualOverlay;
 
   return (
-    <div className="fixed inset-y-0 right-0 z-50 flex w-72 flex-col border-l-[3px] border-[#4A3525] bg-[#FFF8EE] p-4 text-xs text-[#4A3525] shadow-2xl">
+    <>
+      {layoutVisualOverlay}
+      <div className="fixed inset-y-0 right-0 z-50 flex w-72 flex-col border-l-[3px] border-[#4A3525] bg-[#FFF8EE] p-4 text-xs text-[#4A3525] shadow-[0_8px_24px_rgba(74,53,37,0.32)]">
       <div className="flex items-center justify-between border-b-2 border-[#4A3525]/20 pb-2">
         <span className="text-sm font-black">🛠️ Debug 跳轉面板</span>
         <button
@@ -117,6 +174,18 @@ export function DebugOverlay({ open, onClose }: DebugOverlayProps) {
         <div>
           <div className="mb-1.5 font-black text-[#8C5E35]">快速測試操作</div>
           <div className="flex flex-col gap-1.5">
+            {onToggleLayoutOverlay && (
+              <button
+                type="button"
+                data-testid="toggle-layout-debug-overlay"
+                onClick={onToggleLayoutOverlay}
+                className={`cursor-pointer rounded-xl border border-[#4A3525] px-2.5 py-1.5 font-bold ${
+                  showLayoutOverlay ? 'bg-[#8CD790]' : 'bg-[#EAF6FF]'
+                }`}
+              >
+                {showLayoutOverlay ? '✓ 構圖量測標線已開啟' : '開啟構圖量測標線 Overlay'}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => debugAddResources(10, 50, 50)}
@@ -211,5 +280,6 @@ export function DebugOverlay({ open, onClose }: DebugOverlayProps) {
         </div>
       </div>
     </div>
+    </>
   );
 }
