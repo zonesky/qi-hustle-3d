@@ -17,7 +17,6 @@ import {
   createSpiritOrbRig,
   createSpiritWaterPondMaterial,
   createVolumetricPillarMaterial,
-  createWalnutPedestalTexture,
   type BaguaMandalaRig,
   type CometTrailRig,
   type QuarksVfxBank,
@@ -117,8 +116,9 @@ export class GachaTheaterController {
   private skyBgMat!: THREE.MeshBasicMaterial;
   private pondBgMat!: THREE.MeshBasicMaterial;
   private machineGroup!: THREE.Group;
-  private machineBaseY = -0.34;
+  private machineBaseY = -0.36;
   private boboBaseY = -0.44;
+  private boboBaseScale = 1.0;
   private machineGlowMat!: THREE.MeshBasicMaterial;
   private dialHaloMesh!: THREE.Mesh;
   private boboGroup!: THREE.Group;
@@ -243,6 +243,7 @@ export class GachaTheaterController {
     assetPath: string,
     width: number,
     height: number,
+    bottomPadFrac = 0,
   ): THREE.Group {
     const group = new THREE.Group();
     const mat = new THREE.MeshBasicMaterial({
@@ -257,7 +258,7 @@ export class GachaTheaterController {
       mat.needsUpdate = true;
     });
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), mat);
-    mesh.position.y = height * 0.5;
+    mesh.position.y = height * (0.5 - bottomPadFrac);
     group.add(mesh);
     return group;
   }
@@ -301,17 +302,19 @@ export class GachaTheaterController {
     this.alleyBgMat = alleyBg.mat;
     this.alleyGroup.add(alleyBg.mesh);
 
-    // Grounded Contact Shadows & Warm Lantern Cobblestone Bounce Pool (y = -0.40 cobblestone plane!)
+    // Photographic Grounded Contact Shadows hugging the stone cobblestones directly under the machine base & Bobo's shoes
+    // (angled at -0.45 rad so perspective renders a natural dark-cocoa cast shadow instead of an invisible edge-on sliver)
     const shadowTex = createContactShadowTexture();
     const machineShadowMat = new THREE.MeshBasicMaterial({
       map: shadowTex,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.94,
       depthWrite: false,
     });
-    const machineShadow = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 1.2), machineShadowMat);
-    machineShadow.rotation.x = -Math.PI / 2;
-    machineShadow.position.set(0, -0.42, 1.65);
+    const machineShadow = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 0.52), machineShadowMat);
+    machineShadow.rotation.x = -0.48;
+    machineShadow.position.set(0, this.machineBaseY + 0.03, 1.6);
+    machineShadow.renderOrder = 2;
     this.alleyGroup.add(machineShadow);
 
     const boboShadowMat = new THREE.MeshBasicMaterial({
@@ -320,37 +323,11 @@ export class GachaTheaterController {
       opacity: 0.92,
       depthWrite: false,
     });
-    this.boboShadowMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 0.44), boboShadowMat);
-    this.boboShadowMesh.rotation.x = -Math.PI / 2;
-    this.boboShadowMesh.position.set(-1.55, -0.32, 1.82);
+    this.boboShadowMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.12, 0.36), boboShadowMat);
+    this.boboShadowMesh.rotation.x = -0.48;
+    this.boboShadowMesh.position.set(-1.52, this.boboBaseY + 0.01, 1.9);
+    this.boboShadowMesh.renderOrder = 2;
     this.alleyGroup.add(this.boboShadowMesh);
-
-    // Handcrafted Dark-Walnut & Brass Tea-Stall Display Pedestal anchoring the Gacha Machine flush to the cobblestones
-    const walnutTex = createWalnutPedestalTexture();
-    walnutTex.wrapS = THREE.RepeatWrapping;
-    walnutTex.repeat.set(3, 1);
-    const pedestalMat = new THREE.MeshStandardMaterial({
-      map: walnutTex,
-      roughness: 0.58,
-      metalness: 0.18,
-    });
-    const pedestalGeo = new THREE.CylinderGeometry(0.92, 1.08, 0.24, 16);
-    const pedestalMesh = new THREE.Mesh(pedestalGeo, pedestalMat);
-    pedestalMesh.position.set(0, -0.29, 1.65);
-    this.alleyGroup.add(pedestalMesh);
-
-    const plinthTopShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.55, 0.72),
-      new THREE.MeshBasicMaterial({
-        map: shadowTex,
-        transparent: true,
-        opacity: 0.85,
-        depthWrite: false,
-      }),
-    );
-    plinthTopShadow.rotation.x = -Math.PI / 2;
-    plinthTopShadow.position.set(0, -0.165, 1.65);
-    this.alleyGroup.add(plinthTopShadow);
 
     // HDR Golden Aura behind gacha machine (swells as player drags lever 0 -> 1!)
     const auraCanvas = document.createElement('canvas');
@@ -366,21 +343,6 @@ export class GachaTheaterController {
     const auraTex = new THREE.CanvasTexture(auraCanvas);
     auraTex.colorSpace = THREE.SRGBColorSpace;
 
-    // Warm lantern ground bounce pool around pedestal
-    const groundGlowMat = new THREE.MeshBasicMaterial({
-      map: auraTex,
-      color: new THREE.Color(1.15, 0.65, 0.22),
-      transparent: true,
-      opacity: 0.42,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      toneMapped: false,
-    });
-    const groundGlow = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.8), groundGlowMat);
-    groundGlow.rotation.x = -Math.PI / 2;
-    groundGlow.position.set(0, -0.35, 1.65);
-    this.alleyGroup.add(groundGlow);
-
     this.machineGlowMat = new THREE.MeshBasicMaterial({
       map: auraTex,
       color: new THREE.Color(1.4, 1.0, 0.45),
@@ -390,15 +352,16 @@ export class GachaTheaterController {
       depthWrite: false,
       toneMapped: false,
     });
-    const auraPlane = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 3.6), this.machineGlowMat);
-    auraPlane.position.set(0, 1.18, 1.2);
+    const auraPlane = new THREE.Mesh(new THREE.PlaneGeometry(3.5, 3.5), this.machineGlowMat);
+    auraPlane.position.set(0, 0.92, 1.15);
     this.alleyGroup.add(auraPlane);
 
-    // Real 3D Papercraft Gacha Machine seated solidly on top of walnut pedestal
+    // Hand-painted 3D Papercraft Gacha Machine standing directly on the cobblestone alley via its own rounded bronze base
     this.machineGroup = this.createIllustratedStandee(
       '/assets/papercraft/diorama/prop_gacha_machine.webp',
-      2.22,
-      2.72,
+      2.34,
+      2.86,
+      0.1016,
     );
     this.machineGroup.name = 'gacha_machine_hit';
     this.machineGroup.position.set(0, this.machineBaseY, 1.65);
@@ -414,17 +377,18 @@ export class GachaTheaterController {
       toneMapped: false,
     });
     this.dialHaloMesh = new THREE.Mesh(dialHaloGeo, dialHaloMat);
-    this.dialHaloMesh.position.set(0, 0.91, 0.06);
+    this.dialHaloMesh.position.set(0, 0.61, 0.06);
     this.machineGroup.add(this.dialHaloMesh);
     this.alleyGroup.add(this.machineGroup);
 
-    // Bobo cheering standee standing squarely on alley cobblestones beside machine
+    // Bobo standing firmly with both brown shoes planted on the foreground cobblestones beside the machine
     this.boboGroup = this.createIllustratedStandee(
       '/assets/papercraft/standees/standee_bobo.webp',
-      1.48,
-      1.88,
+      1.56,
+      1.98,
+      0.125,
     );
-    this.boboGroup.position.set(-1.55, this.boboBaseY, 1.82);
+    this.boboGroup.position.set(-1.52, this.boboBaseY, 1.95);
     this.alleyGroup.add(this.boboGroup);
     this.scene.add(this.alleyGroup);
 
@@ -672,14 +636,16 @@ export class GachaTheaterController {
       this.camFovProxy.fov = portrait ? 54 : 42;
       this.camera.fov = this.camFovProxy.fov;
       this.camera.updateProjectionMatrix();
-      this.camPos.set(0, portrait ? 1.28 : 1.18, portrait ? 7.6 : 6.4);
-      this.camLook.set(portrait ? -0.18 : 0, 0.92, 0.6);
-      const boboX = portrait ? -0.92 : -1.55;
-      const boboZ = portrait ? 1.85 : 1.82;
+      this.camPos.set(0, portrait ? 1.15 : 1.05, portrait ? 7.5 : 6.3);
+      this.camLook.set(portrait ? -0.14 : 0, 0.82, 0.6);
+      const boboX = portrait ? -0.98 : -1.52;
+      const boboZ = portrait ? 1.95 : 1.95;
+      this.boboBaseScale = portrait ? 0.84 : 1.0;
       this.boboGroup.position.set(boboX, this.boboBaseY, boboZ);
-      this.boboGroup.scale.setScalar(portrait ? 0.82 : 1.0);
+      this.boboGroup.scale.setScalar(this.boboBaseScale);
       if (this.boboShadowMesh) {
-        this.boboShadowMesh.position.set(boboX, -0.32, boboZ);
+        this.boboShadowMesh.position.set(boboX, this.boboBaseY + 0.01, boboZ - 0.05);
+        this.boboShadowMesh.scale.setScalar(this.boboBaseScale);
       }
     } else if (this.showcaseActive) {
       this.applyShowcaseFraming();
@@ -1280,10 +1246,22 @@ export class GachaTheaterController {
 
       rushStart = smashAt + 1.5;
     } else if (this.plan.maxRarity === 'SSR') {
-      // --- Direct SSR Molten Gold Ascension (2.45s!) ---
+      // --- Direct SSR: 0.72s Intense Orb Tremble & Tension -> Molten Gold Ascension! ---
+      tl.call(() => {
+        this.emitPhase('climax');
+        this.shakeIntensity = 0.085;
+        gachaSfx.playTensionRiser(0.95);
+        this.waterColorProxy.r = 1.45;
+        this.waterColorProxy.g = 0.92;
+        this.waterColorProxy.b = 0.28;
+      }, climaxStart);
+      tl.to(this.fxProxy, 0.7, { baguaOpacity: 0.88, vignette: 0.68, waterGlow: 1.35, ease: 'power2Out' }, climaxStart);
+      tl.to(this.baguaRig.group.scale, 0.7, { x: 1.08, y: 1.08, z: 1.08, ease: 'backOut' }, climaxStart);
+
+      const directSmashAt = climaxStart + 0.72;
       tl.call(() => {
         this.emitPhase('smash');
-        this.shakeIntensity = 0.18;
+        this.shakeIntensity = 0.2;
         this.waterColorProxy.r = 1.65;
         this.waterColorProxy.g = 1.1;
         this.waterColorProxy.b = 0.3;
@@ -1299,39 +1277,47 @@ export class GachaTheaterController {
           });
         }
         gachaSfx.playDirectSsrFanfare();
-      }, climaxStart);
+      }, directSmashAt);
 
-      tl.fromTo(this.fxProxy, 0.7, { chromatic: 0.012, bloom: 1.85 }, { chromatic: 0, bloom: 1.0, ease: 'power3Out' }, climaxStart);
-      tl.to(this.fxProxy, 0.85, { baguaOpacity: 0.92, vignette: 0.65, waterGlow: 1.45, ease: 'power2Out' }, climaxStart);
-      tl.to(this.baguaRig.group.scale, 0.9, { x: 1.15, y: 1.15, z: 1.15, ease: 'backOut' }, climaxStart);
-      rushStart = climaxStart + 2.35;
+      tl.fromTo(this.fxProxy, 0.7, { chromatic: 0.012, bloom: 1.85 }, { chromatic: 0, bloom: 1.0, ease: 'power3Out' }, directSmashAt);
+      tl.to(this.baguaRig.group.scale, 0.5, { x: 1.18, y: 1.18, z: 1.18, ease: 'backOut' }, directSmashAt);
+      rushStart = directSmashAt + 1.85;
     } else if (this.plan.maxRarity === 'SR') {
-      // --- SR Imperial Amethyst Climax (1.55s) ---
+      // --- SR Imperial Amethyst Climax: 0.55s Tremble -> Purple Burst (1.65s) ---
       tl.call(() => {
         this.emitPhase('climax');
+        this.shakeIntensity = 0.065;
+        gachaSfx.playTensionRiser(0.75);
         this.waterColorProxy.r = 0.95;
         this.waterColorProxy.g = 0.45;
         this.waterColorProxy.b = 1.5;
+      }, climaxStart);
+      tl.call(() => {
+        this.shakeIntensity = 0.12;
         this.quarksVfx.burstAt(new THREE.Vector3(0, 1.2, -3.2), 'SR', 64, 5.2);
         this.callbacks.onSubtitleChange?.({
           speaker: this.plan.openingSpeakerName,
           text: this.plan.climaxSubtitle,
         });
         gachaSfx.playSrChord();
-      }, climaxStart);
-      tl.fromTo(this.fxProxy, 0.55, { bloom: 1.35 }, { bloom: 0.9, ease: 'power2Out' }, climaxStart);
-      rushStart = climaxStart + 1.5;
+      }, climaxStart + 0.55);
+      tl.fromTo(this.fxProxy, 0.55, { bloom: 1.35 }, { bloom: 0.9, ease: 'power2Out' }, climaxStart + 0.55);
+      rushStart = climaxStart + 1.65;
     } else {
-      // --- N/R Warm Lantern Climax (1.05s) ---
+      // --- N/R Warm Lantern Climax (1.15s) ---
       tl.call(() => {
         this.emitPhase('climax');
+        this.shakeIntensity = 0.04;
+        gachaSfx.playTensionRiser(0.55);
         this.callbacks.onSubtitleChange?.({
           speaker: this.plan.openingSpeakerName,
           text: this.plan.climaxSubtitle,
         });
-        gachaSfx.playCommonChime();
       }, climaxStart);
-      rushStart = climaxStart + 1.0;
+      tl.call(() => {
+        gachaSfx.playCommonChime();
+      }, climaxStart + 0.42);
+      rushStart = climaxStart + 1.15;
     }
 
     // =========================================================================
@@ -1577,9 +1563,18 @@ export class GachaTheaterController {
       this.dialHaloMesh.scale.setScalar(haloScale);
       this.dialHaloMesh.rotation.z = -this.charge * Math.PI * 2.5;
 
-      this.boboGroup.position.y = this.reducedMotion
-        ? this.boboBaseY
-        : this.boboBaseY + Math.abs(Math.sin(this.elapsed * (2.6 + this.charge * 5.0))) * (0.055 + this.charge * 0.09);
+      // Keep Bobo's shoes 100% locked flat on the cobblestones (squash-and-stretch breathing from sole pivot, ZERO midair floating!)
+      this.boboGroup.position.y = this.boboBaseY;
+      if (this.reducedMotion) {
+        this.boboGroup.scale.setScalar(this.boboBaseScale);
+      } else {
+        const breath = Math.sin(this.elapsed * (2.6 + this.charge * 6.5)) * (0.018 + this.charge * 0.032);
+        this.boboGroup.scale.set(
+          this.boboBaseScale * (1 - breath * 0.45),
+          this.boboBaseScale * (1 + breath),
+          this.boboBaseScale,
+        );
+      }
 
       this.quarksVfx.setChargeIntensity(this.charge, new THREE.Vector3(0, 1.15, 1.7));
 

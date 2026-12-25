@@ -430,55 +430,23 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!;
   const c = size / 2;
   ctx.clearRect(0, 0, size, size);
-  const grad = ctx.createRadialGradient(c, c, 4, c, c, c);
-  grad.addColorStop(0.0, 'rgba(24, 12, 6, 0.86)');
-  grad.addColorStop(0.45, 'rgba(32, 16, 8, 0.58)');
-  grad.addColorStop(0.78, 'rgba(42, 22, 10, 0.18)');
-  grad.addColorStop(1.0, 'rgba(42, 22, 10, 0.0)');
-  ctx.fillStyle = grad;
+  // Soft outer ambient drop shadow matching warm-lit stone cobblestones
+  const outer = ctx.createRadialGradient(c, c, 6, c, c, c);
+  outer.addColorStop(0.0, 'rgba(26, 12, 5, 0.92)');
+  outer.addColorStop(0.32, 'rgba(30, 14, 6, 0.72)');
+  outer.addColorStop(0.62, 'rgba(38, 18, 8, 0.34)');
+  outer.addColorStop(0.86, 'rgba(42, 20, 10, 0.08)');
+  outer.addColorStop(1.0, 'rgba(42, 20, 10, 0.0)');
+  ctx.fillStyle = outer;
   ctx.fillRect(0, 0, size, size);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
 
-/**
- * Handcrafted Dark-Walnut Miniature Pedestal Texture with warm woodgrain & carved brass border.
- */
-export function createWalnutPedestalTexture(): THREE.CanvasTexture {
-  const w = 256;
-  const h = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-
-  const bg = ctx.createLinearGradient(0, 0, 0, h);
-  bg.addColorStop(0, '#5E3B24');
-  bg.addColorStop(0.25, '#4A2B18');
-  bg.addColorStop(0.82, '#351D10');
-  bg.addColorStop(1, '#261309');
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, w, h);
-
-  // Fine dark woodgrain fibers
-  ctx.strokeStyle = 'rgba(24, 10, 4, 0.28)';
-  ctx.lineWidth = 1.5;
-  for (let y = 6; y < h; y += 7) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.bezierCurveTo(w * 0.3, y + Math.sin(y) * 3, w * 0.7, y - Math.cos(y) * 3, w, y);
-    ctx.stroke();
-  }
-
-  // Carved warm brass inlay border along top & bottom bevel
-  ctx.fillStyle = '#D99B38';
-  ctx.fillRect(0, 4, w, 5);
-  ctx.fillStyle = '#F6CE72';
-  ctx.fillRect(0, 4, w, 2);
-  ctx.fillStyle = '#9E6B24';
-  ctx.fillRect(0, h - 9, w, 4);
+  // Tight inner occlusion crease right under the object's base/soles
+  const inner = ctx.createRadialGradient(c, c, 2, c, c, c * 0.56);
+  inner.addColorStop(0.0, 'rgba(18, 8, 3, 0.88)');
+  inner.addColorStop(0.55, 'rgba(24, 11, 4, 0.52)');
+  inner.addColorStop(1.0, 'rgba(24, 11, 4, 0.0)');
+  ctx.fillStyle = inner;
+  ctx.fillRect(0, 0, size, size);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
