@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, SkipForward, Sparkles } from 'lucide-react';
 import { gachaSfx } from '../audio';
-import { CHARACTER_RIGS, COSMETIC_ITEMS_BY_ID } from '../data/gacha';
+import { CHARACTER_RIGS, COSMETIC_ITEMS_BY_ID, COSMETIC_SLOT_LABELS } from '../data/gacha';
 import type {
   GachaCameoCutIn,
+  GachaShowcaseAnchor,
   GachaTheaterPhase,
 } from '../scene/gachaTheater/GachaTheaterController';
-import { RARITY_VISUALS } from '../scene/gachaTheater/stageAssets';
 import { useGameStore } from '../store/useGameStore';
 import type { CosmeticItem, CosmeticSlot, GachaPullRecord, Rarity } from '../types/cosmetics';
 
@@ -19,6 +19,7 @@ export interface GachaTheaterUiState {
   isPulling: boolean;
   chargeHint: string | null;
   cameoCutIn: GachaCameoCutIn | null;
+  showcaseAnchors: GachaShowcaseAnchor[];
   skipped: boolean;
 }
 
@@ -28,21 +29,22 @@ interface GachaTheaterOverlayProps {
   onUpdatePull: (clientY: number) => void;
   onReleasePull: () => void;
   onTriggerCrank: () => void;
+  onFocusSlot?: (index: number | null) => void;
   onSkip: () => void;
 }
-
-const RARITY_CARD_BG: Record<Rarity, string> = {
-  N: 'bg-[#F7EFE2]',
-  R: 'bg-[#EAF6FF]',
-  SR: 'bg-[#EFE3F7]',
-  SSR: 'bg-[#FFF1BE]',
-};
 
 const RARITY_BADGE_STYLE: Record<Rarity, string> = {
   N: 'bg-[#E8D5BE] text-[#4A3525]',
   R: 'bg-[#7CC6DF] text-[#4A3525]',
   SR: 'bg-[#B07FD9] text-[#FFF8EE]',
   SSR: 'bg-[#F4B942] text-[#4A3525] border border-[#4A3525]',
+};
+
+const RARITY_TITLE_GLOW: Record<Rarity, string> = {
+  N: 'text-[#FFF8EE]',
+  R: 'text-[#BCE9FF]',
+  SR: 'text-[#E7C6FF]',
+  SSR: 'text-[#FFE48F]',
 };
 
 const RARITY_ORDER: Record<Rarity, number> = {
@@ -86,6 +88,7 @@ export function GachaTheaterOverlay({
   onUpdatePull,
   onReleasePull,
   onTriggerCrank,
+  onFocusSlot,
   onSkip,
 }: GachaTheaterOverlayProps) {
   const activeGachaTheater = useGameStore((s) => s.activeGachaTheater);
@@ -93,29 +96,23 @@ export function GachaTheaterOverlay({
   const season = useGameStore((s) => s.season);
   const closeGachaTheater = useGameStore((s) => s.closeGachaTheater);
 
-  const [flippedIndices, setFlippedIndices] = useState<Set<number>>(() => new Set());
-  const settledKeyRef = useRef<string | null>(null);
+  const [focusedIndex, setFocusedIndex] = useState<number>(0);
 
-  // Reset or auto-flip all cards when entering settled state
+  // Auto-focus the highest rarity revealed item when settling
   useEffect(() => {
-    if (!activeGachaTheater) {
-      settledKeyRef.current = null;
-      setFlippedIndices(new Set());
-      return;
-    }
-    if (uiState.phase === 'settled') {
-      if (activeGachaTheater.records.length === 1 || uiState.skipped) {
-        setFlippedIndices(new Set(activeGachaTheater.records.map((_, i) => i)));
-      } else {
-        // Only reset when a NEW session settles; never un-flip cards the player already revealed
-        const key = activeGachaTheater.records.map((r) => r.pullId).join('|');
-        if (settledKeyRef.current !== key) {
-          settledKeyRef.current = key;
-          setFlippedIndices(new Set());
-        }
+    if (!activeGachaTheater || uiState.phase !== 'settled') return;
+    let best = 0;
+    for (let i = 1; i < activeGachaTheater.records.length; i++) {
+      if (
+        RARITY_ORDER[activeGachaTheater.records[i].rarity] >
+        RARITY_ORDER[activeGachaTheater.records[best].rarity]
+      ) {
+        best = i;
       }
     }
-  }, [activeGachaTheater, uiState.phase, uiState.skipped]);
+    setFocusedIndex(best);
+    onFocusSlot?.(best);
+  }, [activeGachaTheater, uiState.phase, onFocusSlot]);
 
   // Keyboard Enter / Space triggers crank in idle phase
   useEffect(() => {
@@ -146,39 +143,14 @@ export function GachaTheaterOverlay({
   const activeTokens = activeBand ? gacha.tokensByBand[activeBand] ?? 0 : 0;
   const activeShards = activeBand ? gacha.shardsByBand[activeBand] ?? 0 : 0;
 
-  const allFlipped = records.length <= 1 || flippedIndices.size >= records.length;
+  const activeRec = records[focusedIndex] ?? records[0];
+  const activeItem = activeRec ? COSMETIC_ITEMS_BY_ID[activeRec.itemId] : null;
 
-  const handleFlipCard = (idx: number, rarity: Rarity) => {
-    if (flippedIndices.has(idx)) return;
+  const handleSelectFloatingItem = (idx: number, rarity: Rarity) => {
+    setFocusedIndex(idx);
+    onFocusSlot?.(idx);
     gachaSfx.playCardFlip(rarity);
-    setFlippedIndices((prev) => {
-      const next = new Set(prev);
-      next.add(idx);
-      return next;
-    });
   };
-
-  const handleFlipAll = () => {
-    const highest = records.reduce<Rarity>(
-      (acc, r) => (RARITY_ORDER[r.rarity] > RARITY_ORDER[acc] ? r.rarity : acc),
-      'N',
-    );
-    gachaSfx.playCardFlip(highest);
-    setFlippedIndices(new Set(records.map((_, i) => i)));
-  };
-
-  // Revealed SSR highlight (shown once at least one SSR card is flipped)
-  const revealedSsrRecord = records.find(
-    (r, idx) => r.rarity === 'SSR' && flippedIndices.has(idx),
-  );
-  const revealedSsrItem = revealedSsrRecord
-    ? COSMETIC_ITEMS_BY_ID[revealedSsrRecord.itemId]
-    : null;
-  const ssrCharId =
-    revealedSsrItem?.storyCharacterId && CHARACTER_RIGS[revealedSsrItem.storyCharacterId]
-      ? revealedSsrItem.storyCharacterId
-      : 'bobo';
-  const ssrStandeeAsset = CHARACTER_RIGS[ssrCharId]?.baseBodyAsset;
 
   return (
     <div
@@ -355,217 +327,170 @@ export function GachaTheaterOverlay({
           </div>
         )}
 
-      {/* ==================== SETTLEMENT OVERLAY ==================== */}
+      {/* ==================== DIEGETIC 3D FLOATING ITEM REVEAL (ZERO POPOUT MODAL!) ==================== */}
       {uiState.phase === 'settled' && (
-        <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#362519]/78 p-2 sm:p-4">
-          <div
-            data-testid="gacha-result-overlay"
-            className="flex max-h-[96dvh] w-full max-w-3xl flex-col rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-3 text-[#4A3525] shadow-[0_10px_0_#4A3525] sm:p-5"
-          >
-            {/* Preview Banner */}
-            {isPreview && (
-              <div className="mb-2 rounded-xl border-2 border-[#4A3525] bg-[#FFF1BE] px-3 py-1.5 text-center text-xs font-black text-[#4A3525]">
-                無損演出預覽模式 · 不消耗機緣券、不寫入存檔
+        <div
+          data-testid="gacha-result-overlay"
+          className="pointer-events-none fixed inset-0 z-40 flex flex-col justify-between"
+        >
+          {/* Ultra-minimal translucent top header (never covers the 3D pond sky!) */}
+          <div className="pointer-events-none flex items-start justify-between gap-2 bg-gradient-to-b from-[#1C120C]/70 via-[#1C120C]/25 to-transparent px-4 pt-3 pb-6 sm:px-6 sm:pt-4">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 shrink-0 text-[#F4B942]" />
+                <span className="truncate text-sm font-black tracking-wide text-[#FFF8EE] drop-shadow-[0_2px_6px_rgba(32,16,8,0.95)] sm:text-base">
+                  {poolName} · {records.length === 10 ? '十連破殼現形' : '機緣破殼現形'}
+                </span>
               </div>
-            )}
-
-            {/* Header */}
-            <div className="flex items-center justify-between gap-2 border-b-2 border-[#4A3525]/20 pb-2">
-              <div className="min-w-0">
-                <h3 className="flex items-center gap-1.5 text-base font-black sm:text-lg">
-                  <Sparkles className="h-4 w-4 shrink-0 text-[#E85D4A]" />
-                  <span className="truncate">
-                    {poolName}（{records.length === 10 ? '十連結果' : '單抽結果'}）
-                  </span>
-                </h3>
-                <p className="text-xs font-bold text-[#8C5E35] tabular-nums">
-                  {isPreview
-                    ? `預覽樣本：${previewLabel ?? ''}`
-                    : `剩餘機緣券 ${activeTokens} 張 · 碎片 ${activeShards}`}
-                </p>
-              </div>
+              <p className="mt-0.5 text-xs font-bold text-[#F5E6D3]/90 tabular-nums drop-shadow-[0_1px_4px_rgba(32,16,8,0.95)]">
+                {isPreview
+                  ? `無損預覽：${previewLabel ?? ''}（不扣機緣券、不寫存檔）`
+                  : `剩餘機緣券 ${activeTokens} 張 · 碎片 ${activeShards}`}
+              </p>
             </div>
+          </div>
 
-            {/* SSR Quote Highlight Banner with Character Standee */}
-            {revealedSsrItem && (
-              <div className="mt-2 flex items-center gap-2.5 rounded-2xl border-2 border-[#4A3525] bg-[#FFF1BE] px-3 py-1.5 text-xs font-black text-[#4A3525] sm:text-sm">
-                {ssrStandeeAsset && (
-                  <img
-                    src={ssrStandeeAsset}
-                    alt={ssrCharId}
-                    className="h-10 w-10 shrink-0 rounded-xl border border-[#4A3525]/30 bg-[#FFF8EE] object-contain p-0.5"
+          {/* 3D-Projected Diegetic Floating Item Anchors (Zero Box — pure interactive hitzones + slim floating micro-tags beneath each 3D floating item!) */}
+          <div data-testid="gacha-result-grid" className="pointer-events-none fixed inset-0 z-10">
+            {records.map((rec, idx) => {
+              const item = COSMETIC_ITEMS_BY_ID[rec.itemId];
+              const anchor = uiState.showcaseAnchors[idx];
+              const isSingle = records.length === 1;
+              const isFocused = focusedIndex === idx;
+              const cx = anchor?.x ?? Math.round((typeof window !== 'undefined' ? window.innerWidth : 1280) * 0.5);
+              const cy = anchor?.y ?? Math.round((typeof window !== 'undefined' ? window.innerHeight : 800) * 0.45);
+              const sizePx = anchor?.sizePx ?? (isSingle ? 260 : 120);
+
+              if (isSingle) {
+                return (
+                  <div
+                    key={`${rec.pullId}-${idx}`}
+                    data-testid={`gacha-result-card-${idx}`}
+                    style={{
+                      left: `${cx}px`,
+                      top: `${cy}px`,
+                      width: `${sizePx}px`,
+                      height: `${sizePx}px`,
+                    }}
+                    className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
+                    aria-label={item?.name ?? rec.itemId}
                   />
-                )}
-                <div className="min-w-0 flex-1">
-                  <span className="text-[#E85D4A]">SSR「{revealedSsrItem.name}」</span>
-                  {revealedSsrItem.ssrQuote && (
-                    <span>：「{revealedSsrItem.ssrQuote}」</span>
+                );
+              }
+
+              return (
+                <button
+                  key={`${rec.pullId}-${idx}`}
+                  type="button"
+                  data-testid={`gacha-result-card-${idx}`}
+                  onClick={() => handleSelectFloatingItem(idx, rec.rarity)}
+                  style={{
+                    left: `${cx}px`,
+                    top: `${cy}px`,
+                    width: `${Math.max(88, sizePx)}px`,
+                    height: `${Math.max(88, sizePx)}px`,
+                  }}
+                  className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer bg-transparent focus:outline-none"
+                >
+                  {/* Slim floating nameplate pinned neatly BELOW the floating 3D item (zero box covering the artwork!) */}
+                  <div
+                    className={`absolute left-1/2 top-[88%] flex -translate-x-1/2 flex-col items-center whitespace-nowrap transition-transform ${
+                      isFocused ? 'scale-105' : 'opacity-90'
+                    }`}
+                  >
+                    <div
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-black shadow-[0_3px_10px_rgba(24,12,6,0.75)] ${
+                        isFocused
+                          ? 'border border-[#FFE48F] bg-[#2A170D]/90 text-[#FFF8EE]'
+                          : 'bg-[#2A170D]/72 text-[#FFF8EE]'
+                      }`}
+                    >
+                      <span
+                        className={`rounded px-1 text-[11px] font-black leading-tight ${RARITY_BADGE_STYLE[rec.rarity]}`}
+                      >
+                        {rec.rarity}
+                      </span>
+                      <span className="max-w-[96px] truncate sm:max-w-[124px]">
+                        {item?.name ?? rec.itemId}
+                      </span>
+                    </div>
+                    {rec.isDuplicate ? (
+                      <span
+                        data-testid={`gacha-dup-badge-${idx}`}
+                        className="mt-0.5 text-[11px] font-black text-[#FFAE9E] tabular-nums drop-shadow-[0_1px_3px_rgba(24,12,6,0.95)]"
+                      >
+                        重複 +{rec.shardsGained} 碎
+                      </span>
+                    ) : (
+                      <span className="mt-0.5 text-[11px] font-black text-[#A7F3B5] drop-shadow-[0_1px_3px_rgba(24,12,6,0.95)]">
+                        NEW!
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Sleek Translucent Cinema Caption & Action Bar along the bottom edge (ZERO popout modal!) */}
+          <div className="pointer-events-auto relative z-20 flex flex-col gap-2.5 bg-gradient-to-t from-[#1A100A]/92 via-[#1A100A]/62 to-transparent px-4 pt-8 pb-4 sm:flex-row sm:items-end sm:justify-between sm:px-7 sm:pb-6">
+            {activeRec && (
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`rounded-md px-2.5 py-0.5 text-xs font-black tracking-wider ${RARITY_BADGE_STYLE[activeRec.rarity]}`}
+                  >
+                    {activeRec.rarity}
+                  </span>
+                  {activeItem && (
+                    <span className="rounded-md bg-[#FFF8EE]/15 px-2 py-0.5 text-xs font-bold text-[#F5E6D3]">
+                      {COSMETIC_SLOT_LABELS[activeItem.slot]}
+                    </span>
+                  )}
+                  {activeRec.pityTriggered !== 'none' && (
+                    <span className="rounded-md bg-[#E85D4A] px-2 py-0.5 text-xs font-black text-[#FFF8EE]">
+                      保底觸發
+                    </span>
+                  )}
+                  {activeRec.isDuplicate ? (
+                    <span
+                      data-testid="gacha-dup-badge-active"
+                      className="text-xs font-black text-[#FFAE9E] tabular-nums"
+                    >
+                      重複 +{activeRec.shardsGained} 造型碎片
+                    </span>
+                  ) : (
+                    <span className="text-xs font-black text-[#A7F3B5]">NEW! 首度入手</span>
                   )}
                 </div>
+
+                <h3
+                  className={`mt-1 text-xl font-black tracking-wide drop-shadow-[0_2px_10px_rgba(24,12,6,0.95)] sm:text-2xl ${RARITY_TITLE_GLOW[activeRec.rarity]}`}
+                >
+                  {activeItem?.name ?? activeRec.itemId}
+                </h3>
+
+                {(activeItem?.ssrQuote || activeItem?.flavorText) && (
+                  <p className="mt-0.5 max-w-2xl text-xs font-bold text-[#F5E6D3]/92 drop-shadow-[0_1px_6px_rgba(24,12,6,0.95)] sm:text-sm">
+                    {activeItem.ssrQuote ? `「${activeItem.ssrQuote}」` : activeItem.flavorText}
+                  </p>
+                )}
+
+                {records.length > 1 && (
+                  <p className="mt-1 text-xs font-bold text-[#FFE48F]/80">
+                    點選空中任一件浮空造型，可即時聚焦賞析
+                  </p>
+                )}
               </div>
             )}
 
-            {/* 1x Single Card vs 10x Interactive Talisman Flip Grid */}
-            <div className="mt-2.5 flex-1 overflow-y-auto">
-              <div
-                data-testid="gacha-result-grid"
-                className={
-                  records.length > 1
-                    ? 'grid grid-cols-2 gap-1.5 sm:grid-cols-5 sm:gap-2.5'
-                    : 'mx-auto max-w-xs'
-                }
-              >
-                {records.map((rec, idx) => {
-                  const item = COSMETIC_ITEMS_BY_ID[rec.itemId];
-                  const isFlipped = flippedIndices.has(idx);
-                  const vis = RARITY_VISUALS[rec.rarity];
-                  const backSeal =
-                    rec.rarity === 'SSR' ? '仙' : rec.rarity === 'SR' ? '靈' : '緣';
-
-                  if (records.length === 1) {
-                    return (
-                      <div
-                        key={`${rec.pullId}-${idx}`}
-                        data-testid={`gacha-result-card-${idx}`}
-                        className={`flex flex-col items-center rounded-2xl border-[3px] border-[#4A3525] p-4 text-center shadow-[0_6px_0_#4A3525] ${RARITY_CARD_BG[rec.rarity]}`}
-                      >
-                        <img
-                          src={item?.assetPath}
-                          alt={item?.name ?? rec.itemId}
-                          className="h-24 w-24 rounded-xl border-2 border-[#4A3525]/30 bg-[#FFF8EE] object-contain p-1.5"
-                        />
-                        <div className="mt-2.5 flex items-center justify-center gap-1.5">
-                          <span
-                            className={`rounded-md px-2 py-0.5 text-xs font-black ${RARITY_BADGE_STYLE[rec.rarity]}`}
-                          >
-                            {rec.rarity}
-                          </span>
-                          {rec.pityTriggered !== 'none' && (
-                            <span className="rounded-md bg-[#E85D4A] px-2 py-0.5 text-xs font-black text-[#FFF8EE]">
-                              保底
-                            </span>
-                          )}
-                        </div>
-                        <div className="mt-1 text-base font-black">
-                          {item?.name ?? rec.itemId}
-                        </div>
-                        <div className="mt-0.5 text-sm font-bold tabular-nums">
-                          {rec.isDuplicate ? (
-                            <span
-                              data-testid={`gacha-dup-badge-${idx}`}
-                              className="text-[#E85D4A]"
-                            >
-                              重複 +{rec.shardsGained} 碎
-                            </span>
-                          ) : (
-                            <span className="text-[#4B7F52]">NEW!</span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  }
-
-                  return (
-                    <button
-                      key={`${rec.pullId}-${idx}`}
-                      type="button"
-                      data-testid={`gacha-result-card-${idx}`}
-                      onClick={() => handleFlipCard(idx, rec.rarity)}
-                      className={`gacha-flip-card block h-[78px] w-full cursor-pointer text-left sm:h-[154px] ${
-                        isFlipped ? 'is-flipped' : ''
-                      } ${uiState.skipped ? 'is-instant' : ''}`}
-                    >
-                      <div className="gacha-flip-inner">
-                        {/* Card Back (Xuan-Paper Talisman) */}
-                        <div
-                          className="gacha-flip-face gacha-flip-back absolute inset-0 flex items-center justify-center gap-2 rounded-xl border-2 border-[#4A3525] p-2 sm:flex-col"
-                          style={{
-                            backgroundColor:
-                              rec.rarity === 'SSR'
-                                ? '#FFF1BE'
-                                : rec.rarity === 'SR'
-                                  ? '#EFE3F7'
-                                  : '#F7EFE2',
-                            borderColor: vis.border,
-                          }}
-                        >
-                          <div
-                            className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#4A3525] text-base font-black"
-                            style={{ backgroundColor: vis.accent }}
-                          >
-                            {backSeal}
-                          </div>
-                          <span className="text-xs font-black text-[#4A3525]">
-                            點擊翻牌
-                          </span>
-                        </div>
-
-                        {/* Card Front (Revealed Cosmetic) */}
-                        <div
-                          className={`gacha-flip-face gacha-flip-front absolute inset-0 flex items-center gap-1.5 rounded-xl border-2 border-[#4A3525] p-1.5 sm:flex-col sm:justify-center sm:p-2 sm:text-center ${RARITY_CARD_BG[rec.rarity]}`}
-                        >
-                          <img
-                            src={item?.assetPath}
-                            alt={item?.name ?? rec.itemId}
-                            className="h-10 w-10 shrink-0 rounded-lg border border-[#4A3525]/25 bg-[#FFF8EE] object-contain p-0.5 sm:h-14 sm:w-14"
-                          />
-                          <div className="min-w-0 flex-1 sm:w-full">
-                            <div className="flex items-center gap-1 sm:justify-center">
-                              <span
-                                className={`rounded px-1 text-xs font-black ${RARITY_BADGE_STYLE[rec.rarity]}`}
-                              >
-                                {rec.rarity}
-                              </span>
-                              {rec.pityTriggered !== 'none' && (
-                                <span className="rounded bg-[#E85D4A] px-1 text-xs font-black text-[#FFF8EE]">
-                                  保底
-                                </span>
-                              )}
-                            </div>
-                            <div className="mt-0.5 truncate text-xs font-black">
-                              {item?.name ?? rec.itemId}
-                            </div>
-                            <div className="text-xs font-bold tabular-nums">
-                              {rec.isDuplicate ? (
-                                <span
-                                  data-testid={`gacha-dup-badge-${idx}`}
-                                  className="text-[#E85D4A]"
-                                >
-                                  重複 +{rec.shardsGained} 碎
-                                </span>
-                              ) : (
-                                <span className="text-[#4B7F52]">NEW!</span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Bottom Action Buttons (all >= 48px touch target) */}
-            <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t-2 border-[#4A3525]/20 pt-2.5">
-              {!allFlipped && (
-                <button
-                  type="button"
-                  data-testid="gacha-flip-all"
-                  onClick={handleFlipAll}
-                  className="inline-flex min-h-[48px] cursor-pointer items-center gap-1.5 rounded-xl border-2 border-[#4A3525] bg-[#FFF1BE] px-4 py-2 text-sm font-black text-[#4A3525] shadow-[0_3px_0_#4A3525]"
-                >
-                  <Sparkles className="h-4 w-4" aria-hidden="true" />
-                  <span>一鍵全部翻開</span>
-                </button>
-              )}
-
-              {wardrobeTarget && allFlipped && (
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+              {wardrobeTarget && (
                 <button
                   type="button"
                   data-testid="gacha-go-wardrobe"
                   onClick={() => closeGachaTheater({ goToWardrobe: wardrobeTarget })}
-                  className="min-h-[48px] cursor-pointer rounded-xl border-2 border-[#4A3525] bg-[#EAF6FF] px-4 py-2 text-sm font-black text-[#4A3525] shadow-[0_3px_0_#4A3525]"
+                  className="min-h-[48px] cursor-pointer rounded-2xl border-2 border-[#4A3525] bg-[#EAF6FF] px-4 py-2 text-sm font-black text-[#4A3525] shadow-[0_4px_0_#4A3525] transition-transform active:translate-y-0.5"
                 >
                   前往衣櫃穿戴
                 </button>
@@ -575,7 +500,7 @@ export function GachaTheaterOverlay({
                 type="button"
                 data-testid="gacha-result-close"
                 onClick={() => closeGachaTheater()}
-                className="min-h-[48px] cursor-pointer rounded-xl border-2 border-[#4A3525] bg-[#F4B942] px-5 py-2 text-sm font-black text-[#4A3525] shadow-[0_3px_0_#4A3525]"
+                className="min-h-[48px] cursor-pointer rounded-2xl border-2 border-[#4A3525] bg-[#F4B942] px-6 py-2 text-sm font-black text-[#4A3525] shadow-[0_4px_0_#4A3525] transition-transform active:translate-y-0.5"
               >
                 收下造型 ✓
               </button>

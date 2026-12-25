@@ -49,6 +49,7 @@ export function App() {
     isPulling: false,
     chargeHint: null,
     cameoCutIn: null,
+    showcaseAnchors: [],
     skipped: false,
   });
   const [showLayoutOverlay, setShowLayoutOverlay] = useState(() => {
@@ -360,6 +361,7 @@ export function App() {
         isPulling: false,
         chargeHint: null,
         cameoCutIn: null,
+        showcaseAnchors: [],
         skipped: false,
       });
       return;
@@ -377,6 +379,7 @@ export function App() {
       isPulling: false,
       chargeHint: null,
       cameoCutIn: null,
+      showcaseAnchors: [],
       skipped: Boolean(activeGachaTheater.startSettled),
     });
 
@@ -395,6 +398,8 @@ export function App() {
           setTheaterUiState((prev) => ({ ...prev, charge, isPulling, chargeHint: hint })),
         onCameoCutIn: (cameoCutIn) =>
           setTheaterUiState((prev) => ({ ...prev, cameoCutIn })),
+        onShowcaseAnchorsChange: (showcaseAnchors) =>
+          setTheaterUiState((prev) => ({ ...prev, showcaseAnchors })),
         onSettled: ({ skipped }) =>
           setTheaterUiState((prev) => ({ ...prev, phase: 'settled', skipped })),
       },
@@ -474,6 +479,7 @@ export function App() {
         onUpdatePull={(clientY) => controllerRef.current?.updateGachaPull(clientY)}
         onReleasePull={() => controllerRef.current?.releaseGachaPull()}
         onTriggerCrank={() => controllerRef.current?.triggerGachaCrank()}
+        onFocusSlot={(idx) => controllerRef.current?.focusGachaShowcaseSlot(idx)}
         onSkip={() => controllerRef.current?.skipGachaTheater()}
       />
 

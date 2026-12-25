@@ -93,42 +93,137 @@ export function createGlowParticleTexture(): THREE.CanvasTexture {
 }
 
 /**
- * 3D Sculptural Glowing Spirit Gacha Orb (Glass Fresnel shell + HDR emissive core
- * + metallic brass equator ring + tilted runic halo ring + rarity kanji crest).
- * Completely replaces flat white Canvas2D square cards.
+ * Cinema-grade Genshin-inspired HDR Starfall Meteor & Luminous Spirit Orb Rig.
+ * Zero crude plastic spheres or geometric Saturn rings:
+ * - Flight mode: Pure blazing HDR plasma star core + wide Anamorphic horizontal lens-flare streak + 4-point starlight glint.
+ * - Hover/Pond mode: Volumetric swirling qi crystal sphere + ornate calligraphic talisman aura + golden fakeout fracture veins.
+ * - Shatter mode: Twin golden light-crescent shell halves burst outward when revealing the floating 3D cosmetic item!
  */
 export interface SpiritOrbRig {
   group: THREE.Group;
-  coreMat: THREE.MeshBasicMaterial;
+  coreMat: THREE.ShaderMaterial;
+  flareMat: THREE.ShaderMaterial;
   shellMat: THREE.ShaderMaterial;
-  haloRing: THREE.Mesh;
-  haloMat: THREE.MeshBasicMaterial;
   crackMat: THREE.ShaderMaterial;
+  setMode: (mode: 'comet' | 'orb') => void;
   setRarity: (rarity: Rarity, boost?: number) => void;
   setCrackProgress: (progress: number) => void;
-  update: (elapsed: number) => void;
+  setOpacity: (opacity: number) => void;
+  update: (elapsed: number, camera?: THREE.Camera) => void;
 }
 
 export function createSpiritOrbRig(initialRarity: Rarity): SpiritOrbRig {
   const group = new THREE.Group();
   const pal = RARITY_HDR_PALETTE[initialRarity];
+  let currentMode: 'comet' | 'orb' = 'comet';
+  let masterOpacity = 1.0;
 
-  // 1. Blazing HDR Inner Spirit Core (triggers selective Mipmap Bloom!)
-  const coreGeo = new THREE.SphereGeometry(0.22, 24, 24);
-  const coreMat = new THREE.MeshBasicMaterial({
-    color: pal.core.clone(),
+  // 1. Blazing HDR Volumetric Star Plasma Core (billboarded shader — no hard plastic circle edge!)
+  const coreMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uCoreColor: { value: pal.core.clone() },
+      uRimColor: { value: pal.rim.clone() },
+      uOpacity: { value: 1.0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uCoreColor;
+      uniform vec3 uRimColor;
+      uniform float uOpacity;
+      varying vec2 vUv;
+
+      void main() {
+        vec2 p = (vUv - 0.5) * 2.0;
+        float r = length(p);
+        float angle = atan(p.y, p.x);
+
+        // Swirling celestial plasma wisps
+        float plasma = 0.5 + 0.5 * sin(angle * 4.0 - uTime * 4.2 + r * 6.0);
+        float hotCenter = exp(-r * r * 14.0);
+        float midCorona = exp(-r * r * 4.2) * (0.78 + 0.22 * plasma);
+        float softHalo = smoothstep(1.0, 0.15, r) * 0.42;
+
+        // Crisp 4-point celestial star glint
+        float ax = exp(-abs(p.y) * 14.0) * exp(-abs(p.x) * 2.4);
+        float ay = exp(-abs(p.x) * 14.0) * exp(-abs(p.y) * 2.4);
+        float star = (ax + ay) * 0.95;
+
+        vec3 col = uRimColor * softHalo
+          + uCoreColor * (midCorona * 1.15 + star * 1.1)
+          + vec3(2.9, 2.75, 2.45) * (hotCenter * 1.35 + star * 0.45);
+        float alpha = clamp((hotCenter + midCorona * 0.85 + softHalo * 0.6 + star * 0.8) * uOpacity, 0.0, 1.0);
+        if (alpha < 0.01) discard;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
     toneMapped: false,
   });
-  const coreMesh = new THREE.Mesh(coreGeo, coreMat);
-  group.add(coreMesh);
+  const coreBillboard = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 1.55), coreMat);
+  group.add(coreBillboard);
 
-  // 2. Sculptural Glass Gacha Shell with custom Fresnel & swirling spirit aura veins
-  const shellGeo = new THREE.SphereGeometry(0.38, 32, 32);
+  // 2. Cinema Anamorphic Horizontal Lens-Flare Streak (Genshin/Honkai starfall signature!)
+  const flareMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uColor: { value: pal.core.clone() },
+      uOpacity: { value: 0.95 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      void main() {
+        vec2 p = (vUv - 0.5) * 2.0;
+        float edgeFade = smoothstep(1.0, 0.52, abs(p.x)) * smoothstep(1.0, 0.35, abs(p.y));
+        float horiz = exp(-abs(p.y) * 18.0) * exp(-abs(p.x) * 2.8) * edgeFade;
+        float diag1 = exp(-abs(p.x * 0.7 - p.y * 0.7) * 22.0) * exp(-length(p) * 4.2) * edgeFade;
+        float diag2 = exp(-abs(p.x * 0.7 + p.y * 0.7) * 22.0) * exp(-length(p) * 4.2) * edgeFade;
+        float pulse = 0.86 + 0.14 * sin(uTime * 9.0);
+        float mask = (horiz * 1.15 + (diag1 + diag2) * 0.45) * pulse;
+        vec3 col = mix(uColor, vec3(2.8, 2.7, 2.4), clamp(horiz * 0.8, 0.0, 1.0)) * 1.15;
+        float alpha = clamp(mask * uOpacity, 0.0, 1.0);
+        if (alpha < 0.01) discard;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+  const flareBillboard = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.15), flareMat);
+  flareBillboard.position.z = 0.02;
+  group.add(flareBillboard);
+
+  // 3. Ethereal Swirling Jade-Glass Qi Sphere (visible only in Pond Hover mode — zero harsh torus seam!)
+  const shellGeo = new THREE.SphereGeometry(0.42, 32, 32);
   const shellMat = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
       uRimColor: { value: pal.rim.clone() },
       uCoreColor: { value: pal.core.clone() },
+      uOpacity: { value: 0.0 },
     },
     vertexShader: `
       varying vec3 vNormal;
@@ -146,55 +241,37 @@ export function createSpiritOrbRig(initialRarity: Rarity): SpiritOrbRig {
       uniform float uTime;
       uniform vec3 uRimColor;
       uniform vec3 uCoreColor;
+      uniform float uOpacity;
       varying vec3 vNormal;
       varying vec3 vViewPos;
       varying vec2 vUv;
 
       void main() {
+        if (uOpacity <= 0.01) discard;
         vec3 N = normalize(vNormal);
         vec3 V = normalize(vViewPos);
-        float fresnel = pow(1.0 - max(0.0, dot(N, V)), 2.6);
-        float swirl = 0.5 + 0.5 * sin(vUv.x * 18.84 + vUv.y * 10.0 - uTime * 3.5);
-        float spec = pow(max(0.0, dot(reflect(-normalize(vec3(0.4, 0.8, 0.6)), N), V)), 24.0);
-        vec3 col = mix(uRimColor * 0.45, uCoreColor * 1.15, fresnel) + vec3(1.4, 1.35, 1.2) * spec * 0.7;
-        float alpha = clamp(0.22 + fresnel * 0.78 + swirl * 0.08 + spec * 0.4, 0.0, 0.96);
+        float fresnel = pow(1.0 - max(0.0, dot(N, V)), 2.8);
+        // Subtle silk-like golden qi ribbons swirling inside crystal sphere
+        float band1 = pow(0.5 + 0.5 * sin(vUv.y * 16.0 + sin(vUv.x * 12.56 + uTime * 2.8) * 1.4 - uTime * 3.2), 4.0);
+        float band2 = pow(0.5 + 0.5 * cos(vUv.x * 18.84 - vUv.y * 10.0 + uTime * 2.2), 5.0);
+        float spec = pow(max(0.0, dot(reflect(-normalize(vec3(0.4, 0.85, 0.55)), N), V)), 32.0);
+        vec3 col = uRimColor * (0.28 + band1 * 0.45)
+          + uCoreColor * (fresnel * 1.25 + band2 * 0.55)
+          + vec3(2.2, 2.0, 1.65) * spec * 0.85;
+        float alpha = clamp((0.12 + fresnel * 0.72 + band1 * 0.22 + spec * 0.5) * uOpacity, 0.0, 0.92);
         gl_FragColor = vec4(col, alpha);
       }
     `,
     transparent: true,
     depthWrite: false,
+    blending: THREE.AdditiveBlending,
     toneMapped: false,
   });
   const shellMesh = new THREE.Mesh(shellGeo, shellMat);
   group.add(shellMesh);
 
-  // 3. Brass Gacha Capsule Equator Seam Ring
-  const brassGeo = new THREE.TorusGeometry(0.385, 0.026, 12, 36);
-  const brassMat = new THREE.MeshStandardMaterial({
-    color: 0xf4b942,
-    roughness: 0.25,
-    metalness: 0.85,
-    emissive: new THREE.Color(0x8c5210),
-    emissiveIntensity: 0.45,
-  });
-  const brassMesh = new THREE.Mesh(brassGeo, brassMat);
-  brassMesh.rotation.x = Math.PI / 2;
-  group.add(brassMesh);
-
-  // 4. Tilted Orbiting Runic Halo Ring (glows brighter on SR/SSR)
-  const haloGeo = new THREE.TorusGeometry(0.56, 0.016, 10, 48);
-  const haloMat = new THREE.MeshBasicMaterial({
-    color: pal.core.clone(),
-    transparent: true,
-    opacity: initialRarity === 'N' ? 0.25 : initialRarity === 'R' ? 0.55 : 0.95,
-    toneMapped: false,
-  });
-  const haloRing = new THREE.Mesh(haloGeo, haloMat);
-  haloRing.rotation.set(Math.PI * 0.36, 0.25, 0);
-  group.add(haloRing);
-
-  // 5. Golden Energy Crack Shell (for fakeout slow-mo breaking suspense!)
-  const crackGeo = new THREE.SphereGeometry(0.395, 24, 24);
+  // 4. Golden Energy Crack Shell (for SSR fakeout slow-mo breaking suspense!)
+  const crackGeo = new THREE.SphereGeometry(0.45, 24, 24);
   const crackMat = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
@@ -211,17 +288,14 @@ export function createSpiritOrbRig(initialRarity: Rarity): SpiritOrbRig {
       uniform float uTime;
       uniform float uCrack;
       varying vec3 vPos;
-      float hash(vec3 p) {
-        return fract(sin(dot(p, vec3(12.9898, 78.233, 45.164))) * 43758.5453);
-      }
       void main() {
         if (uCrack <= 0.01) discard;
-        vec3 q = vPos * 7.5;
-        float vein1 = abs(sin(q.x * 2.1 + sin(q.y * 3.4 + uTime * 4.0) + q.z * 1.7));
-        float vein2 = abs(sin(q.y * 2.6 - cos(q.z * 2.9 - uTime * 3.0) + q.x * 2.2));
-        float line = smoothstep(0.11 * uCrack, 0.01, min(vein1, vein2));
+        vec3 q = vPos * 7.8;
+        float vein1 = abs(sin(q.x * 2.2 + sin(q.y * 3.6 + uTime * 4.5) + q.z * 1.8));
+        float vein2 = abs(sin(q.y * 2.7 - cos(q.z * 3.1 - uTime * 3.4) + q.x * 2.3));
+        float line = smoothstep(0.14 * uCrack, 0.01, min(vein1, vein2));
         if (line < 0.05) discard;
-        vec3 gold = vec3(3.4, 2.3, 0.65) * line * uCrack;
+        vec3 gold = vec3(3.6, 2.4, 0.65) * line * uCrack;
         gl_FragColor = vec4(gold, line * uCrack);
       }
     `,
@@ -233,27 +307,183 @@ export function createSpiritOrbRig(initialRarity: Rarity): SpiritOrbRig {
   const crackMesh = new THREE.Mesh(crackGeo, crackMat);
   group.add(crackMesh);
 
+  const applyModeOpacities = () => {
+    if (currentMode === 'comet') {
+      coreMat.uniforms.uOpacity.value = 1.0 * masterOpacity;
+      flareMat.uniforms.uOpacity.value = 0.98 * masterOpacity;
+      shellMat.uniforms.uOpacity.value = 0.0;
+      coreBillboard.scale.setScalar(1.05);
+      flareBillboard.scale.set(1.1, 1.0, 1.0);
+    } else {
+      coreMat.uniforms.uOpacity.value = 0.88 * masterOpacity;
+      flareMat.uniforms.uOpacity.value = 0.72 * masterOpacity;
+      shellMat.uniforms.uOpacity.value = 0.92 * masterOpacity;
+      coreBillboard.scale.setScalar(0.88);
+      flareBillboard.scale.set(0.85, 0.85, 1.0);
+    }
+  };
+  applyModeOpacities();
+
+  const setMode = (mode: 'comet' | 'orb') => {
+    currentMode = mode;
+    applyModeOpacities();
+  };
+
+  const setOpacity = (opacity: number) => {
+    masterOpacity = Math.max(0, Math.min(1, opacity));
+    applyModeOpacities();
+  };
+
   const setRarity = (rarity: Rarity, boost = 1.0) => {
     const next = RARITY_HDR_PALETTE[rarity];
-    coreMat.color.copy(next.core).multiplyScalar(boost);
+    coreMat.uniforms.uCoreColor.value.copy(next.core).multiplyScalar(boost);
+    coreMat.uniforms.uRimColor.value.copy(next.rim).multiplyScalar(boost);
+    flareMat.uniforms.uColor.value.copy(next.core).multiplyScalar(boost);
     shellMat.uniforms.uRimColor.value.copy(next.rim).multiplyScalar(boost);
     shellMat.uniforms.uCoreColor.value.copy(next.core).multiplyScalar(boost);
-    haloMat.color.copy(next.core).multiplyScalar(boost);
-    haloMat.opacity = rarity === 'N' ? 0.25 : rarity === 'R' ? 0.55 : 0.95;
   };
 
   const setCrackProgress = (progress: number) => {
     crackMat.uniforms.uCrack.value = Math.max(0, Math.min(1, progress));
   };
 
-  const update = (elapsed: number) => {
+  const update = (elapsed: number, camera?: THREE.Camera) => {
+    coreMat.uniforms.uTime.value = elapsed;
+    flareMat.uniforms.uTime.value = elapsed;
     shellMat.uniforms.uTime.value = elapsed;
     crackMat.uniforms.uTime.value = elapsed;
-    haloRing.rotation.z = elapsed * 2.4;
-    brassMesh.rotation.z = -elapsed * 0.9;
+    if (camera) {
+      coreBillboard.quaternion.copy(camera.quaternion);
+      flareBillboard.quaternion.copy(camera.quaternion);
+    }
   };
 
-  return { group, coreMat, shellMat, haloRing, haloMat, crackMat, setRarity, setCrackProgress, update };
+  return { group, coreMat, flareMat, shellMat, crackMat, setMode, setRarity, setCrackProgress, setOpacity, update };
+}
+
+/**
+ * Rotating Volumetric HDR Sunburst God-Ray Halo behind a 3D burst-open floating cosmetic item.
+ * Gives full AAA showcase presence with ZERO ugly HTML modal box!
+ */
+export function createShowcaseSunburstMaterial(rarity: Rarity): THREE.ShaderMaterial {
+  const pal = RARITY_HDR_PALETTE[rarity];
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uCoreColor: { value: pal.core.clone() },
+      uRimColor: { value: pal.rim.clone() },
+      uOpacity: { value: 0.0 },
+      uFocusBoost: { value: 1.0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uCoreColor;
+      uniform vec3 uRimColor;
+      uniform float uOpacity;
+      uniform float uFocusBoost;
+      varying vec2 vUv;
+
+      void main() {
+        if (uOpacity <= 0.01) discard;
+        vec2 p = (vUv - 0.5) * 2.0;
+        float r = length(p);
+        float a = atan(p.y, p.x);
+
+        // Dual counter-rotating volumetric god rays
+        float rays1 = pow(0.5 + 0.5 * sin(a * 10.0 + uTime * 0.9), 3.0);
+        float rays2 = pow(0.5 + 0.5 * sin(a * 16.0 - uTime * 1.4), 4.0);
+        float radial = smoothstep(1.0, 0.08, r);
+        float innerGlow = exp(-r * r * 3.8);
+
+        // Subtle luminous ring frame (soft ethereal energy, not hard stroke)
+        float ring = exp(-pow((r - 0.62) * 14.0, 2.0)) * 0.45;
+
+        float intensity = (innerGlow * 0.92 + (rays1 * 0.48 + rays2 * 0.34) * radial + ring) * uFocusBoost;
+        vec3 col = mix(uRimColor * 0.85, uCoreColor * 1.15, innerGlow * 0.75 + rays1 * 0.25);
+        float alpha = clamp(intensity * radial * uOpacity, 0.0, 0.95);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+}
+
+/**
+ * Grounded Contact Shadow + Warm Lantern Cobblestone Bounce Pool (for anchoring the Gacha Machine & Bobo).
+ */
+export function createContactShadowTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const c = size / 2;
+  ctx.clearRect(0, 0, size, size);
+  const grad = ctx.createRadialGradient(c, c, 4, c, c, c);
+  grad.addColorStop(0.0, 'rgba(24, 12, 6, 0.86)');
+  grad.addColorStop(0.45, 'rgba(32, 16, 8, 0.58)');
+  grad.addColorStop(0.78, 'rgba(42, 22, 10, 0.18)');
+  grad.addColorStop(1.0, 'rgba(42, 22, 10, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Handcrafted Dark-Walnut Miniature Pedestal Texture with warm woodgrain & carved brass border.
+ */
+export function createWalnutPedestalTexture(): THREE.CanvasTexture {
+  const w = 256;
+  const h = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  const bg = ctx.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0, '#5E3B24');
+  bg.addColorStop(0.25, '#4A2B18');
+  bg.addColorStop(0.82, '#351D10');
+  bg.addColorStop(1, '#261309');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  // Fine dark woodgrain fibers
+  ctx.strokeStyle = 'rgba(24, 10, 4, 0.28)';
+  ctx.lineWidth = 1.5;
+  for (let y = 6; y < h; y += 7) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.bezierCurveTo(w * 0.3, y + Math.sin(y) * 3, w * 0.7, y - Math.cos(y) * 3, w, y);
+    ctx.stroke();
+  }
+
+  // Carved warm brass inlay border along top & bottom bevel
+  ctx.fillStyle = '#D99B38';
+  ctx.fillRect(0, 4, w, 5);
+  ctx.fillStyle = '#F6CE72';
+  ctx.fillRect(0, 4, w, 2);
+  ctx.fillStyle = '#9E6B24';
+  ctx.fillRect(0, h - 9, w, 4);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 /**
@@ -759,7 +989,7 @@ export function createBranchingLightningRig(): THREE.Group {
 export interface QuarksVfxBank {
   batchedRenderer: BatchedRenderer;
   setChargeIntensity: (charge: number, origin: THREE.Vector3) => void;
-  burstAt: (origin: THREE.Vector3, rarity: Rarity, count?: number, speed?: number) => void;
+  burstAt: (origin: THREE.Vector3, rarity: Rarity, count?: number, speed?: number, sizeScale?: number) => void;
   update: (dt: number) => void;
   dispose: () => void;
 }
@@ -849,7 +1079,7 @@ export function createQuarksVfxBank(scene: THREE.Scene): QuarksVfxBank {
   const activeBursts: ParticleSystem[] = [];
   const burstMaterials: THREE.Material[] = [];
 
-  const burstAt = (origin: THREE.Vector3, rarity: Rarity, count = 48, speed = 5.2) => {
+  const burstAt = (origin: THREE.Vector3, rarity: Rarity, count = 48, speed = 5.2, sizeScale = 1.0) => {
     const pal = RARITY_HDR_PALETTE[rarity];
     const bMat = makeParticleMat();
     burstMaterials.push(bMat);
@@ -860,7 +1090,7 @@ export function createQuarksVfxBank(scene: THREE.Scene): QuarksVfxBank {
       autoDestroy: false,
       startLife: new IntervalValue(0.75, 1.45),
       startSpeed: new IntervalValue(speed * 0.45, speed * 1.15),
-      startSize: new IntervalValue(0.14, 0.42),
+      startSize: new IntervalValue(0.12 * sizeScale, 0.34 * sizeScale),
       startColor: new ColorRange(
         new Vector4(pal.core.r, pal.core.g, pal.core.b, 1.0),
         new Vector4(2.4, 2.2, 1.8, 0.95),

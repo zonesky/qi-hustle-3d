@@ -11,10 +11,13 @@ import {
   createBaguaMandalaRig,
   createBranchingLightningRig,
   createCometTrailRig,
+  createContactShadowTexture,
   createQuarksVfxBank,
+  createShowcaseSunburstMaterial,
   createSpiritOrbRig,
   createSpiritWaterPondMaterial,
   createVolumetricPillarMaterial,
+  createWalnutPedestalTexture,
   type BaguaMandalaRig,
   type CometTrailRig,
   type QuarksVfxBank,
@@ -40,6 +43,14 @@ export interface GachaCameoCutIn {
   line: string;
 }
 
+export interface GachaShowcaseAnchor {
+  index: number;
+  x: number;
+  y: number;
+  sizePx: number;
+  revealed: boolean;
+}
+
 export interface GachaTheaterCallbacks {
   onPhaseChange?: (phase: GachaTheaterPhase) => void;
   onSubtitleChange?: (subtitle: { speaker: string | null; text: string } | null) => void;
@@ -47,7 +58,23 @@ export interface GachaTheaterCallbacks {
   onFlashChange?: (opacity: number) => void;
   onChargeChange?: (info: { charge: number; isPulling: boolean; hint: string | null }) => void;
   onCameoCutIn?: (cutIn: GachaCameoCutIn | null) => void;
+  onShowcaseAnchorsChange?: (anchors: GachaShowcaseAnchor[]) => void;
   onSettled?: (info: { skipped: boolean }) => void;
+}
+
+interface ShowcaseItemRuntime {
+  index: number;
+  rarity: Rarity;
+  group: THREE.Group;
+  sunburstMesh: THREE.Mesh;
+  sunburstMat: THREE.ShaderMaterial;
+  itemMesh: THREE.Mesh;
+  itemMat: THREE.MeshBasicMaterial;
+  basePos: THREE.Vector3;
+  revealed: boolean;
+  revealAnim: number; // 0 -> 1 spring scale pop
+  revealDelay: number;
+  burstFired: boolean;
 }
 
 interface OrbSlotRuntime {
@@ -78,23 +105,34 @@ export class GachaTheaterController {
   private quarksVfx: QuarksVfxBank;
   private timeline: GachaTimeline | null = null;
 
-  // 3 Real High-Craft Cinema Backdrop Acts (zero primitive flat-color slop!)
+  // 3 Real High-Craft Cinema Backdrop Acts + Permanent Seamless Sky Dome (zero black void!)
   private alleyGroup = new THREE.Group();
   private skyGroup = new THREE.Group();
   private pondGroup = new THREE.Group();
+  private showcaseGroup = new THREE.Group();
 
+  private skyDomeMat!: THREE.MeshBasicMaterial;
+  private skyDomeMesh!: THREE.Mesh;
   private alleyBgMat!: THREE.MeshBasicMaterial;
   private skyBgMat!: THREE.MeshBasicMaterial;
   private pondBgMat!: THREE.MeshBasicMaterial;
   private machineGroup!: THREE.Group;
+  private machineBaseY = -0.34;
+  private boboBaseY = -0.44;
   private machineGlowMat!: THREE.MeshBasicMaterial;
   private dialHaloMesh!: THREE.Mesh;
   private boboGroup!: THREE.Group;
+  private boboShadowMesh!: THREE.Mesh;
   private waterMat!: THREE.ShaderMaterial;
   private baguaRig!: BaguaMandalaRig;
   private lightningGroup!: THREE.Group;
 
   private orbRuntimes: OrbSlotRuntime[] = [];
+  private showcaseRuntimes: ShowcaseItemRuntime[] = [];
+  private focusedShowcaseIndex: number | null = null;
+  private showcaseActive = false;
+  private showcaseElapsed = 0;
+  private lastAnchorEmitKey = '';
   private preloadedImages: HTMLImageElement[] = [];
 
   private phase: GachaTheaterPhase = 'idle';
@@ -165,6 +203,7 @@ export class GachaTheaterController {
     this.buildCinemaStages();
     this.quarksVfx = createQuarksVfxBank(this.scene);
     this.prepareOrbRuntimes();
+    this.prepareShowcaseRuntimes();
     this.preloadSettlementAssets();
     gachaSfx.beginTheater();
 
@@ -232,16 +271,86 @@ export class GachaTheaterController {
     rimLight.position.set(0, 2.2, 2.5);
     this.scene.add(ambient, keyLight, rimLight);
 
-    // ===== ACT 0: Real Twilight Miniature Taiwanese Alley (alley_bg_empty.webp) =====
+    // ===== PERMANENT FULL-SPHERE STARRY SKY DOME (Zero black void at ANY pitch or aspect!) =====
+    this.skyDomeMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0x9fb2d8),
+      side: THREE.BackSide,
+      depthWrite: false,
+    });
+    loadPathTexture('/assets/papercraft/diorama/gacha_sky_nebula.jpg', (tex) => {
+      if (this.disposed) return;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      this.skyDomeMat.map = tex;
+      this.skyDomeMat.needsUpdate = true;
+    });
+    this.skyDomeMesh = new THREE.Mesh(new THREE.SphereGeometry(48, 36, 24), this.skyDomeMat);
+    this.skyDomeMesh.rotation.y = Math.PI * 0.5;
+    this.skyDomeMesh.renderOrder = -10;
+    this.scene.add(this.skyDomeMesh);
+
+    // ===== ACT 0: Grounded Twilight Miniature Taiwanese Alley (alley_bg_empty.webp) =====
     const alleyBg = this.createBackdropPlane(
       '/assets/papercraft/diorama/alley_bg_empty.webp',
-      24,
-      13.5,
+      28,
+      15.75,
       -5.5,
       1,
     );
+    alleyBg.mesh.position.set(0, 1.55, -5.5);
     this.alleyBgMat = alleyBg.mat;
     this.alleyGroup.add(alleyBg.mesh);
+
+    // Grounded Contact Shadows & Warm Lantern Cobblestone Bounce Pool (y = -0.40 cobblestone plane!)
+    const shadowTex = createContactShadowTexture();
+    const machineShadowMat = new THREE.MeshBasicMaterial({
+      map: shadowTex,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+    });
+    const machineShadow = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 1.2), machineShadowMat);
+    machineShadow.rotation.x = -Math.PI / 2;
+    machineShadow.position.set(0, -0.42, 1.65);
+    this.alleyGroup.add(machineShadow);
+
+    const boboShadowMat = new THREE.MeshBasicMaterial({
+      map: shadowTex,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+    });
+    this.boboShadowMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 0.44), boboShadowMat);
+    this.boboShadowMesh.rotation.x = -Math.PI / 2;
+    this.boboShadowMesh.position.set(-1.55, -0.32, 1.82);
+    this.alleyGroup.add(this.boboShadowMesh);
+
+    // Handcrafted Dark-Walnut & Brass Tea-Stall Display Pedestal anchoring the Gacha Machine flush to the cobblestones
+    const walnutTex = createWalnutPedestalTexture();
+    walnutTex.wrapS = THREE.RepeatWrapping;
+    walnutTex.repeat.set(3, 1);
+    const pedestalMat = new THREE.MeshStandardMaterial({
+      map: walnutTex,
+      roughness: 0.58,
+      metalness: 0.18,
+    });
+    const pedestalGeo = new THREE.CylinderGeometry(0.92, 1.08, 0.24, 16);
+    const pedestalMesh = new THREE.Mesh(pedestalGeo, pedestalMat);
+    pedestalMesh.position.set(0, -0.29, 1.65);
+    this.alleyGroup.add(pedestalMesh);
+
+    const plinthTopShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.55, 0.72),
+      new THREE.MeshBasicMaterial({
+        map: shadowTex,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      }),
+    );
+    plinthTopShadow.rotation.x = -Math.PI / 2;
+    plinthTopShadow.position.set(0, -0.165, 1.65);
+    this.alleyGroup.add(plinthTopShadow);
 
     // HDR Golden Aura behind gacha machine (swells as player drags lever 0 -> 1!)
     const auraCanvas = document.createElement('canvas');
@@ -257,6 +366,21 @@ export class GachaTheaterController {
     const auraTex = new THREE.CanvasTexture(auraCanvas);
     auraTex.colorSpace = THREE.SRGBColorSpace;
 
+    // Warm lantern ground bounce pool around pedestal
+    const groundGlowMat = new THREE.MeshBasicMaterial({
+      map: auraTex,
+      color: new THREE.Color(1.15, 0.65, 0.22),
+      transparent: true,
+      opacity: 0.42,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const groundGlow = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.8), groundGlowMat);
+    groundGlow.rotation.x = -Math.PI / 2;
+    groundGlow.position.set(0, -0.35, 1.65);
+    this.alleyGroup.add(groundGlow);
+
     this.machineGlowMat = new THREE.MeshBasicMaterial({
       map: auraTex,
       color: new THREE.Color(1.4, 1.0, 0.45),
@@ -267,17 +391,17 @@ export class GachaTheaterController {
       toneMapped: false,
     });
     const auraPlane = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 3.6), this.machineGlowMat);
-    auraPlane.position.set(0, 1.35, 1.2);
+    auraPlane.position.set(0, 1.18, 1.2);
     this.alleyGroup.add(auraPlane);
 
-    // Real 3D Papercraft Gacha Machine centerpiece
+    // Real 3D Papercraft Gacha Machine seated solidly on top of walnut pedestal
     this.machineGroup = this.createIllustratedStandee(
       '/assets/papercraft/diorama/prop_gacha_machine.webp',
-      2.25,
-      2.75,
+      2.22,
+      2.72,
     );
     this.machineGroup.name = 'gacha_machine_hit';
-    this.machineGroup.position.set(0, 0.05, 1.65);
+    this.machineGroup.position.set(0, this.machineBaseY, 1.65);
 
     // Glowing HDR brass dial halo centered right on the machine's physical brass crank
     const dialHaloGeo = new THREE.RingGeometry(0.24, 0.285, 36);
@@ -290,28 +414,29 @@ export class GachaTheaterController {
       toneMapped: false,
     });
     this.dialHaloMesh = new THREE.Mesh(dialHaloGeo, dialHaloMat);
-    this.dialHaloMesh.position.set(0, 0.92, 0.06);
+    this.dialHaloMesh.position.set(0, 0.91, 0.06);
     this.machineGroup.add(this.dialHaloMesh);
     this.alleyGroup.add(this.machineGroup);
 
-    // Bobo cheering standee beside machine
+    // Bobo cheering standee standing squarely on alley cobblestones beside machine
     this.boboGroup = this.createIllustratedStandee(
       '/assets/papercraft/standees/standee_bobo.webp',
-      1.45,
-      1.85,
+      1.48,
+      1.88,
     );
-    this.boboGroup.position.set(-1.55, 0.02, 1.8);
+    this.boboGroup.position.set(-1.55, this.boboBaseY, 1.82);
     this.alleyGroup.add(this.boboGroup);
     this.scene.add(this.alleyGroup);
 
-    // ===== ACT 1: Shinkai x Genshin x Jiufen Starry Wish Sky (gacha_sky_nebula.jpg) =====
+    // ===== ACT 1: Shinkai x Genshin x Jiufen Starry Wish Sky (oversized hero backdrop over Sky Dome) =====
     const skyBg = this.createBackdropPlane(
       '/assets/papercraft/diorama/gacha_sky_nebula.jpg',
-      30,
-      16.8,
-      -8.5,
+      38,
+      21.4,
+      -10.5,
       0,
     );
+    skyBg.mesh.position.set(0, 1.6, -10.5);
     this.skyBgMat = skyBg.mat;
     this.skyGroup.add(skyBg.mesh);
     this.skyGroup.visible = false;
@@ -320,11 +445,12 @@ export class GachaTheaterController {
     // ===== ACT 2 & 3: Starlit Spirit Tea Pond Sanctuary + Custom GLSL Reflective Water Pond =====
     const pondBg = this.createBackdropPlane(
       '/assets/papercraft/diorama/gacha_pond_sanctuary.webp',
-      26,
-      14.6,
+      29,
+      16.3,
       -9.5,
       0,
     );
+    pondBg.mesh.position.set(0, 1.45, -9.5);
     this.pondBgMat = pondBg.mat;
     this.pondGroup.add(pondBg.mesh);
 
@@ -349,6 +475,107 @@ export class GachaTheaterController {
 
     this.pondGroup.visible = false;
     this.scene.add(this.pondGroup);
+
+    this.showcaseGroup.visible = false;
+    this.scene.add(this.showcaseGroup);
+  }
+
+  private prepareShowcaseRuntimes(): void {
+    const count = this.plan.records.length;
+    const isSingle = count === 1;
+
+    for (let i = 0; i < count; i++) {
+      const rec = this.plan.records[i];
+      const item = COSMETIC_ITEMS_BY_ID[rec.itemId];
+      const group = new THREE.Group();
+      group.visible = false;
+
+      // Rotating Volumetric HDR Sunburst Halo behind floating cosmetic
+      const sunburstMat = createShowcaseSunburstMaterial(rec.rarity);
+      const haloSize = isSingle ? 4.35 : 2.15;
+      const sunburstMesh = new THREE.Mesh(new THREE.PlaneGeometry(haloSize, haloSize), sunburstMat);
+      sunburstMesh.position.z = -0.08;
+      group.add(sunburstMesh);
+
+      // Full-Artwork Floating 3D Cosmetic Item (crisp sRGB, toneMapped so colors stay true!)
+      const itemMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 1,
+        alphaTest: 0.02,
+        side: THREE.DoubleSide,
+      });
+      if (item?.assetPath) {
+        loadPathTexture(item.assetPath, (tex) => {
+          if (this.disposed) return;
+          itemMat.map = tex;
+          itemMat.needsUpdate = true;
+        });
+      }
+      const itemSize = isSingle ? 2.25 : 1.08;
+      const itemMesh = new THREE.Mesh(new THREE.PlaneGeometry(itemSize, itemSize), itemMat);
+      itemMesh.position.z = 0.04;
+      group.add(itemMesh);
+
+      this.showcaseGroup.add(group);
+      this.showcaseRuntimes.push({
+        index: i,
+        rarity: rec.rarity,
+        group,
+        sunburstMesh,
+        sunburstMat,
+        itemMesh,
+        itemMat,
+        basePos: new THREE.Vector3(),
+        revealed: false,
+        revealAnim: 0,
+        revealDelay: isSingle ? 0 : i * 0.036,
+        burstFired: false,
+      });
+    }
+  }
+
+  private layoutShowcasePositions(): void {
+    const count = this.showcaseRuntimes.length;
+    if (count === 0) return;
+    const portrait = this.viewportW / this.viewportH < 0.85;
+    const isSingle = count === 1;
+
+    if (isSingle) {
+      const rt = this.showcaseRuntimes[0];
+      rt.basePos.set(0, portrait ? 1.72 : 1.65, -1.35);
+      rt.group.position.copy(rt.basePos);
+      return;
+    }
+
+    for (let i = 0; i < count; i++) {
+      const rt = this.showcaseRuntimes[i];
+      if (portrait) {
+        // Mobile 5 rows x 2 columns floating cleanly in open pond night sky
+        const col = i % 2;
+        const row = Math.floor(i / 2);
+        const x = col === 0 ? -0.94 : 0.94;
+        const y = 3.12 - row * 0.84;
+        rt.basePos.set(x, y, -1.35);
+        rt.itemMesh.scale.setScalar(0.8);
+        rt.sunburstMesh.scale.setScalar(0.75);
+      } else {
+        // Desktop 2 rows x 5 columns floating gracefully above the shimmering Starlit Pond
+        const col = i % 5;
+        const row = Math.floor(i / 5);
+        const x = (col - 2) * 1.46;
+        const y = row === 0 ? 2.48 : 0.94;
+        const z = -1.35 + Math.abs(col - 2) * 0.08;
+        rt.basePos.set(x, y, z);
+        rt.itemMesh.scale.setScalar(1.0);
+        rt.sunburstMesh.scale.setScalar(1.0);
+      }
+      rt.group.position.copy(rt.basePos);
+    }
+  }
+
+  public focusShowcaseSlot(index: number | null): void {
+    this.focusedShowcaseIndex = index;
   }
 
   private prepareOrbRuntimes(): void {
@@ -440,16 +667,42 @@ export class GachaTheaterController {
   private applyIdleFraming(): void {
     const portrait = this.viewportW / this.viewportH < 0.85;
     this.camera.aspect = this.viewportW / this.viewportH;
-    this.camFovProxy.fov = portrait ? 56 : 42;
-    this.camera.fov = this.camFovProxy.fov;
-    this.camera.updateProjectionMatrix();
 
     if (this.phase === 'idle' || this.phase === 'charging') {
-      this.camPos.set(0, portrait ? 1.5 : 1.4, portrait ? 7.9 : 6.6);
-      this.camLook.set(portrait ? -0.22 : 0, 1.25, 0.5);
-      this.boboGroup.position.set(portrait ? -0.92 : -1.55, 0.02, portrait ? 1.85 : 1.8);
+      this.camFovProxy.fov = portrait ? 54 : 42;
+      this.camera.fov = this.camFovProxy.fov;
+      this.camera.updateProjectionMatrix();
+      this.camPos.set(0, portrait ? 1.28 : 1.18, portrait ? 7.6 : 6.4);
+      this.camLook.set(portrait ? -0.18 : 0, 0.92, 0.6);
+      const boboX = portrait ? -0.92 : -1.55;
+      const boboZ = portrait ? 1.85 : 1.82;
+      this.boboGroup.position.set(boboX, this.boboBaseY, boboZ);
       this.boboGroup.scale.setScalar(portrait ? 0.82 : 1.0);
+      if (this.boboShadowMesh) {
+        this.boboShadowMesh.position.set(boboX, -0.32, boboZ);
+      }
+    } else if (this.showcaseActive) {
+      this.applyShowcaseFraming();
+    } else {
+      this.camera.updateProjectionMatrix();
     }
+  }
+
+  private applyShowcaseFraming(): void {
+    const portrait = this.viewportW / this.viewportH < 0.85;
+    const isSingle = this.showcaseRuntimes.length === 1;
+    this.camFovProxy.fov = portrait ? 54 : 44;
+    this.camera.fov = this.camFovProxy.fov;
+    this.camera.updateProjectionMatrix();
+    if (isSingle) {
+      this.camPos.set(0, portrait ? 1.72 : 1.65, portrait ? 5.6 : 4.5);
+      this.camLook.set(0, portrait ? 1.48 : 1.45, -1.35);
+    } else {
+      this.camPos.set(0, portrait ? 1.68 : 1.78, portrait ? 6.5 : 5.35);
+      this.camLook.set(0, portrait ? 1.48 : 1.52, -1.35);
+    }
+    this.layoutShowcasePositions();
+    this.lastAnchorEmitKey = '';
   }
 
   private emitPhase(next: GachaTheaterPhase): void {
@@ -702,13 +955,14 @@ export class GachaTheaterController {
     tl.fromTo(this.fxProxy, 0.35, { chromatic: 0.011 }, { chromatic: 0, ease: 'power3Out' }, 0);
     tl.fromTo(this.fxProxy, 0.45, { bloom: 1.85 }, { bloom: 0.85, ease: 'power2Out' }, 0);
 
-    // Machine jumps & recoils, camera tilts UP toward the eaves
-    tl.to(this.machineGroup.position, 0.12, { y: 0.32, ease: 'power2Out' }, 0);
-    tl.to(this.machineGroup.position, 0.25, { y: 0.05, ease: 'backOut' }, 0.12);
-    tl.to(this.boboGroup.position, 0.18, { y: 0.52, ease: 'power2Out' }, 0.06);
-    tl.to(this.boboGroup.position, 0.24, { y: 0.02, ease: 'power2Out' }, 0.24);
-    tl.to(this.camLook, 0.48, { y: 5.5, z: -2.0, ease: 'power3Out' }, 0.08);
-    tl.to(this.fxProxy, 0.35, { alleyOpacity: 0, ease: 'power2Out' }, 0.28);
+    // Machine jumps & recoils on its walnut pedestal, camera smoothly glides forward & tilts gently into the permanent Starry Sky Dome (ZERO black edge!)
+    tl.to(this.machineGroup.position, 0.12, { y: this.machineBaseY + 0.22, ease: 'power2Out' }, 0);
+    tl.to(this.machineGroup.position, 0.25, { y: this.machineBaseY, ease: 'backOut' }, 0.12);
+    tl.to(this.boboGroup.position, 0.18, { y: this.boboBaseY + 0.42, ease: 'power2Out' }, 0.06);
+    tl.to(this.boboGroup.position, 0.24, { y: this.boboBaseY, ease: 'power2Out' }, 0.24);
+    tl.to(this.camPos, 0.5, { y: 1.55, z: 5.1, ease: 'power2Out' }, 0.06);
+    tl.to(this.camLook, 0.5, { y: 2.35, z: -2.0, ease: 'power2Out' }, 0.06);
+    tl.to(this.fxProxy, 0.42, { alleyOpacity: 0, ease: 'power2Out' }, 0.12);
 
     // =========================================================================
     // ACT 1B (0.50s – 2.35s): Genshin-Style Starry Sky Comet Sweep & Mid-Flight Color Shift
@@ -723,9 +977,10 @@ export class GachaTheaterController {
       this.camFovProxy.fov = portrait ? 54 : 44;
 
       for (const rt of this.orbRuntimes) {
-        rt.orb.setRarity('R', 1.15);
+        rt.orb.setMode('comet');
+        rt.orb.setRarity('R', 1.2);
         rt.orb.group.position.copy(rt.arcStart);
-        rt.orb.group.scale.setScalar(isTen ? 0.65 : 0.95);
+        rt.orb.group.scale.setScalar(isTen ? 0.68 : 1.05);
         rt.orb.group.visible = true;
         rt.trail.reset(rt.arcStart);
         rt.trail.setColor(RARITY_HDR_PALETTE.R.trail);
@@ -831,6 +1086,7 @@ export class GachaTheaterController {
         rt.trailActive = false;
         rt.trail.setOpacity(0);
         rt.trail.mesh.visible = false;
+        rt.orb.setMode('orb');
         rt.orb.setRarity(rt.slot.initialPillarRarity, 1.15);
         rt.orb.group.position.set(rt.pondPos.x, -0.45, rt.pondPos.z);
         rt.orb.group.scale.setScalar(isTen ? 0.72 : 1.18);
@@ -1127,8 +1383,114 @@ export class GachaTheaterController {
     this.callbacks.onCameoCutIn?.(null);
     this.callbacks.onSubtitleChange?.(null);
     this.callbacks.onFlashChange?.(0);
+
+    // Activate live 3D Diegetic Burst-Open Floating Item Showcase right over the Starlit Spirit Pond!
+    this.enterShowcaseStage(skipped);
+
     this.emitPhase('settled');
     this.callbacks.onSettled?.({ skipped });
+  }
+
+  private enterShowcaseStage(instant: boolean): void {
+    this.showcaseActive = true;
+    this.showcaseElapsed = 0;
+    this.alleyGroup.visible = false;
+    this.skyGroup.visible = false;
+    this.pondGroup.visible = true;
+    this.showcaseGroup.visible = true;
+    this.lightningGroup.visible = false;
+
+    this.fxProxy.alleyOpacity = 0;
+    this.fxProxy.skyOpacity = 0;
+    this.fxProxy.pondOpacity = 1;
+    this.fxProxy.waterGlow = this.plan.maxRarity === 'SSR' ? 1.1 : 0.75;
+    this.fxProxy.baguaOpacity = this.plan.maxRarity === 'SSR' ? 0.85 : this.plan.maxRarity === 'SR' ? 0.45 : 0.25;
+    this.fxProxy.bloom = 0.78;
+    this.fxProxy.chromatic = 0;
+    this.fxProxy.vignette = 0.28;
+    const maxPal = RARITY_HDR_PALETTE[this.plan.maxRarity];
+    this.waterColorProxy.r = maxPal.rim.r;
+    this.waterColorProxy.g = maxPal.rim.g;
+    this.waterColorProxy.b = maxPal.rim.b;
+    this.baguaRig.group.scale.setScalar(1.05);
+
+    // Hide flying orbs, trails, and tall pillars so the burst-open floating items own the sky!
+    for (const rt of this.orbRuntimes) {
+      rt.orb.group.visible = false;
+      rt.trailActive = false;
+      rt.trail.setOpacity(0);
+      rt.trail.mesh.visible = false;
+      rt.pillarState.opacity = 0;
+      rt.pillarMesh.visible = false;
+    }
+
+    this.applyShowcaseFraming();
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camLook);
+    this.camera.updateMatrixWorld();
+
+    // Auto-focus the highest rarity item so its name/quote is immediately displayed cleanly
+    let bestIdx = 0;
+    const order: Record<Rarity, number> = { N: 0, R: 1, SR: 2, SSR: 3 };
+    for (let i = 1; i < this.showcaseRuntimes.length; i++) {
+      if (order[this.showcaseRuntimes[i].rarity] > order[this.showcaseRuntimes[bestIdx].rarity]) {
+        bestIdx = i;
+      }
+    }
+    this.focusedShowcaseIndex = bestIdx;
+
+    for (const srt of this.showcaseRuntimes) {
+      srt.group.visible = true;
+      if (instant || this.reducedMotion) {
+        srt.revealed = true;
+        srt.revealAnim = 1;
+        srt.burstFired = true;
+        srt.group.scale.setScalar(1);
+        srt.sunburstMat.uniforms.uOpacity.value = srt.rarity === 'SSR' ? 0.95 : srt.rarity === 'SR' ? 0.8 : 0.62;
+      } else {
+        srt.revealed = false;
+        srt.revealAnim = 0;
+        srt.burstFired = false;
+        srt.group.scale.setScalar(0.01);
+        srt.sunburstMat.uniforms.uOpacity.value = 0;
+      }
+    }
+
+    if (instant || this.reducedMotion) {
+      this.quarksVfx.burstAt(new THREE.Vector3(0, 1.55, -1.65), this.plan.maxRarity, 32, 3.8, 0.45);
+    }
+
+    this.emitShowcaseAnchors(true);
+  }
+
+  private emitShowcaseAnchors(force = false): void {
+    if (!this.showcaseActive || !this.callbacks.onShowcaseAnchorsChange) return;
+    const anchors: GachaShowcaseAnchor[] = [];
+    const proj = new THREE.Vector3();
+    const isSingle = this.showcaseRuntimes.length === 1;
+    const portrait = this.viewportW / this.viewportH < 0.85;
+    const approxPx = isSingle
+      ? Math.round(Math.min(this.viewportW, this.viewportH) * (portrait ? 0.44 : 0.36))
+      : Math.round(Math.min(this.viewportW, this.viewportH) * (portrait ? 0.24 : 0.19));
+
+    for (const srt of this.showcaseRuntimes) {
+      proj.copy(srt.basePos).project(this.camera);
+      const sx = (proj.x * 0.5 + 0.5) * this.viewportW;
+      const sy = (-proj.y * 0.5 + 0.5) * this.viewportH;
+      anchors.push({
+        index: srt.index,
+        x: Math.round(sx),
+        y: Math.round(sy),
+        sizePx: approxPx,
+        revealed: srt.revealed,
+      });
+    }
+
+    const key = anchors.map((a) => `${a.x},${a.y},${a.sizePx},${a.revealed ? 1 : 0}`).join('|');
+    if (force || key !== this.lastAnchorEmitKey) {
+      this.lastAnchorEmitKey = key;
+      this.callbacks.onShowcaseAnchorsChange(anchors);
+    }
   }
 
   public skip(): void {
@@ -1198,17 +1560,15 @@ export class GachaTheaterController {
 
     this.timeline?.advance(safeDt);
 
-    // ===== Per-frame visual polish =====
+    // ===== Per-frame visual polish (ZERO mouse camera drift!) =====
     if (this.phase === 'idle' || this.phase === 'charging') {
-      const px = this.reducedMotion ? 0 : this.pointerNdc.x * 0.28;
-      const py = this.reducedMotion ? 0 : this.pointerNdc.y * 0.14;
-      const zoomIn = this.charge * 0.65;
-      const rattleX = this.charge > 0.05 && !this.reducedMotion ? (Math.random() - 0.5) * 0.09 * this.charge : 0;
-      const rattleY = this.charge > 0.05 && !this.reducedMotion ? (Math.random() - 0.5) * 0.06 * this.charge : 0;
+      const zoomIn = this.charge * 0.58;
+      const rattleX = this.charge > 0.05 && !this.reducedMotion ? (Math.random() - 0.5) * 0.08 * this.charge : 0;
+      const rattleY = this.charge > 0.05 && !this.reducedMotion ? (Math.random() - 0.5) * 0.05 * this.charge : 0;
 
       this.machineGroup.position.x = rattleX;
-      this.machineGroup.position.y = 0.05 + Math.abs(rattleY);
-      this.machineGroup.rotation.z = rattleX * 1.1;
+      this.machineGroup.position.y = this.machineBaseY + Math.abs(rattleY);
+      this.machineGroup.rotation.z = rattleX * 1.05;
 
       // HDR aura & dial halo intensify smoothly with lever charge!
       this.machineGlowMat.opacity = 0.3 + this.charge * 0.7;
@@ -1218,12 +1578,13 @@ export class GachaTheaterController {
       this.dialHaloMesh.rotation.z = -this.charge * Math.PI * 2.5;
 
       this.boboGroup.position.y = this.reducedMotion
-        ? 0.02
-        : 0.02 + Math.abs(Math.sin(this.elapsed * (2.6 + this.charge * 5.0))) * (0.07 + this.charge * 0.12);
+        ? this.boboBaseY
+        : this.boboBaseY + Math.abs(Math.sin(this.elapsed * (2.6 + this.charge * 5.0))) * (0.055 + this.charge * 0.09);
 
-      this.quarksVfx.setChargeIntensity(this.charge, new THREE.Vector3(0, 1.3, 1.7));
+      this.quarksVfx.setChargeIntensity(this.charge, new THREE.Vector3(0, 1.15, 1.7));
 
-      this.camera.position.set(this.camPos.x + px, this.camPos.y + py, this.camPos.z - zoomIn);
+      // Rock-steady cinematic framing (no jarring mouse parallax!)
+      this.camera.position.set(this.camPos.x, this.camPos.y, this.camPos.z - zoomIn);
       this.camera.lookAt(this.camLook);
       this.fxProxy.bloom = 0.68 + this.charge * 0.65;
     } else {
@@ -1245,6 +1606,9 @@ export class GachaTheaterController {
       this.camera.updateProjectionMatrix();
     }
 
+    // Keep permanent sky dome softly twinkling with slow nebula rotation
+    this.skyDomeMesh.rotation.y += safeDt * 0.008;
+
     // Update backdrops & GLSL shaders
     this.alleyBgMat.opacity = this.fxProxy.alleyOpacity;
     this.skyBgMat.opacity = this.fxProxy.skyOpacity;
@@ -1264,9 +1628,9 @@ export class GachaTheaterController {
       this.baguaRig.update(safeDt);
     }
 
-    // Update sculptural Spirit Orbs, curved HDR Comet Trails, and Volumetric Pillars
+    // Update Cinema HDR Starfall Comets, curved HDR Trails, and Volumetric Pillars
     for (const rt of this.orbRuntimes) {
-      rt.orb.update(this.elapsed);
+      rt.orb.update(this.elapsed, this.camera);
       rt.trail.mat.uniforms.uTime.value = this.elapsed;
       if (rt.trailActive && rt.orb.group.visible) {
         rt.trail.pushPoint(rt.orb.group.position, this.plan.count > 1 ? 0.34 : 0.54);
@@ -1276,6 +1640,56 @@ export class GachaTheaterController {
       rt.pillarMesh.scale.y = rt.pillarState.heightScale;
       if (rt.orb.group.visible && (this.phase === 'fountain' || this.phase === 'climax' || this.phase === 'smash')) {
         rt.orb.group.position.y += Math.sin(this.elapsed * 3.4 + rt.slot.index) * 0.0025;
+      }
+    }
+
+    // Update Live 3D Burst-Open Floating Item Showcase (ZERO popout modal!)
+    if (this.showcaseActive) {
+      this.showcaseElapsed += safeDt;
+      let newlyRevealed = false;
+      const isSingle = this.showcaseRuntimes.length === 1;
+      for (const srt of this.showcaseRuntimes) {
+        if (!srt.burstFired && this.showcaseElapsed >= srt.revealDelay) {
+          srt.burstFired = true;
+          srt.revealed = true;
+          newlyRevealed = true;
+          this.quarksVfx.burstAt(
+            new THREE.Vector3(srt.basePos.x, srt.basePos.y, srt.basePos.z - 0.22),
+            srt.rarity,
+            isSingle ? 46 : srt.rarity === 'SSR' ? 24 : 12,
+            isSingle ? 4.8 : 2.8,
+            0.46,
+          );
+          if (isSingle || srt.index === 0 || srt.rarity === 'SSR') {
+            gachaSfx.playOrbCrack(srt.rarity);
+          }
+        }
+        if (srt.revealed) {
+          if (srt.revealAnim < 1) {
+            srt.revealAnim = Math.min(1, srt.revealAnim + safeDt * 3.4);
+          }
+          // Back-out spring pop scale on burst-open
+          const t = srt.revealAnim;
+          const backOut = 1 + 2.1 * Math.pow(t - 1, 3) + 1.1 * Math.pow(t - 1, 2);
+          const isFocused = !isSingle && this.focusedShowcaseIndex === srt.index;
+          const targetScale = isFocused ? 1.18 : 1.0;
+          srt.group.scale.setScalar(Math.max(0.01, backOut * targetScale));
+
+          // Gentle ethereal floating bob in 3D space over the Starlit Pond
+          const bobAmp = isSingle ? 0.08 : 0.045;
+          const bobY = this.reducedMotion ? 0 : Math.sin(this.elapsed * 2.2 + srt.index * 0.85) * bobAmp;
+          const focusZ = isFocused ? 0.35 : 0;
+          srt.group.position.set(srt.basePos.x, srt.basePos.y + bobY, srt.basePos.z + focusZ);
+          srt.group.quaternion.copy(this.camera.quaternion);
+
+          const baseHalo = srt.rarity === 'SSR' ? 0.96 : srt.rarity === 'SR' ? 0.82 : 0.62;
+          srt.sunburstMat.uniforms.uTime.value = this.elapsed + srt.index * 0.7;
+          srt.sunburstMat.uniforms.uOpacity.value = baseHalo * t;
+          srt.sunburstMat.uniforms.uFocusBoost.value = isFocused ? 1.38 : 1.0;
+        }
+      }
+      if (newlyRevealed) {
+        this.emitShowcaseAnchors(false);
       }
     }
 
