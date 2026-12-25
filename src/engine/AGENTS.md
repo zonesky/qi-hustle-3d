@@ -1,11 +1,11 @@
 # src/engine/AGENTS.md — 無頭遊戲引擎規範
 
-本目錄規則適用 `src/engine/*`（Agent B 專屬寫入邊界；跨型別契約需由 Agent A 修改 `src/types/*` 與 `src/data/*`）。必讀規格書：`docs/02_GAMEPLAY_ENGINE.md`，數值調參請載入 `qi-roguelike-balance` skill。
+本目錄規範適用 `src/engine/*`（純無頭遊戲邏輯核心）。系統藍圖見 `docs/ARCHITECTURE.md`；修改後必須執行 `npm run test:unit`（`npx tsx tools/run_unit_tests.ts`）確認全套無頭單元測試與 10,000 場競速模擬皆通過，非必要不得變動已驗證之平衡數值。
 
 ## 強制技術紅線
 
 1. **無頭引擎完全隔離**
-   - 嚴禁 `import` React、DOM API 或 `window`；必須可直接以 `npx tsx` 於 Node.js 獨立執行（含 `tools/balance_sim.ts` 模擬）。
+   - 嚴禁 `import` React、Three.js、DOM API 或 `window`；必須可直接以 `npx tsx` 於 Node.js 獨立執行。
    - **嚴禁使用 `Math.random()`**：所有隨機抽樣、掉落、生成與洗牌一律使用可序列化狀態的 `src/engine/prng.ts`。
 
 2. **可變不規則盤面（`VOID` Mask）**
