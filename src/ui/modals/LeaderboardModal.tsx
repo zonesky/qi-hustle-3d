@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { audioManager } from '../../audio';
+import { useModalStack } from '../kit';
 import {
   COSMETIC_ITEMS_BY_ID,
   LEADERBOARD_BAND_PLAQUES,
@@ -116,6 +117,8 @@ export function LeaderboardModal() {
     setActiveTab(defaultTab);
     setEditingName(false);
   }, [showLeaderboardModal, season.band, defaultTab]);
+
+  useModalStack('leaderboard', showLeaderboardModal, closeLeaderboardModal);
 
   // Fetch BoardSnapshot strictly via LeaderboardService async interface (§3 & §6.1)
   useEffect(() => {

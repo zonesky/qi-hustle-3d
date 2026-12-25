@@ -36,6 +36,7 @@ import {
   verifySeedCommitment,
 } from '../../engine';
 import { useGameStore } from '../../store/useGameStore';
+import { useModalStack } from '../kit';
 import type { DifficultyBand, RaceProgressPoint } from '../../types/race';
 
 const BAND_LABEL: Record<DifficultyBand, string> = {
@@ -158,6 +159,12 @@ export function RaceModal() {
   const dismissRaceResult = useGameStore((s) => s.dismissRaceResult);
 
   const weekendStatus = useMemo(() => getWeekendStatus(), [showRaceModal, racePhase]);
+
+  useModalStack(
+    'race-lobby',
+    showRaceModal && racePhase === 'idle' && !raceMatchPreview && !showRaceShop,
+    closeRaceLobby
+  );
   const activeSession = race.activeSession;
 
   // 1. Race Shop Drawer (during active race)

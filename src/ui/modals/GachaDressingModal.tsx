@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useModalStack } from '../kit';
 import {
   BookOpen,
   Calendar,
@@ -120,6 +121,12 @@ export function GachaDressingModal() {
       setShowDisclosure(false);
     }
   }, [showGachaDressing, gachaDefaultTab, gachaInitialPoolId]);
+
+  useModalStack(
+    'gacha-dressing',
+    showGachaDressing && !activeGachaTheater,
+    () => setShowGachaDressing(false)
+  );
 
   useEffect(() => {
     if (showGachaDressing && gachaWardrobeFocus) {

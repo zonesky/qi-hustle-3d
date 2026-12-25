@@ -13,6 +13,7 @@ import {
   getUpcomingWeekendSchedule,
 } from '../../engine';
 import { useGameStore } from '../../store/useGameStore';
+import { useModalStack } from '../kit';
 
 const FEATURED_AFFINITY_CHARACTERS = ['dandan', 'mimi', 'danny', 'ahong'] as const;
 
@@ -26,6 +27,8 @@ export function EventCodexModal() {
   const watchWeekendGossip = useGameStore((s) => s.watchWeekendGossip);
 
   void clockRevision;
+
+  useModalStack('event-codex', showEventCodex, closeEventCodex);
 
   if (!showEventCodex) return null;
 
