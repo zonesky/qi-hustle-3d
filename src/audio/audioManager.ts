@@ -1,35 +1,85 @@
 import { Howl, Howler } from 'howler';
-import { AUDIO_MANIFEST } from '../data/audioManifest';
+import {
+  AUDIO_MANIFEST,
+  resolveCharacterVoice,
+  type VoiceMood,
+} from '../data/audioManifest';
 import { getTuning } from '../data/tuning';
-import type { AudioSettings, BgmId, SfxId } from '../types/audio';
-import { getOrCreateAudioContext, playSynthSfx, resumeAudioContext } from './synthSfx';
+import type { AudioSettings, BgmDuckReason, BgmId, SfxId, VoiceId } from '../types/audio';
+import {
+  getOrCreateAudioContext,
+  playComboSparkleAccent,
+  playSynthSfx,
+  playSynthVoiceChirp,
+  resumeAudioContext,
+} from './synthSfx';
 
 const STORAGE_KEY = 'qi_hustle_audio_settings';
 
-const DEFAULT_SETTINGS: AudioSettings = {
-  bgmVolume: 0.55,
-  sfxVolume: 0.75,
-  muted: false,
-  hapticsEnabled: true,
+/** Pentatonic semitone steps for Balatro-style harmonic combo escalation. */
+const PENTATONIC_SEMITONES = [0, 2, 4, 7, 9, 12, 14, 16];
+
+const DUCK_LEVELS: Record<BgmDuckReason, number> = {
+  gacha: 0.28,
+  settle: 0.38,
+  dialogue: 0.58,
+  voice: 0.44,
+  legacy: 0.35,
 };
 
+function detectPrefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function getDefaultSettings(): AudioSettings {
+  const reduced = detectPrefersReducedMotion();
+  return {
+    bgmVolume: 0.55,
+    sfxVolume: 0.75,
+    voiceVolume: 0.85,
+    muted: false,
+    hapticsEnabled: true,
+    shakeStrength: reduced ? 0 : 0.75,
+    reduceFlashing: reduced,
+    reduceCameraMotion: reduced,
+  };
+}
+
 function loadSettings(): AudioSettings {
-  if (typeof window === 'undefined') return { ...DEFAULT_SETTINGS };
+  const defaults = getDefaultSettings();
+  if (typeof window === 'undefined') return defaults;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS };
+    if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<AudioSettings>;
     return {
-      bgmVolume: typeof parsed.bgmVolume === 'number' ? parsed.bgmVolume : DEFAULT_SETTINGS.bgmVolume,
-      sfxVolume: typeof parsed.sfxVolume === 'number' ? parsed.sfxVolume : DEFAULT_SETTINGS.sfxVolume,
-      muted: typeof parsed.muted === 'boolean' ? parsed.muted : DEFAULT_SETTINGS.muted,
+      bgmVolume: typeof parsed.bgmVolume === 'number' ? parsed.bgmVolume : defaults.bgmVolume,
+      sfxVolume: typeof parsed.sfxVolume === 'number' ? parsed.sfxVolume : defaults.sfxVolume,
+      voiceVolume:
+        typeof parsed.voiceVolume === 'number' ? parsed.voiceVolume : defaults.voiceVolume,
+      muted: typeof parsed.muted === 'boolean' ? parsed.muted : defaults.muted,
       hapticsEnabled:
         typeof parsed.hapticsEnabled === 'boolean'
           ? parsed.hapticsEnabled
-          : DEFAULT_SETTINGS.hapticsEnabled,
+          : defaults.hapticsEnabled,
+      shakeStrength:
+        typeof parsed.shakeStrength === 'number'
+          ? Math.max(0, Math.min(1, parsed.shakeStrength))
+          : defaults.shakeStrength,
+      reduceFlashing:
+        typeof parsed.reduceFlashing === 'boolean'
+          ? parsed.reduceFlashing
+          : defaults.reduceFlashing,
+      reduceCameraMotion:
+        typeof parsed.reduceCameraMotion === 'boolean'
+          ? parsed.reduceCameraMotion
+          : defaults.reduceCameraMotion,
     };
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return defaults;
   }
 }
 
@@ -47,15 +97,32 @@ export interface PlaySfxOptions {
   playbackRate?: number;
 }
 
-class AudioManager {
+export interface PlayVoiceOptions {
+  /** Minimum ms between gameplay barks sharing the same cooldownKey. */
+  cooldownMs?: number;
+  cooldownKey?: string;
+  /** Interrupt any active voice (default true). */
+  interrupt?: boolean;
+}
+
+export type AudioSettingsListener = (settings: AudioSettings) => void;
+
+export class AudioManager {
   private settings: AudioSettings = loadSettings();
+  private settingsListeners = new Set<AudioSettingsListener>();
   private unlocked = false;
   private initialized = false;
   private currentBgmId: BgmId | null = null;
   private bgmHowls = new Map<BgmId, Howl>();
   private bgmStopTimers = new Map<BgmId, number>();
   private sfxHowls = new Map<SfxId, Howl>();
-  private ducked = false;
+  private voiceHowls = new Map<VoiceId, Howl>();
+  private voiceFailed = new Set<VoiceId>();
+  private activeVoiceHowl: Howl | null = null;
+  private activeVoiceSoundId: number | null = null;
+  private voiceDuckReleaseTimer: number | null = null;
+  private voiceCooldowns = new Map<string, number>();
+  private duckReasons = new Set<BgmDuckReason>();
 
   /**
    * Bind first pointerdown unlock + visibilitychange mute/resume listeners.
@@ -78,6 +145,7 @@ class AudioManager {
   destroy(): void {
     if (!this.initialized || typeof document === 'undefined') return;
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    this.stopVoice();
     this.initialized = false;
   }
 
@@ -139,16 +207,72 @@ class AudioManager {
     return { ...this.settings };
   }
 
+  subscribeSettings(listener: AudioSettingsListener): () => void {
+    this.settingsListeners.add(listener);
+    return () => {
+      this.settingsListeners.delete(listener);
+    };
+  }
+
   setSettings(partial: Partial<AudioSettings>): AudioSettings {
-    this.settings = { ...this.settings, ...partial };
+    const next: AudioSettings = {
+      ...this.settings,
+      ...partial,
+    };
+    if (typeof next.shakeStrength === 'number') {
+      next.shakeStrength = Math.max(0, Math.min(1, next.shakeStrength));
+    }
+    this.settings = next;
     saveSettings(this.settings);
-    Howler.mute(this.settings.muted || (typeof document !== 'undefined' && document.hidden));
+    if (typeof window !== 'undefined') {
+      Howler.mute(this.settings.muted || (typeof document !== 'undefined' && document.hidden));
+    }
     this.syncActiveBgmVolume();
-    return this.getSettings();
+    if (this.activeVoiceHowl && this.activeVoiceSoundId !== null) {
+      this.activeVoiceHowl.volume(this.settings.voiceVolume * 0.92, this.activeVoiceSoundId);
+    }
+    const snap = this.getSettings();
+    this.settingsListeners.forEach((fn) => fn(snap));
+    return snap;
   }
 
   getCurrentBgm(): BgmId | null {
     return this.currentBgmId;
+  }
+
+  /**
+   * Ref-counted layered BGM ducking. Multiple systems (gacha, dialogue, voice, settle)
+   * can request ducking simultaneously without overriding one another.
+   */
+  setBgmDuck(reason: BgmDuckReason, active: boolean): void {
+    const had = this.duckReasons.has(reason);
+    if (active === had) return;
+    if (active) {
+      this.duckReasons.add(reason);
+    } else {
+      this.duckReasons.delete(reason);
+    }
+    if (!this.currentBgmId) return;
+    const howl = this.bgmHowls.get(this.currentBgmId);
+    if (howl) {
+      howl.fade(howl.volume(), this.computeBgmTargetVolume(this.currentBgmId), 180);
+    }
+  }
+
+  getActiveDuckFactor(): number {
+    if (this.duckReasons.size === 0) return 1.0;
+    let lowest = 1.0;
+    this.duckReasons.forEach((r) => {
+      lowest = Math.min(lowest, DUCK_LEVELS[r]);
+    });
+    return lowest;
+  }
+
+  /**
+   * Backwards-compatible BGM ducking toggle (maps to 'legacy' reason).
+   */
+  duckBgm(ducked: boolean): void {
+    this.setBgmDuck('legacy', ducked);
   }
 
   playBgm(id: BgmId, fadeMs = 1000): void {
@@ -164,8 +288,7 @@ class AudioManager {
       this.bgmStopTimers.delete(id);
     }
 
-    if (AUDIO_MANIFEST.useSynthFallback) {
-      // Zero-asset greybox mode: track active BGM state without fetching missing files
+    if (AUDIO_MANIFEST.useSynthFallback || typeof window === 'undefined') {
       return;
     }
 
@@ -205,25 +328,13 @@ class AudioManager {
     const stopId = this.currentBgmId;
     const howl = this.bgmHowls.get(stopId);
     this.currentBgmId = null;
-    if (howl) {
+    if (howl && typeof window !== 'undefined') {
       howl.fade(howl.volume(), 0, fadeMs);
       const timerId = window.setTimeout(() => {
         this.bgmStopTimers.delete(stopId);
         if (this.currentBgmId !== stopId) howl.stop();
       }, fadeMs + 20);
       this.bgmStopTimers.set(stopId, timerId);
-    }
-  }
-
-  /**
-   * Duck BGM volume to 35% in 200ms during gacha/settlement, or restore to 100%.
-   */
-  duckBgm(ducked: boolean): void {
-    this.ducked = ducked;
-    if (!this.currentBgmId) return;
-    const howl = this.bgmHowls.get(this.currentBgmId);
-    if (howl) {
-      howl.fade(howl.volume(), this.computeBgmTargetVolume(this.currentBgmId), 200);
     }
   }
 
@@ -234,10 +345,15 @@ class AudioManager {
     }
 
     const meta = AUDIO_MANIFEST.sfx[id];
-    const rate = this.resolvePlaybackRate(meta?.supportsDynamicPitch ?? false, options);
+    const rate = this.resolvePlaybackRate(
+      meta?.supportsDynamicPitch ?? false,
+      meta?.pitchJitter ?? 0,
+      options
+    );
+    const vol = this.settings.sfxVolume * (meta?.volume ?? 0.75);
 
-    if (AUDIO_MANIFEST.useSynthFallback) {
-      playSynthSfx(id, this.settings.sfxVolume * (meta?.volume ?? 0.75), rate);
+    if (AUDIO_MANIFEST.useSynthFallback || typeof window === 'undefined') {
+      playSynthSfx(id, vol, rate);
       return rate;
     }
 
@@ -246,9 +362,9 @@ class AudioManager {
       howl = new Howl({
         src: meta.src,
         loop: false,
-        volume: this.settings.sfxVolume * meta.volume,
+        volume: vol,
         onloaderror: () => {
-          playSynthSfx(id, this.settings.sfxVolume * meta.volume, rate);
+          playSynthSfx(id, vol, rate);
         },
       });
       this.sfxHowls.set(id, howl);
@@ -256,13 +372,149 @@ class AudioManager {
 
     if (howl && howl.state() === 'loaded') {
       const soundId = howl.play();
-      howl.volume(this.settings.sfxVolume * (meta?.volume ?? 0.75), soundId);
+      howl.volume(vol, soundId);
       howl.rate(rate, soundId);
+      if (id === 'sfx_merge_pop' && (options?.comboStep ?? 0) >= 2) {
+        playComboSparkleAccent(vol, rate);
+      }
     } else {
-      playSynthSfx(id, this.settings.sfxVolume * (meta?.volume ?? 0.75), rate);
+      playSynthSfx(id, vol, rate);
     }
 
     return rate;
+  }
+
+  /**
+   * Stops any active character voice line immediately and releases the voice duck lock.
+   */
+  stopVoice(): void {
+    if (this.voiceDuckReleaseTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.voiceDuckReleaseTimer);
+      this.voiceDuckReleaseTimer = null;
+    }
+    if (this.activeVoiceHowl) {
+      try {
+        if (this.activeVoiceSoundId !== null) {
+          this.activeVoiceHowl.stop(this.activeVoiceSoundId);
+        } else {
+          this.activeVoiceHowl.stop();
+        }
+      } catch {
+        // Ignore stop errors
+      }
+      this.activeVoiceHowl = null;
+      this.activeVoiceSoundId = null;
+    }
+    this.setBgmDuck('voice', false);
+  }
+
+  /**
+   * Dedicated single-channel Taiwanese character voice player with cooldown throttling,
+   * automatic non-overlapping interruption, BGM ducking, and vocal-chirp fallback.
+   */
+  playVoice(id: VoiceId, options?: PlayVoiceOptions): boolean {
+    this.init();
+    if (
+      this.settings.muted ||
+      this.settings.voiceVolume <= 0.01 ||
+      (typeof document !== 'undefined' && document.hidden)
+    ) {
+      return false;
+    }
+
+    const nowMs = Date.now();
+    if (options?.cooldownMs && options.cooldownMs > 0) {
+      const key = options.cooldownKey ?? id;
+      const last = this.voiceCooldowns.get(key) ?? 0;
+      if (nowMs - last < options.cooldownMs) {
+        return false;
+      }
+      this.voiceCooldowns.set(key, nowMs);
+    }
+
+    const interrupt = options?.interrupt ?? true;
+    if (interrupt) {
+      this.stopVoice();
+    } else if (this.activeVoiceHowl?.playing()) {
+      return false;
+    }
+
+    const meta = AUDIO_MANIFEST.voice[id];
+    const vol = this.settings.voiceVolume * (meta?.volume ?? 0.92);
+
+    if (
+      AUDIO_MANIFEST.useSynthFallback ||
+      typeof window === 'undefined' ||
+      !meta ||
+      this.voiceFailed.has(id)
+    ) {
+      playSynthVoiceChirp(id, vol);
+      return true;
+    }
+
+    const releaseVoiceDuck = () => {
+      if (this.voiceDuckReleaseTimer !== null) {
+        window.clearTimeout(this.voiceDuckReleaseTimer);
+        this.voiceDuckReleaseTimer = null;
+      }
+      this.activeVoiceHowl = null;
+      this.activeVoiceSoundId = null;
+      this.setBgmDuck('voice', false);
+    };
+
+    let howl = this.voiceHowls.get(id);
+    if (!howl) {
+      howl = new Howl({
+        src: meta.src,
+        loop: false,
+        preload: true,
+        volume: vol,
+        onloaderror: () => {
+          this.voiceFailed.add(id);
+          if (this.activeVoiceHowl === howl) {
+            releaseVoiceDuck();
+          }
+          playSynthVoiceChirp(id, vol);
+        },
+        onplayerror: () => {
+          if (this.activeVoiceHowl === howl) {
+            releaseVoiceDuck();
+          }
+        },
+      });
+      this.voiceHowls.set(id, howl);
+    }
+
+    this.setBgmDuck('voice', true);
+    const soundId = howl.play();
+    howl.volume(vol, soundId);
+    this.activeVoiceHowl = howl;
+    this.activeVoiceSoundId = soundId;
+
+    howl.once('end', () => {
+      if (this.activeVoiceSoundId === soundId) {
+        releaseVoiceDuck();
+      }
+    }, soundId);
+
+    // Safety ceiling so BGM ducking always releases even if browser drops 'end' event
+    this.voiceDuckReleaseTimer = window.setTimeout(() => {
+      if (this.activeVoiceSoundId === soundId) {
+        releaseVoiceDuck();
+      }
+    }, 5500);
+
+    return true;
+  }
+
+  playCharacterVoice(
+    speakerId: string,
+    mood?: VoiceMood,
+    options?: PlayVoiceOptions
+  ): boolean {
+    const voiceId = resolveCharacterVoice(speakerId, mood);
+    if (!voiceId) return false;
+    return this.playVoice(voiceId, options);
   }
 
   triggerHaptic(durationMs = getTuning().hapticPulseMs): void {
@@ -276,21 +528,33 @@ class AudioManager {
     }
   }
 
-  private resolvePlaybackRate(supportsDynamicPitch: boolean, options?: PlaySfxOptions): number {
-    if (!supportsDynamicPitch) return 1.0;
+  private resolvePlaybackRate(
+    supportsDynamicPitch: boolean,
+    pitchJitter: number,
+    options?: PlaySfxOptions
+  ): number {
     const maxRate = getTuning().sfxMaxPlaybackRate;
-    if (typeof options?.playbackRate === 'number') {
-      return Math.max(1.0, Math.min(maxRate, options.playbackRate));
+    if (supportsDynamicPitch) {
+      if (typeof options?.playbackRate === 'number') {
+        return Math.max(0.85, Math.min(maxRate, options.playbackRate));
+      }
+      if (typeof options?.comboStep === 'number' && options.comboStep > 0) {
+        const idx = Math.min(PENTATONIC_SEMITONES.length - 1, Math.floor(options.comboStep));
+        const semitones = PENTATONIC_SEMITONES[idx];
+        const musicalRate = Math.pow(2, semitones / 12);
+        return Math.max(1.0, Math.min(maxRate, musicalRate));
+      }
     }
-    if (typeof options?.comboStep === 'number') {
-      return Math.max(1.0, Math.min(maxRate, 1.0 + Math.max(0, options.comboStep) * 0.08));
+    if (pitchJitter > 0) {
+      const offset = (Math.random() * 2 - 1) * pitchJitter;
+      return Math.max(0.85, Math.min(maxRate, 1.0 + offset));
     }
     return 1.0;
   }
 
   private computeBgmTargetVolume(id: BgmId): number {
     const base = AUDIO_MANIFEST.bgm[id]?.volume ?? 0.5;
-    const duckFactor = this.ducked ? 0.35 : 1.0;
+    const duckFactor = this.getActiveDuckFactor();
     return Math.max(0, Math.min(1, base * this.settings.bgmVolume * duckFactor));
   }
 

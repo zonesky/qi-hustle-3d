@@ -238,6 +238,7 @@ export function App() {
       isFeverActive: isRacing
         ? (raceActiveSession?.feverRemainingMs ?? 0) > 0
         : phase === 'FEVER_ACTIVE',
+      comboCount: isRacing ? 0 : useGameStore.getState().comboCount,
       lastMergeFxId: lastMergeFx?.id ?? 0,
       lastMergeCoord: lastMergeFx ? { row: lastMergeFx.row, col: lastMergeFx.col } : null,
       inspectedCoord:
@@ -414,20 +415,22 @@ export function App() {
         Boolean(activeGachaTheater) &&
         theaterUiState.phase !== 'idle' &&
         theaterUiState.phase !== 'settled';
-      audioManager.duckBgm(isPullClimax);
+      audioManager.setBgmDuck('settle', false);
+      audioManager.setBgmDuck('gacha', isPullClimax);
       audioManager.playBgm('bgm_gacha', 400);
       return;
     }
+    audioManager.setBgmDuck('gacha', false);
     if (phase === 'TITLE_LOCKED') {
-      audioManager.duckBgm(false);
+      audioManager.setBgmDuck('settle', false);
       audioManager.playBgm('bgm_title', 600);
     } else if (phase === 'STAGE_SETTLE') {
-      audioManager.duckBgm(true);
+      audioManager.setBgmDuck('settle', true);
     } else if (phase === 'FEVER_ACTIVE') {
-      audioManager.duckBgm(false);
+      audioManager.setBgmDuck('settle', false);
       audioManager.playBgm('bgm_fever_shaker', 300);
     } else {
-      audioManager.duckBgm(false);
+      audioManager.setBgmDuck('settle', false);
       audioManager.playBgm(resolveStageBgm(day), 500);
     }
   }, [phase, day, showGachaDressing, activeGachaTheater, theaterUiState.phase]);

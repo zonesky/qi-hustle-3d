@@ -62,6 +62,12 @@ export function TitleShutterModal() {
             onClick={() => {
               void audioManager.unlock();
               audioManager.playSfx('sfx_shutter_open');
+              window.setTimeout(() => {
+                audioManager.playVoice('voice_bobo_happy', {
+                  cooldownMs: 3000,
+                  cooldownKey: 'title_welcome',
+                });
+              }, 340);
               unlockShutter();
             }}
             className="w-full py-3 text-base"

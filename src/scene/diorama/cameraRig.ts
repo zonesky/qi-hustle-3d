@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FEEDBACK_TIERS, type FeedbackTier } from '../../data/uiTokens';
+import type { ShakeSample } from './gameFeel';
 import { STAGE_METRICS } from './stageBuilder';
 import { BOARD_Z_OFFSET, CELL_STEP, type CameraFocusMode } from './types';
 
@@ -36,6 +37,8 @@ export class DioramaCameraRig {
   private lastViewportWidth = 1280;
   private focusMode: CameraFocusMode = 'default';
   private reducedMotion: boolean;
+  private baseFov = 30.5;
+  private appliedFovPunch = 0;
 
   private trauma = 0;
   private shakeTime = 0;
@@ -45,6 +48,18 @@ export class DioramaCameraRig {
   constructor(camera: THREE.PerspectiveCamera, reducedMotion: boolean) {
     this.camera = camera;
     this.reducedMotion = reducedMotion;
+  }
+
+  public setReducedMotion(reduced: boolean): void {
+    this.reducedMotion = reduced;
+    if (reduced) {
+      this.trauma = 0;
+      if (this.appliedFovPunch !== 0) {
+        this.appliedFovPunch = 0;
+        this.camera.fov = this.baseFov;
+        this.camera.updateProjectionMatrix();
+      }
+    }
   }
 
   public isPortrait(): boolean {
@@ -102,7 +117,9 @@ export class DioramaCameraRig {
     this.lastViewportWidth = w;
 
     this.camera.aspect = aspect;
-    this.camera.fov = isPortrait ? 32.0 : 30.5;
+    this.baseFov = isPortrait ? 32.0 : 30.5;
+    this.camera.fov = this.baseFov;
+    this.appliedFovPunch = 0;
     this.camera.updateProjectionMatrix();
 
     const bounds = this.computeBoardOuterBounds(rows, cols);
@@ -262,10 +279,11 @@ export class DioramaCameraRig {
   }
 
   /**
-   * Advances camera exponential smoothing and trauma-squared shake.
+   * Advances camera exponential smoothing and applies trauma-squared shake,
+   * optional roll, and brief FOV zoom punch on unscaled real time.
    * Returns true if the camera moved this frame (requiring 2D anchor re-projection).
    */
-  public update(dt: number): boolean {
+  public update(dt: number, externalShake?: ShakeSample): boolean {
     let moved = false;
     if (!this.initialized || this.reducedMotion) {
       if (
@@ -295,7 +313,23 @@ export class DioramaCameraRig {
       }
     }
 
-    if (this.trauma > 0.001 && !this.reducedMotion) {
+    let rollRad = 0;
+    let fovPunch = 0;
+
+    if (externalShake) {
+      if (externalShake.active) {
+        this.camera.position.set(
+          this.currentCamPos.x + externalShake.offsetX,
+          this.currentCamPos.y + externalShake.offsetY,
+          this.currentCamPos.z
+        );
+        rollRad = externalShake.rollRad;
+        fovPunch = externalShake.fovPunchDeg;
+        moved = true;
+      } else {
+        this.camera.position.copy(this.currentCamPos);
+      }
+    } else if (this.trauma > 0.001 && !this.reducedMotion) {
       this.trauma = Math.max(0, this.trauma - this.traumaDecayRate * dt);
       const shake = this.trauma * this.trauma * this.maxShakeOffset;
       this.shakeTime += dt * 36.0;
@@ -310,7 +344,17 @@ export class DioramaCameraRig {
       this.camera.position.copy(this.currentCamPos);
     }
 
+    if (Math.abs(fovPunch - this.appliedFovPunch) > 1e-4) {
+      this.appliedFovPunch = fovPunch;
+      this.camera.fov = this.baseFov - fovPunch;
+      this.camera.updateProjectionMatrix();
+      moved = true;
+    }
+
     this.camera.lookAt(this.currentCamLookAt);
+    if (Math.abs(rollRad) > 1e-5) {
+      this.camera.rotateZ(rollRad);
+    }
     return moved;
   }
 }

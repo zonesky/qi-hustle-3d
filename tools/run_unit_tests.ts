@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ASSET_MANIFEST } from '../src/data/assetsManifest';
+import { AUDIO_MANIFEST } from '../src/data/audioManifest';
 import { COSMETIC_ITEMS } from '../src/data/gacha';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -40,6 +41,7 @@ const SUITES: TestSuite[] = [
   { name: '排行榜分檔分榜與月結算測試', script: 'tools/test_leaderboard.ts' },
   { name: '週末特別玩法與活動復刻測試', script: 'tools/test_weekend.ts' },
   { name: '月制劇情章節資料驗證與觸發測試', script: 'tools/test_narrative.ts' },
+  { name: '手感 Hit-Stop、震動、無障礙與音效語音系統測試', script: 'tools/test_game_feel.ts' },
 ];
 
 function verifyAssetIntegrity(): void {
@@ -69,6 +71,20 @@ function verifyAssetIntegrity(): void {
         const full = path.join(PUBLIC_DIR, rel);
         if (!fs.existsSync(full)) {
           missing.push(`COSMETIC_ITEMS.${item.id}.characterAssetPaths.${charId} -> ${charPath}`);
+        }
+      }
+    }
+  }
+
+  if (!AUDIO_MANIFEST.useSynthFallback) {
+    for (const group of ['bgm', 'sfx', 'voice'] as const) {
+      for (const [id, meta] of Object.entries(AUDIO_MANIFEST[group])) {
+        for (const srcPath of meta.src) {
+          const rel = srcPath.replace(/^\/+/, '');
+          const full = path.join(PUBLIC_DIR, rel);
+          if (!fs.existsSync(full)) {
+            missing.push(`AUDIO_MANIFEST.${group}.${id} -> ${srcPath}`);
+          }
         }
       }
     }

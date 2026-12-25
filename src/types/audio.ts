@@ -31,25 +31,55 @@ export type SfxId =
   | 'sfx_gacha_crank'     // 扭蛋機轉動機械聲
   | 'sfx_gacha_ssr';      // 抽中 SSR 歡呼鑼鼓聲
 
+export type VoiceId =
+  | 'voice_bobo_happy'
+  | 'voice_bobo_panic'
+  | 'voice_bobo_cheer'
+  | 'voice_ahong_sigh'
+  | 'voice_ahong_fever'
+  | 'voice_dandan_happy'
+  | 'voice_dandan_gossip'
+  | 'voice_mimi_happy'
+  | 'voice_mimi_panic'
+  | 'voice_danny_happy'
+  | 'voice_danny_gentle'
+  | 'voice_sword_cool'
+  | 'voice_sword_panic'
+  | 'voice_master_laugh'
+  | 'voice_landlady_rent'
+  | 'voice_landlady_happy';
+
+export type BgmDuckReason = 'gacha' | 'settle' | 'dialogue' | 'voice' | 'legacy';
+
 export interface AudioTrackMeta {
-  id: BgmId | SfxId;
-  kind: 'bgm' | 'sfx';
+  id: BgmId | SfxId | VoiceId;
+  kind: 'bgm' | 'sfx' | 'voice';
   src: string[];
   volume: number;
   loop: boolean;
   supportsDynamicPitch?: boolean;
+  /** Slight ±jitter on repeated plays to avoid robotic ear fatigue. */
+  pitchJitter?: number;
   lufsTarget: number;
 }
 
 export interface AudioManifest {
   bgm: Record<BgmId, AudioTrackMeta>;
   sfx: Record<SfxId, AudioTrackMeta>;
+  voice: Record<VoiceId, AudioTrackMeta>;
   useSynthFallback: boolean;
 }
 
 export interface AudioSettings {
   bgmVolume: number;
   sfxVolume: number;
+  voiceVolume: number;
   muted: boolean;
   hapticsEnabled: boolean;
+  /** 0..1 screen-shake intensity (game-feel accessibility toggle). */
+  shakeStrength: number;
+  /** Replaces bright hit flashes with gentle tint (WCAG 2.3.1). */
+  reduceFlashing: boolean;
+  /** Disables camera roll & zoom punches. */
+  reduceCameraMotion: boolean;
 }
