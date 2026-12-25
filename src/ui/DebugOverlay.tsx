@@ -55,6 +55,7 @@ export function DebugOverlay({
   const debugSpawnItem = useGameStore((s) => s.debugSpawnItem);
   const debugClearSave = useGameStore((s) => s.debugClearSave);
   const openLeaderboardModal = useGameStore((s) => s.openLeaderboardModal);
+  const startGachaTheaterPreview = useGameStore((s) => s.startGachaTheaterPreview);
   const debugInjectPreviousSeasonLeaderboard = useGameStore(
     (s) => s.debugInjectPreviousSeasonLeaderboard
   );
@@ -166,6 +167,33 @@ export function DebugOverlay({
                 className="cursor-pointer rounded-xl border border-[#4A3525] bg-[#F5E6D3] px-2 py-1.5 text-left font-bold hover:bg-[#FFF3C4]"
               >
                 {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <div className="mb-1.5 font-black text-[#8C5E35]">🎬 扭蛋劇場無損預覽</div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {(
+              [
+                ['single_ssr_fakeout', '單抽 SSR 反轉'],
+                ['ten_ssr_double', '十連 SSR 雙黃'],
+                ['ten_sr', '十連 SR 紫暮'],
+                ['ten_common', '十連全凡'],
+              ] as const
+            ).map(([preset, label]) => (
+              <button
+                key={preset}
+                type="button"
+                data-testid={`debug-gacha-preview-${preset}`}
+                onClick={() => {
+                  onClose();
+                  startGachaTheaterPreview(preset);
+                }}
+                className="cursor-pointer rounded-xl border border-[#4A3525] bg-[#FFF1BE] px-2 py-1.5 text-left font-bold hover:bg-[#F4B942]"
+              >
+                {label}
               </button>
             ))}
           </div>

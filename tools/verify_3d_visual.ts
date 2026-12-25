@@ -4,6 +4,9 @@ import { chromium } from 'playwright';
 
 const PORT = 4177;
 const BASE_URL = `http://localhost:${PORT}`;
+const STAGE_T0 = Date.now();
+const stage = (name: string) =>
+  console.log(`[verify_3d_visual +${((Date.now() - STAGE_T0) / 1000).toFixed(1)}s] ${name}`);
 
 async function waitForServer(url: string, timeoutMs = 15000): Promise<void> {
   const start = Date.now();
@@ -57,6 +60,7 @@ async function main() {
     });
 
     try {
+      stage('desktop 1920x1080 title/season/license');
       // 1. Desktop 1920x1080 @1x
       const desktopCtx = await browser.newContext({
         viewport: { width: 1920, height: 1080 },
@@ -121,6 +125,7 @@ async function main() {
       await page.waitForTimeout(350);
       await page.screenshot({ path: 'qa_output/season_summary_desktop.png' });
 
+      stage('desktop day_1 board');
       // Boot directly into playable Day 1 board via ?debug=1&jump=day_1
       await page.goto(`${BASE_URL}/?debug=1&jump=day_1`, { waitUntil: 'networkidle' });
       await page.waitForSelector('canvas');
@@ -247,6 +252,7 @@ async function main() {
         .locator('[data-testid="merge-score-popup"]')
         .isVisible());
 
+      stage('desktop ice countdown');
       // Ice countdown & <=3 warning visual QA on Desktop (1920x1080)
       await page.evaluate(() => {
         const g = (window as unknown as {
@@ -325,6 +331,7 @@ async function main() {
       });
       await page.screenshot({ path: 'qa_output/ice_countdown_desktop.png' });
 
+      stage('desktop drag previews');
       // Spawn items and capture:
       // (a) MID-DRAG reachable multi-tile path preview -> qa_output/desktop_drag_path.png
       // (b) MID-DRAG blocked target preview -> qa_output/desktop_drag_blocked.png
@@ -511,6 +518,7 @@ async function main() {
         await page.mouse.up();
       }
 
+      stage('desktop bounty errand');
       // Bounty Errand Wooden Plaque + Order Delivery Preview QA on Desktop (1920x1080)
       await page.evaluate(() => {
         const g = (window as unknown as {
@@ -619,6 +627,7 @@ async function main() {
         return s.selectedOrderId === null && s.stepsLeft === 18 && s.board[2][1].itemId === 'tea_2';
       });
 
+      stage('desktop shop & settle');
       // Check Shop & Stage Settle Win
       await page.goto(`${BASE_URL}/?debug=1&jump=shop`, { waitUntil: 'networkidle' });
       await page.waitForSelector('[data-testid="shop-modal"]');
@@ -628,6 +637,7 @@ async function main() {
 
       await desktopCtx.close();
 
+      stage('mobile 390x844');
       // 2. Mobile 390x844 @2x
       const mobileCtx = await browser.newContext({
         viewport: { width: 390, height: 844 },
@@ -716,6 +726,7 @@ async function main() {
 
       await mPage.screenshot({ path: 'qa_output/mobile_gameplay.png' });
 
+      stage('mobile ice countdown');
       // Ice countdown & <=3 warning visual QA on Mobile (390x844)
       await mPage.evaluate(() => {
         const g = (window as unknown as {
@@ -793,6 +804,7 @@ async function main() {
       });
       await mPage.screenshot({ path: 'qa_output/ice_countdown_mobile.png' });
 
+      stage('mobile bounty errand');
       // Bounty Errand Wooden Plaque + Order Delivery Preview QA on Mobile (390x844)
       await mPage.evaluate(() => {
         const g = (window as unknown as {
@@ -895,6 +907,7 @@ async function main() {
       await mPage.screenshot({ path: 'qa_output/mobile_errand_preview.png' });
       await mobileCtx.close();
 
+      stage('small mobile 360x800');
       // Small Android portrait viewport check (360x800)
       const smallMobileCtx = await browser.newContext({
         viewport: { width: 360, height: 800 },
@@ -979,6 +992,7 @@ async function main() {
 
       // --- Race Versus Full E2E (Desktop 1920x1080 + Mobile 390x844) ---
       const runRaceE2E = async (width: number, height: number, label: string) => {
+        stage('viewport matrix');
         const ctx = await browser.newContext({ viewport: { width, height } });
         const page = await ctx.newPage();
         page.on('console', (m) => {
@@ -1166,6 +1180,7 @@ async function main() {
 
       // ===== Leaderboard E2E (Issue #17: Notice Board, 3 Bands, Settle Slip, Monthly Claim) =====
       const runLeaderboardE2E = async (width: number, height: number, label: string) => {
+        stage('extra contexts');
         const ctx = await browser.newContext({
           viewport: { width, height },
           hasTouch: width < 640,
@@ -1309,6 +1324,7 @@ async function main() {
       const mobileLeaderboardCheck = await runLeaderboardE2E(390, 844, 'mobile');
       const mobile360LeaderboardCheck = await runLeaderboardE2E(360, 800, 'mobile360');
 
+      stage('weekend special');
       // 8. Weekend Special Gameplay & Event Rerun Visual + Non-Overlap E2E (Issue #18, V1/V2/N7)
       const runWeekendE2E = async (width: number, height: number, label: string) => {
         const ctx = await browser.newContext({
@@ -1501,6 +1517,7 @@ async function main() {
         let boundaryNoScrollOrJump = true;
 
         for (const bp of bpSpecs) {
+          stage('weekend contexts');
           const ctx = await browser.newContext({
             viewport: { width: bp.width, height: bp.height },
             deviceScaleFactor: bp.dpr,
@@ -1705,6 +1722,7 @@ async function main() {
         }
 
         // Desktop window boundary resize check: 1024 -> 768 -> 767px (zero scrollbars, no ratio jump)
+        stage('1024x768 context');
         const bCtx = await browser.newContext({ viewport: { width: 1024, height: 768 } });
         const bPage = await bCtx.newPage();
         await bPage.goto(`${BASE_URL}/?debug=1&jump=day_1`, { waitUntil: 'networkidle' });

@@ -11,6 +11,8 @@ import {
 import { useGameStore } from './store/useGameStore';
 import { CornerHud } from './ui/CornerHud';
 import { DebugOverlay } from './ui/DebugOverlay';
+import { GachaTheaterOverlay, type GachaTheaterUiState } from './ui/GachaTheaterOverlay';
+import { buildGachaTheaterPlan } from './scene/gachaTheater/director';
 import { RaceWorldOverlay } from './ui/RaceWorldOverlay';
 import { WeekendCupHud } from './ui/WeekendCupHud';
 import { WeekendMarketOverlay } from './ui/WeekendMarketOverlay';
@@ -38,6 +40,13 @@ export function App() {
   const [hoveredJokerIndex, setHoveredJokerIndex] = useState<number | null>(null);
   const [webglFailed, setWebglFailed] = useState(false);
   const [debugDrawerOpen, setDebugDrawerOpen] = useState(false);
+  const [theaterUiState, setTheaterUiState] = useState<GachaTheaterUiState>({
+    phase: 'idle',
+    subtitle: null,
+    smash: null,
+    flashOpacity: 0,
+    skipped: false,
+  });
   const [showLayoutOverlay, setShowLayoutOverlay] = useState(() => {
     if (typeof window === 'undefined') return false;
     return new URLSearchParams(window.location.search).get('layoutOverlay') === '1';
@@ -67,6 +76,7 @@ export function App() {
   const hintPair = useGameStore((s) => s.hintPair);
   const selectedOrderId = useGameStore((s) => s.selectedOrderId);
   const showGachaDressing = useGameStore((s) => s.showGachaDressing);
+  const activeGachaTheater = useGameStore((s) => s.activeGachaTheater);
   const characterLoadouts = useGameStore((s) => s.characterLoadouts);
   const activeEpisode = useGameStore((s) => s.activeEpisode);
   const dialogueLineIndex = useGameStore((s) => s.dialogueLineIndex);
@@ -332,8 +342,56 @@ export function App() {
     };
   }, []);
 
+  // Sync 3D Gacha Theater lifecycle with shared DioramaGameController
   useEffect(() => {
-    if (showGachaDressing) {
+    const ctrl = controllerRef.current;
+    if (!activeGachaTheater) {
+      ctrl?.endGachaTheater();
+      setTheaterUiState({
+        phase: 'idle',
+        subtitle: null,
+        smash: null,
+        flashOpacity: 0,
+        skipped: false,
+      });
+      return;
+    }
+
+    const plan = buildGachaTheaterPlan(activeGachaTheater.records, {
+      forceFakeout: activeGachaTheater.forceFakeout ?? 'auto',
+    });
+    setTheaterUiState({
+      phase: activeGachaTheater.startSettled ? 'settled' : 'idle',
+      subtitle: null,
+      smash: null,
+      flashOpacity: 0,
+      skipped: Boolean(activeGachaTheater.startSettled),
+    });
+
+    ctrl?.startGachaTheater(
+      plan,
+      {
+        onPhaseChange: (nextPhase) =>
+          setTheaterUiState((prev) => ({ ...prev, phase: nextPhase })),
+        onSubtitleChange: (subtitle) =>
+          setTheaterUiState((prev) => ({ ...prev, subtitle })),
+        onSmashChange: (smash) =>
+          setTheaterUiState((prev) => ({ ...prev, smash })),
+        onFlashChange: (flashOpacity) =>
+          setTheaterUiState((prev) => ({ ...prev, flashOpacity })),
+        onSettled: ({ skipped }) =>
+          setTheaterUiState((prev) => ({ ...prev, phase: 'settled', skipped })),
+      },
+      { startSettled: activeGachaTheater.startSettled },
+    );
+
+    return () => {
+      ctrl?.endGachaTheater();
+    };
+  }, [activeGachaTheater]);
+
+  useEffect(() => {
+    if (showGachaDressing || activeGachaTheater) {
       audioManager.playBgm('bgm_gacha', 400);
       return;
     }
@@ -349,7 +407,7 @@ export function App() {
       audioManager.duckBgm(false);
       audioManager.playBgm(resolveStageBgm(day), 500);
     }
-  }, [phase, day, showGachaDressing]);
+  }, [phase, day, showGachaDressing, activeGachaTheater]);
 
   return (
     <main className="relative h-dvh w-screen overflow-hidden bg-[#523724] select-none">
@@ -370,26 +428,35 @@ export function App() {
       )}
 
       {/* 3D-Projected Diegetic World Anchors (Order Bubbles, 3-to-1/5-to-2, Tooltips) */}
-      <WorldAnchorsOverlay
-        anchors={anchors}
-        hoveredJokerIndex={hoveredJokerIndex}
-        onOrderDelivered={(orderId) => controllerRef.current?.triggerOrderDeliveryFx(orderId)}
-      />
+      {!activeGachaTheater && (
+        <WorldAnchorsOverlay
+          anchors={anchors}
+          hoveredJokerIndex={hoveredJokerIndex}
+          onOrderDelivered={(orderId) => controllerRef.current?.triggerOrderDeliveryFx(orderId)}
+        />
+      )}
 
       {/* Diegetic In-Race World HUD (3D-Anchored Milestone Wooden Tag & Dual Progress Strips) */}
       <RaceWorldOverlay anchors={anchors} />
 
       {/* Diegetic Weekend Market Stalls & In-Cup Paper Slip */}
-      <WeekendMarketOverlay anchors={anchors} />
+      {!activeGachaTheater && <WeekendMarketOverlay anchors={anchors} />}
       <WeekendCupHud />
 
       {/* Ultra-Minimal Floating Corner HUD */}
-      {!isRacing && (
+      {!isRacing && !activeGachaTheater && (
         <CornerHud
           isDebugEnabled={isDebugEnabled}
           onToggleDebug={() => setDebugDrawerOpen((v) => !v)}
         />
       )}
+
+      {/* Fullscreen 3D Gacha Theater Overlay */}
+      <GachaTheaterOverlay
+        uiState={theaterUiState}
+        onTriggerCrank={() => controllerRef.current?.triggerGachaCrank()}
+        onSkip={() => controllerRef.current?.skipGachaTheater()}
+      />
 
       {/* Handcrafted Papercraft Modals */}
       <TitleShutterModal />

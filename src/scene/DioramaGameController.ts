@@ -41,6 +41,11 @@ import {
   type ScreenAnchor,
 } from './diorama/types';
 import { DioramaVfxManager } from './diorama/vfxAndAnimation';
+import {
+  GachaTheaterController,
+  type GachaTheaterCallbacks,
+} from './gachaTheater/GachaTheaterController';
+import type { GachaTheaterPlan } from './gachaTheater/director';
 
 export type { CameraFocusMode, DioramaCallbacks, LayoutDebugSnapshot, SceneAnchorsSnapshot, ScreenAnchor };
 
@@ -94,6 +99,7 @@ export class DioramaGameController {
 
   private dragController: DioramaDragController;
   private vfxManager: DioramaVfxManager;
+  private gachaTheater: GachaTheaterController | null = null;
 
   private rows = 6;
   private cols = 6;
@@ -909,7 +915,64 @@ export class DioramaGameController {
     const h = Math.max(1, this.container.clientHeight);
     this.renderer.setSize(w, h);
     this.updateCameraFraming(true);
+    this.gachaTheater?.resize(w, h);
   };
+
+  private onTheaterPointerMove = (e: PointerEvent): void => {
+    this.gachaTheater?.handlePointerMove(e.clientX, e.clientY);
+  };
+
+  private onTheaterPointerDown = (e: PointerEvent): void => {
+    this.gachaTheater?.handlePointerDown(e.clientX, e.clientY);
+  };
+
+  public startGachaTheater(
+    plan: GachaTheaterPlan,
+    callbacks: GachaTheaterCallbacks = {},
+    options: { startSettled?: boolean } = {},
+  ): void {
+    if (this.disposed) return;
+    this.endGachaTheater();
+
+    const el = this.renderer?.domElement;
+    if (el) {
+      this.dragController.detach(el);
+      el.addEventListener('pointermove', this.onTheaterPointerMove);
+      el.addEventListener('pointerdown', this.onTheaterPointerDown);
+    }
+
+    this.gachaTheater = new GachaTheaterController(this.container, plan, callbacks, options);
+    this.gachaTheater.resize(this.container.clientWidth, this.container.clientHeight);
+  }
+
+  public triggerGachaCrank(): void {
+    this.gachaTheater?.triggerCrank();
+  }
+
+  public skipGachaTheater(): void {
+    this.gachaTheater?.skip();
+  }
+
+  public isGachaTheaterActive(): boolean {
+    return this.gachaTheater !== null;
+  }
+
+  public endGachaTheater(): void {
+    const el = this.renderer?.domElement;
+    if (el) {
+      el.removeEventListener('pointermove', this.onTheaterPointerMove);
+      el.removeEventListener('pointerdown', this.onTheaterPointerDown);
+      if (this.gachaTheater) {
+        this.dragController.attach(el);
+      }
+    }
+    if (this.gachaTheater) {
+      this.gachaTheater.dispose();
+      this.gachaTheater = null;
+    }
+    this.container.classList.remove('gacha-impact-negative');
+    this.anchorsDirty = true;
+  }
 
   private projectToScreen(worldPos: THREE.Vector3): ScreenAnchor {
     const v = worldPos.clone().project(this.camera);
@@ -1159,6 +1222,11 @@ export class DioramaGameController {
       const dt = Math.min(0.05, this.clock.getDelta());
       const elapsed = this.clock.elapsedTime;
 
+      if (this.gachaTheater && this.renderer) {
+        this.gachaTheater.updateAndRender(this.renderer, dt);
+        return;
+      }
+
       const frameResult = this.vfxManager.updateFrame({
         dt,
         elapsed,
@@ -1206,6 +1274,7 @@ export class DioramaGameController {
       this.rafId = null;
     }
 
+    this.endGachaTheater();
     this.dragController.detach(this.renderer?.domElement);
     window.removeEventListener('resize', this.handleResize);
 

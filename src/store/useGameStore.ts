@@ -174,6 +174,8 @@ export const useGameStore = create<GameStoreState>((...args) => ({
   showGachaDressing: false,
   gachaDefaultTab: 'gacha',
   lastGachaPullBatch: null,
+  activeGachaTheater: null,
+  gachaWardrobeFocus: null,
   feverRemainingMs: 0,
   feverFreeSpawnsLeft: 0,
   stepTickCount: 0,
