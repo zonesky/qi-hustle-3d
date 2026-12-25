@@ -30,6 +30,196 @@ body,
     transform-origin: center center;
     max-height: calc(92dvh / var(--ui-scale));
   }
+
+  /* Handcrafted Taiwanese Tea-Shop Washi / Hinoki / Vermilion Stamp UI System */
+  .craft-washi-surface {
+    background-color: #f7efe2;
+    background-image:
+      radial-gradient(rgba(74, 53, 37, 0.055) 1px, transparent 0),
+      linear-gradient(180deg, rgba(255, 250, 240, 0.72) 0%, rgba(235, 217, 191, 0.45) 100%);
+    background-size: 14px 14px, 100% 100%;
+    color: #4a3525;
+  }
+
+  .craft-hinoki-modal {
+    border: 3px solid #5c3820;
+    border-radius: 18px;
+    background-color: #f7efe2;
+    box-shadow:
+      0 14px 36px rgba(46, 30, 19, 0.48),
+      0 4px 0 #4a2c18,
+      inset 0 1px 0 rgba(255, 245, 224, 0.65);
+  }
+
+  .craft-hinoki-header {
+    background: linear-gradient(180deg, #8b5b36 0%, #6e4526 100%);
+    border-bottom: 2px solid #4a2c18;
+    box-shadow: inset 0 1px 0 rgba(255, 228, 186, 0.28);
+  }
+
+  .craft-hinoki-footer {
+    background: linear-gradient(180deg, #efe1cc 0%, #e5d2b5 100%);
+  }
+
+  .craft-wood-plaque {
+    border: 2px solid #5c3820;
+    border-radius: 14px;
+    background: linear-gradient(180deg, #f8efe0 0%, #ecdcc4 100%);
+    box-shadow:
+      0 3px 0 #5c3820,
+      0 6px 14px rgba(46, 30, 19, 0.24),
+      inset 0 1px 0 rgba(255, 251, 242, 0.85);
+    color: #4a3525;
+  }
+
+  .craft-order-slip {
+    border: 2px solid #6e4526;
+    border-radius: 12px;
+    background: linear-gradient(180deg, #fffaf0 0%, #f4e6d0 100%);
+    box-shadow:
+      0 3px 0 rgba(92, 56, 32, 0.72),
+      0 6px 12px rgba(46, 30, 19, 0.22);
+    color: #4a3525;
+  }
+
+  .craft-order-slip-ready {
+    border-color: #b83828;
+    box-shadow:
+      0 3px 0 #8d2619,
+      0 0 0 2px rgba(217, 75, 56, 0.28),
+      0 8px 18px rgba(184, 56, 40, 0.28);
+  }
+
+  .craft-stamp {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    border-radius: 6px;
+    border-width: 1.5px;
+    padding: 2px 7px;
+    font-size: 12px;
+    font-weight: 900;
+    line-height: 1.15;
+  }
+
+  .craft-stamp-vermilion {
+    border-color: #a83021;
+    background-color: #d94b38;
+    color: #fff8ee;
+    box-shadow: inset 0 -1px 0 rgba(74, 24, 16, 0.35);
+  }
+
+  .craft-stamp-gold {
+    border-color: #9e6b1b;
+    background-color: #f4c453;
+    color: #4a3525;
+  }
+
+  .craft-stamp-jade {
+    border-color: #366c59;
+    background-color: #dceee6;
+    color: #2f6150;
+  }
+
+  .craft-stamp-wood {
+    border-color: #7a4e2d;
+    background-color: #efe2ce;
+    color: #5c3820;
+  }
+
+  .craft-stamp-close {
+    border-radius: 8px;
+    border: 2px solid #f7d9d1;
+    background-color: #c83f2d;
+    color: #fff8ee;
+    box-shadow: 0 2px 0 #7b2216;
+    transition: transform 0.1s ease, box-shadow 0.1s ease;
+  }
+
+  .craft-stamp-close:active {
+    transform: translateY(2px);
+    box-shadow: 0 0 0 #7b2216;
+  }
+
+  .craft-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    border-radius: 10px;
+    border-width: 2px;
+    font-weight: 900;
+    cursor: pointer;
+    transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.12s ease;
+  }
+
+  .craft-btn:hover:not(:disabled) {
+    filter: brightness(1.04);
+  }
+
+  .craft-btn:active:not(:disabled) {
+    transform: translateY(2px);
+  }
+
+  .craft-btn:disabled {
+    opacity: 0.52;
+    cursor: not-allowed;
+  }
+
+  .craft-btn-vermilion {
+    border-color: #7b2216;
+    background: linear-gradient(180deg, #e25845 0%, #c63e2c 100%);
+    color: #fff8ee;
+    box-shadow: 0 3px 0 #7b2216;
+  }
+
+  .craft-btn-vermilion:active:not(:disabled) {
+    box-shadow: 0 1px 0 #7b2216;
+  }
+
+  .craft-btn-gold {
+    border-color: #6e4526;
+    background: linear-gradient(180deg, #f8ce63 0%, #e4a534 100%);
+    color: #4a3525;
+    box-shadow: 0 3px 0 #6e4526;
+  }
+
+  .craft-btn-gold:active:not(:disabled) {
+    box-shadow: 0 1px 0 #6e4526;
+  }
+
+  .craft-btn-wood {
+    border-color: #4a2c18;
+    background: linear-gradient(180deg, #8b5b36 0%, #6d4324 100%);
+    color: #fff7e8;
+    box-shadow: 0 3px 0 #4a2c18;
+  }
+
+  .craft-btn-wood:active:not(:disabled) {
+    box-shadow: 0 1px 0 #4a2c18;
+  }
+
+  .craft-btn-washi {
+    border-color: #7a4e2d;
+    background: linear-gradient(180deg, #fcf6eb 0%, #ede0cb 100%);
+    color: #4a3525;
+    box-shadow: 0 3px 0 #7a4e2d;
+  }
+
+  .craft-btn-washi:active:not(:disabled) {
+    box-shadow: 0 1px 0 #7a4e2d;
+  }
+
+  .craft-btn-jade {
+    border-color: #2f6150;
+    background: linear-gradient(180deg, #6db59c 0%, #4d947c 100%);
+    color: #fff8ee;
+    box-shadow: 0 3px 0 #2f6150;
+  }
+
+  .craft-btn-jade:active:not(:disabled) {
+    box-shadow: 0 1px 0 #2f6150;
+  }
 }
 
 .gacha-impact-negative {

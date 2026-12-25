@@ -17,20 +17,8 @@ import { RaceWorldOverlay } from './ui/RaceWorldOverlay';
 import { WeekendCupHud } from './ui/WeekendCupHud';
 import { WeekendMarketOverlay } from './ui/WeekendMarketOverlay';
 import { WorldAnchorsOverlay } from './ui/WorldAnchorsOverlay';
-import { DayGuideModal } from './ui/modals/DayGuideModal';
-import { DialogueModal } from './ui/modals/DialogueModal';
-import { EventCodexModal } from './ui/modals/EventCodexModal';
-import { GachaDressingModal } from './ui/modals/GachaDressingModal';
-import { LeaderboardModal } from './ui/modals/LeaderboardModal';
-import { LeaderboardSettleModal } from './ui/modals/LeaderboardSettleModal';
-import { RaceModal } from './ui/modals/RaceModal';
-import { RecipeBookModal } from './ui/modals/RecipeBookModal';
-import { SeasonSelectModal } from './ui/modals/SeasonSelectModal';
-import { SeasonSummaryModal } from './ui/modals/SeasonSummaryModal';
-import { ShopModal } from './ui/modals/ShopModal';
-import { StageSettleModal } from './ui/modals/StageSettleModal';
-import { StarterSelectModal } from './ui/modals/StarterSelectModal';
-import { TitleShutterModal } from './ui/modals/TitleShutterModal';
+import { GameModalRoot } from './ui/GameModalRoot';
+import { ModalStackProvider } from './ui/kit';
 
 export function App() {
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
@@ -116,9 +104,18 @@ export function App() {
       const w = window as unknown as {
         __qiAnchors?: SceneAnchorsSnapshot;
         __QI_LAYOUT_DEBUG__?: LayoutDebugSnapshot;
+        __qiSceneStats?: () => ReturnType<DioramaGameController['getRendererStats']>;
       };
       w.__qiAnchors = next;
       w.__QI_LAYOUT_DEBUG__ = next.layoutDebug;
+      w.__qiSceneStats = () =>
+        controllerRef.current?.getRendererStats() ?? {
+          geometries: 0,
+          textures: 0,
+          programs: 0,
+          drawCalls: 0,
+          triangles: 0,
+        };
     }
   }, [isDebugEnabled]);
 
@@ -436,6 +433,7 @@ export function App() {
   }, [phase, day, showGachaDressing, activeGachaTheater, theaterUiState.phase]);
 
   return (
+    <ModalStackProvider>
     <main className="relative h-dvh w-screen overflow-hidden bg-[#523724] select-none">
       {/* 100% Fullscreen Edge-to-Edge Three.js WebGL Canvas */}
       <div ref={canvasHostRef} className="absolute inset-0 h-full w-full" />
@@ -488,21 +486,8 @@ export function App() {
         onSkip={() => controllerRef.current?.skipGachaTheater()}
       />
 
-      {/* Handcrafted Papercraft Modals */}
-      <TitleShutterModal />
-      <SeasonSummaryModal />
-      <SeasonSelectModal />
-      <StarterSelectModal />
-      <DialogueModal />
-      <StageSettleModal />
-      <ShopModal />
-      <GachaDressingModal />
-      <LeaderboardModal />
-      <LeaderboardSettleModal />
-      <RaceModal />
-      <RecipeBookModal />
-      <EventCodexModal />
-      <DayGuideModal />
+      {/* Handcrafted Modals managed inside ModalStackProvider */}
+      <GameModalRoot />
 
       {/* DEV / ?debug=1 Debug Drawer, Layout Measurement Overlay & window.__qiGame bridge */}
       {isDebugEnabled && (
@@ -515,5 +500,6 @@ export function App() {
         />
       )}
     </main>
+    </ModalStackProvider>
   );
 }

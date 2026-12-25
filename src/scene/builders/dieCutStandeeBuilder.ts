@@ -1,0 +1,355 @@
+import * as THREE from 'three';
+import {
+  CHARACTER_RIGS,
+  COSMETIC_ITEMS_BY_ID,
+  COSMETIC_SLOT_SIZE_RATIO,
+  getAssetEntry,
+} from '../../data';
+import type { CharacterLoadout, CosmeticSlot } from '../../types/cosmetics';
+import {
+  cosmeticTextureCache,
+  getOrCreateDilatedSilhouetteTexture,
+  getTextureMaxAnisotropy,
+  loadAssetTexture,
+  loadPathTexture,
+} from '../textures/textureCache';
+import {
+  createContactShadowTexture,
+  createDieCutFallbackTexture,
+} from '../textures/proceduralTextures';
+
+export interface DieCutMeshOptions {
+  assetKey: string;
+  texturePathOverride?: string;
+  width: number;
+  height: number;
+  tiltX?: number;
+  backingColor?: number;
+  outlineColor?: number;
+  label?: string;
+  castShadow?: boolean;
+  contactShadow?: boolean;
+}
+
+/**
+ * Builds a 2.5D die-cut papercraft upright token/standee:
+ * - Front textured art plane (with alphaTest for crisp die-cut silhouette)
+ * - Cream cardboard backing layer slightly offset behind it
+ * - Fine cardboard thickness rim
+ * - Real-time shadow casting
+ */
+export function createDieCutPapercraftMesh(opts: DieCutMeshOptions): THREE.Group {
+  const {
+    assetKey,
+    texturePathOverride,
+    width,
+    height,
+    tiltX = -0.38,
+    backingColor = 0xfff8ee,
+    label,
+    castShadow = true,
+    contactShadow = false,
+  } = opts;
+
+  const group = new THREE.Group();
+  group.userData.__disposed = false;
+  const pivot = new THREE.Group();
+  pivot.rotation.x = tiltX;
+  group.add(pivot);
+
+  if (contactShadow) {
+    const shadowTex = createContactShadowTexture();
+    const shadowGeo = new THREE.PlaneGeometry(width * 0.86, width * 0.48);
+    const shadowMat = new THREE.MeshBasicMaterial({
+      map: shadowTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.72,
+    });
+    const shadowPlane = new THREE.Mesh(shadowGeo, shadowMat);
+    shadowPlane.rotation.x = -Math.PI / 2;
+    shadowPlane.position.set(0, 0.006, 0.02);
+    group.add(shadowPlane);
+  }
+
+  const entry = getAssetEntry(assetKey);
+  const fallbackTex = createDieCutFallbackTexture(
+    entry.fallbackEmoji,
+    entry.fallbackColor,
+    label
+  );
+
+  const frontGeo = new THREE.PlaneGeometry(width, height);
+  const frontMat = new THREE.MeshStandardMaterial({
+    map: fallbackTex,
+    transparent: true,
+    alphaTest: 0.28,
+    roughness: 0.72,
+    metalness: 0.02,
+    side: THREE.DoubleSide,
+  });
+
+  const frontMesh = new THREE.Mesh(frontGeo, frontMat);
+  frontMesh.position.set(0, height * 0.5, 0.024);
+  frontMesh.castShadow = false;
+  frontMesh.receiveShadow = false;
+  pivot.add(frontMesh);
+
+  // Cream cardboard backing thickness layer (single unified shadow caster)
+  const backGeo = new THREE.PlaneGeometry(width * 1.03, height * 1.03);
+  const backMat = new THREE.MeshStandardMaterial({
+    map: fallbackTex,
+    color: backingColor,
+    transparent: true,
+    alphaTest: 0.25,
+    roughness: 0.9,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+  });
+  const backMesh = new THREE.Mesh(backGeo, backMat);
+  backMesh.position.set(0, height * 0.5, -0.014);
+  backMesh.castShadow = castShadow;
+  pivot.add(backMesh);
+
+  // Mid cardboard core layer for 2.5D thickness
+  const coreMat = new THREE.MeshStandardMaterial({
+    map: fallbackTex,
+    color: 0xd8b892,
+    transparent: true,
+    alphaTest: 0.25,
+    roughness: 0.95,
+    side: THREE.DoubleSide,
+  });
+  const coreMesh = new THREE.Mesh(backGeo, coreMat);
+  coreMesh.position.set(0, height * 0.5, 0.004);
+  coreMesh.castShadow = false;
+  pivot.add(coreMesh);
+
+  const applyTexture = (tex: THREE.Texture, silKey: string) => {
+    if (group.userData.__disposed) {
+      return;
+    }
+    frontMat.map = tex;
+    frontMat.needsUpdate = true;
+    backMat.map = tex;
+    backMat.needsUpdate = true;
+    coreMat.map = tex;
+    coreMat.needsUpdate = true;
+
+    if (castShadow) {
+      const silTex = getOrCreateDilatedSilhouetteTexture(silKey, tex);
+      if (silTex) {
+        backMesh.customDepthMaterial = new THREE.MeshDepthMaterial({
+          depthPacking: THREE.RGBADepthPacking,
+          map: silTex,
+          alphaTest: 0.5,
+        });
+      }
+    }
+
+    if (!group.userData.__fallbackDisposed) {
+      group.userData.__fallbackDisposed = true;
+      fallbackTex.dispose();
+    }
+  };
+
+  group.userData.__applyStandeeTexture = applyTexture;
+
+  // Load real WebP texture asynchronously and hot-swap onto front/back/core + dilated shadow depth
+  if (texturePathOverride) {
+    loadPathTexture(texturePathOverride, (tex) => applyTexture(tex, texturePathOverride));
+  } else {
+    loadAssetTexture(assetKey, (tex) => applyTexture(tex, assetKey));
+  }
+
+  return group;
+}
+
+/**
+ * Hot-swaps the standee texture on an existing die-cut standee group (or its child standee)
+ * so native Kontext expressions and outfits update live on the 3D diorama stage.
+ */
+export function updateDieCutStandeeTexturePath(root: THREE.Object3D, texturePath: string): void {
+  if (!texturePath) return;
+  const targets: Array<(tex: THREE.Texture, silKey: string) => void> = [];
+  root.traverse((obj) => {
+    const fn = obj.userData?.__applyStandeeTexture;
+    if (typeof fn === 'function') {
+      targets.push(fn as (tex: THREE.Texture, silKey: string) => void);
+    }
+  });
+  if (targets.length === 0) return;
+  loadPathTexture(texturePath, (tex) => {
+    for (const apply of targets) {
+      apply(tex, texturePath);
+    }
+  });
+}
+
+/**
+ * Recursively disposes geometries, materials, and per-instance CanvasTextures
+ * (while preserving shared WebP & silhouette textures in cache).
+ */
+export function disposeObject3D(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    obj.userData.__disposed = true;
+    if (obj instanceof THREE.Mesh || obj instanceof THREE.Points || obj instanceof THREE.Line) {
+      obj.geometry.dispose();
+      if (obj instanceof THREE.Mesh && obj.customDepthMaterial) {
+        obj.customDepthMaterial.dispose();
+      }
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const mat of mats) {
+        const mappedMat = mat as THREE.MeshStandardMaterial | THREE.MeshBasicMaterial | THREE.PointsMaterial;
+        if (
+          mappedMat.map &&
+          mappedMat.map instanceof THREE.CanvasTexture &&
+          !mappedMat.map.userData?.__sharedCache
+        ) {
+          mappedMat.map.dispose();
+        }
+        mat.dispose();
+      }
+    }
+  });
+}
+
+/**
+ * Disposes all children of a Three.js Group and clears it.
+ */
+export function clearAndDisposeGroup(group: THREE.Group): void {
+  for (const child of group.children) {
+    disposeObject3D(child);
+  }
+  group.clear();
+}
+
+/**
+ * Creates a small wooden base stand for standees / jokers so they sit naturally on surfaces.
+ */
+
+const cosmeticTextureLoader = new THREE.TextureLoader();
+
+function getCosmeticTexture(assetPath: string): THREE.Texture {
+  const existing = cosmeticTextureCache.get(assetPath);
+  if (existing) return existing;
+  const tex = cosmeticTextureLoader.load(assetPath);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = getTextureMaxAnisotropy();
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
+  cosmeticTextureCache.set(assetPath, tex);
+  return tex;
+}
+
+const SLOT_Z_OFFSET: Record<CosmeticSlot, number> = {
+  mount: -0.048,
+  aura_back: -0.036,
+  outfit: 0.038,
+  expression: 0.042,
+  face_acc: 0.046,
+  headgear: 0.052,
+  held_prop: 0.058,
+  pet_follower: 0.064,
+};
+
+/**
+ * Builds a 3D papercraft cosmetic layer group aligned strictly 1:1 to `CHARACTER_RIGS[charId]`
+ * and sharing the exact same `pivot.rotation.x = tiltX` & `COSMETIC_SLOT_SIZE_RATIO` as the
+ * 2D Wardrobe Preview so equipped items match identically with zero parallax drift (§4.9, §9-5).
+ */
+export function createCosmeticsOverlayGroup(params: {
+  characterId: string;
+  loadout: CharacterLoadout | undefined;
+  standeeWidth: number;
+  standeeHeight: number;
+  tiltX?: number;
+  suppressExpression?: boolean;
+}): THREE.Group {
+  const {
+    characterId,
+    loadout,
+    standeeWidth,
+    standeeHeight,
+    tiltX = -0.08,
+    suppressExpression = false,
+  } = params;
+  const group = new THREE.Group();
+  group.name = 'cosmetics_overlay';
+  const rig = CHARACTER_RIGS[characterId];
+  if (!rig || !loadout) return group;
+
+  const pivot = new THREE.Group();
+  pivot.rotation.x = tiltX;
+  group.add(pivot);
+
+  for (const [slotKey, itemId] of Object.entries(loadout.equipped)) {
+    if (!itemId) continue;
+    const slot = slotKey as CosmeticSlot;
+    if (suppressExpression && slot === 'expression') continue;
+    const item = COSMETIC_ITEMS_BY_ID[itemId];
+    if (!item) continue;
+    if (item.renderMode === 'character_variant' && item.perCharacterAssets?.[characterId]) {
+      continue;
+    }
+    const anchor = rig.anchors[slot];
+    if (!anchor) continue;
+
+    const tex = getCosmeticTexture(item.assetPath);
+    const scale = (anchor.scale ?? 1.0) * (item.physicalScale ?? 1.0);
+    const ax = item.attachPoint?.x ?? 0.5;
+    const ay = item.attachPoint?.y ?? 0.5;
+    const layerZ = item.renderBehind ? -0.026 : SLOT_Z_OFFSET[slot];
+
+    const effX = anchor.x + (item.anchorOffset?.x ?? 0);
+    const effY = anchor.y + (item.anchorOffset?.y ?? 0);
+    const anchorWorldX = ((effX - 128) / 256) * standeeWidth;
+    const anchorWorldY = ((256 - effY) / 256) * standeeHeight;
+
+    const baseRatio = item.fullCanvas
+      ? 1.0
+      : item.replacesBaseBody
+      ? 0.58
+      : COSMETIC_SLOT_SIZE_RATIO[slot];
+    const planeW = standeeWidth * baseRatio * scale;
+    const planeH = standeeHeight * baseRatio * scale;
+
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      alphaTest: 0.05,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(planeW, planeH), mat);
+    const posX = anchorWorldX + (0.5 - ax) * planeW;
+    const posY = anchorWorldY + (ay - 0.5) * planeH;
+    mesh.position.set(posX, posY, layerZ);
+    if (anchor.rotation) {
+      mesh.rotation.z = -(anchor.rotation * Math.PI) / 180;
+    }
+    pivot.add(mesh);
+
+    if (slot === 'mount' && item.contactShadow) {
+      const shadowGeo = new THREE.CircleGeometry(standeeWidth * 0.28, 24);
+      const shadowMat = new THREE.MeshBasicMaterial({
+        color: 0x4a3525,
+        transparent: true,
+        opacity: 0.24,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
+      shadowMesh.scale.set(1.0, 0.35, 1.0);
+      shadowMesh.position.set(anchorWorldX, Math.max(0.04, anchorWorldY), SLOT_Z_OFFSET.mount + 0.008);
+      pivot.add(shadowMesh);
+    }
+  }
+
+  return group;
+}
+
+/**
+ * Physical 3D handcrafted papercraft Gacha Machine ("機緣販賣機") standing beside the tea counter (§7.1, §9-1).
+ */
