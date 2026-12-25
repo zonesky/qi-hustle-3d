@@ -317,9 +317,9 @@ export class GachaTheaterController {
     this.skyGroup.visible = false;
     this.scene.add(this.skyGroup);
 
-    // ===== ACT 2 & 3: Midnight Lantern Sanctuary + Custom GLSL Reflective Water Pond =====
+    // ===== ACT 2 & 3: Starlit Spirit Tea Pond Sanctuary + Custom GLSL Reflective Water Pond =====
     const pondBg = this.createBackdropPlane(
-      '/assets/diorama/street_closing_bg.webp',
+      '/assets/papercraft/diorama/gacha_pond_sanctuary.webp',
       26,
       14.6,
       -9.5,
