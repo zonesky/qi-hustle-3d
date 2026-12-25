@@ -289,7 +289,7 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
                   />
                 </label>
 
-                <label className="mb-3 block text-xs font-bold">
+                <label className="mb-2 block text-xs font-bold">
                   音效音量 ({Math.round(audioSettings.sfxVolume * 100)}%)
                   <input
                     type="range"
@@ -302,7 +302,33 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
                   />
                 </label>
 
-                <div className="mb-3 flex items-center justify-between text-xs font-bold">
+                <label className="mb-2.5 block text-xs font-bold">
+                  角色配音 ({Math.round(audioSettings.voiceVolume * 100)}%)
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={audioSettings.voiceVolume}
+                    onChange={(e) => updateAudio({ voiceVolume: Number(e.target.value) })}
+                    className="mt-1 w-full accent-[#B83828]"
+                  />
+                </label>
+
+                <label className="mb-2.5 block text-xs font-bold">
+                  震動幅度 ({Math.round(audioSettings.shakeStrength * 100)}%)
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={audioSettings.shakeStrength}
+                    onChange={(e) => updateAudio({ shakeStrength: Number(e.target.value) })}
+                    className="mt-1 w-full accent-[#B83828]"
+                  />
+                </label>
+
+                <div className="mb-2 flex items-center justify-between text-xs font-bold">
                   <span>震動回饋</span>
                   <PaperButton
                     size="sm"
@@ -311,6 +337,34 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
                     className="min-h-[26px] px-2.5 py-0.5"
                   >
                     {hapticsEnabled ? '開' : '關'}
+                  </PaperButton>
+                </div>
+
+                <div className="mb-2 flex items-center justify-between text-xs font-bold">
+                  <span>減少閃光</span>
+                  <PaperButton
+                    size="sm"
+                    variant={audioSettings.reduceFlashing ? 'jade' : 'washi'}
+                    onClick={() =>
+                      updateAudio({ reduceFlashing: !audioSettings.reduceFlashing })
+                    }
+                    className="min-h-[26px] px-2.5 py-0.5"
+                  >
+                    {audioSettings.reduceFlashing ? '開' : '關'}
+                  </PaperButton>
+                </div>
+
+                <div className="mb-3 flex items-center justify-between text-xs font-bold">
+                  <span>減少鏡頭晃動</span>
+                  <PaperButton
+                    size="sm"
+                    variant={audioSettings.reduceCameraMotion ? 'jade' : 'washi'}
+                    onClick={() =>
+                      updateAudio({ reduceCameraMotion: !audioSettings.reduceCameraMotion })
+                    }
+                    className="min-h-[26px] px-2.5 py-0.5"
+                  >
+                    {audioSettings.reduceCameraMotion ? '開' : '關'}
                   </PaperButton>
                 </div>
 

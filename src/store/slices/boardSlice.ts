@@ -525,8 +525,23 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
         res.action === 'DARK_MERGE' ? 'sfx_dark_recipe' : 'sfx_merge_pop',
         { comboStep: res.nextComboCount }
       );
+      if (res.action === 'DARK_MERGE') {
+        audioManager.playVoice('voice_bobo_panic', {
+          cooldownMs: 4800,
+          cooldownKey: 'gameplay_panic',
+        });
+      } else if (res.nextComboCount >= 4) {
+        audioManager.playVoice('voice_bobo_cheer', {
+          cooldownMs: 5500,
+          cooldownKey: 'gameplay_cheer',
+        });
+      }
       if (state.hapticsEnabled) {
-        audioManager.triggerHaptic(getTuning().hapticPulseMs);
+        audioManager.triggerHaptic(
+          res.nextComboCount >= 4 || res.action === 'DARK_MERGE'
+            ? Math.round(getTuning().hapticPulseMs * 1.45)
+            : getTuning().hapticPulseMs
+        );
       }
     } else {
       audioManager.playSfx('sfx_item_drop');
@@ -1180,6 +1195,14 @@ export const createBoardSlice: GameSliceCreator<BoardSlice> = (set, get) => ({
       return;
     }
     const mods = resolveLicenseModifiers(state.licenseId, state.starterId);
+    audioManager.playSfx('sfx_shaker_shake', { comboStep: 3 });
+    audioManager.playVoice('voice_ahong_fever', {
+      cooldownMs: 3000,
+      cooldownKey: 'gameplay_fever',
+    });
+    if (state.hapticsEnabled) {
+      audioManager.triggerHaptic(36);
+    }
     audioManager.playBgm('bgm_fever_shaker', 300);
     set({
       feverCharge: 0,

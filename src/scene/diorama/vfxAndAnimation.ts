@@ -2,12 +2,24 @@ import * as THREE from 'three';
 import { ICE_TUNING } from '../../data';
 import type { FeedbackTier } from '../../data/uiTokens';
 import type { GridCoord } from '../../types/board';
+import {
+  evaluateOvershootPopScale,
+  type FeedbackTriggerResult,
+} from './gameFeel';
 import type {
   CellVisualState,
   CustomerVisualState,
   DragTargetKind,
   ParticleBurst,
 } from './types';
+
+interface HitFlashRing {
+  mesh: THREE.Mesh;
+  age: number;
+  duration: number;
+  maxScale: number;
+  peakOpacity: number;
+}
 
 interface IceSpreadCreepFx {
   mesh: THREE.Mesh;
@@ -39,40 +51,100 @@ export interface AnimationFrameContext {
 export class DioramaVfxManager {
   private effectsGroup: THREE.Group;
   private reducedMotion: boolean;
-  private onFeedback?: (tier: FeedbackTier) => void;
+  private onFeedback?: (tier: FeedbackTier) => FeedbackTriggerResult | void;
   private particleBursts: ParticleBurst[] = [];
   private iceSpreadFxList: IceSpreadCreepFx[] = [];
+  private flashRings: HitFlashRing[] = [];
   private boboExcitedTimer = 0;
   private recycleLidOpenProgress = 0;
 
   constructor(
     effectsGroup: THREE.Group,
     reducedMotion: boolean,
-    onFeedback?: (tier: FeedbackTier) => void
+    onFeedback?: (tier: FeedbackTier) => FeedbackTriggerResult | void
   ) {
     this.effectsGroup = effectsGroup;
     this.reducedMotion = reducedMotion;
     this.onFeedback = onFeedback;
   }
 
+  public setReducedMotion(reduced: boolean): void {
+    this.reducedMotion = reduced;
+  }
+
   public resetRecycleLid(): void {
     this.recycleLidOpenProgress = 0;
   }
 
-  public triggerOrderDeliveryFx(customerAnchor: THREE.Vector3 | null): void {
-    if (customerAnchor) {
-      this.spawnBurst(customerAnchor.clone().add(new THREE.Vector3(0, -0.35, 0.2)), 0xff8c5a, 24);
-    }
-    this.boboExcitedTimer = 1.1;
-    this.onFeedback?.('medium');
+  private spawnImpactRing(
+    origin: THREE.Vector3,
+    colorHex: number,
+    flashMode: 'none' | 'flash' | 'tint' | 'suppressed',
+    maxScale = 1.45
+  ): void {
+    if (flashMode === 'none' || flashMode === 'suppressed') return;
+    const isGentleTint = flashMode === 'tint' || this.reducedMotion;
+    const geo = new THREE.RingGeometry(0.18, 0.42, 24);
+    const mat = new THREE.MeshBasicMaterial({
+      color: isGentleTint ? 0xf6c56d : colorHex,
+      transparent: true,
+      opacity: isGentleTint ? 0.34 : 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(origin.x, origin.y + 0.06, origin.z);
+    mesh.scale.setScalar(0.35);
+    this.effectsGroup.add(mesh);
+    this.flashRings.push({
+      mesh,
+      age: 0,
+      duration: isGentleTint ? 0.28 : 0.22,
+      maxScale,
+      peakOpacity: isGentleTint ? 0.34 : 0.72,
+    });
   }
 
-  public triggerMergeFx(cellVis: CellVisualState | null): void {
-    if (cellVis) {
-      this.spawnBurst(cellVis.worldPos.clone().add(new THREE.Vector3(0, 0.35, 0)), 0xffe066, 16);
-      cellVis.bouncePhase = 1.0;
+  public triggerOrderDeliveryFx(customerAnchor: THREE.Vector3 | null): void {
+    const res = this.onFeedback?.('medium');
+    const count = res?.particleCount ?? 22;
+    if (customerAnchor) {
+      const origin = customerAnchor.clone().add(new THREE.Vector3(0, -0.35, 0.2));
+      this.spawnBurst(origin, 0xff8c5a, Math.max(14, count));
+      this.spawnImpactRing(origin, 0xfff0c2, res?.flashMode ?? 'tint', 1.75);
     }
-    this.onFeedback?.('small');
+    this.boboExcitedTimer = 1.25;
+  }
+
+  public triggerMergeFx(cellVis: CellVisualState | null, tier: FeedbackTier = 'small'): void {
+    const res = this.onFeedback?.(tier);
+    const count =
+      tier === 'large'
+        ? Math.max(24, res?.particleCount ?? 24)
+        : tier === 'medium'
+          ? Math.max(16, res?.particleCount ?? 14)
+          : Math.max(10, res?.particleCount ?? 8);
+    if (cellVis) {
+      const colorHex = tier === 'large' ? 0xffb347 : tier === 'medium' ? 0xffe478 : 0xffe066;
+      this.spawnBurst(cellVis.worldPos.clone().add(new THREE.Vector3(0, 0.35, 0)), colorHex, count);
+      cellVis.bouncePhase = 1.0;
+      if (tier !== 'small') {
+        this.spawnImpactRing(
+          cellVis.worldPos,
+          tier === 'large' ? 0xfff5d6 : 0xffe082,
+          res?.flashMode ?? 'tint',
+          tier === 'large' ? 1.85 : 1.35
+        );
+      }
+    }
+  }
+
+  public triggerFeverStartFx(origin: THREE.Vector3): void {
+    const res = this.onFeedback?.('large');
+    this.spawnBurst(origin.clone().add(new THREE.Vector3(0, 0.55, 0)), 0xffc84a, 30);
+    this.spawnImpactRing(origin, 0xffd25a, res?.flashMode ?? 'tint', 2.4);
+    this.boboExcitedTimer = 1.8;
   }
 
   public dispose(): void {
@@ -82,6 +154,12 @@ export class DioramaVfxManager {
       (fx.mesh.material as THREE.Material).dispose();
     }
     this.iceSpreadFxList = [];
+    for (const ring of this.flashRings) {
+      this.effectsGroup.remove(ring.mesh);
+      ring.mesh.geometry.dispose();
+      (ring.mesh.material as THREE.Material).dispose();
+    }
+    this.flashRings = [];
     for (const b of this.particleBursts) {
       this.effectsGroup.remove(b.points);
       b.points.geometry.dispose();
@@ -268,10 +346,12 @@ export class DioramaVfxManager {
           getDragTargetKind(rowNum, colNum) === 'merge';
 
         if (vis.bouncePhase > 0) {
-          vis.bouncePhase = Math.max(0, vis.bouncePhase - dt * 3.8);
-          const s = 1 + Math.sin(vis.bouncePhase * Math.PI) * 0.24;
-          vis.itemGroup.scale.set(1 / Math.sqrt(s), s, 1);
-          vis.itemGroup.position.y = 0.025;
+          const popDuration = 0.22;
+          vis.bouncePhase = Math.max(0, vis.bouncePhase - dt / popDuration);
+          const elapsedPop = (1 - vis.bouncePhase) * popDuration;
+          const pop = evaluateOvershootPopScale(elapsedPop, popDuration, 1.24, 0.78);
+          vis.itemGroup.scale.set(pop.x, pop.y, pop.z);
+          vis.itemGroup.position.y = 0.025 + Math.sin(vis.bouncePhase * Math.PI) * 0.06;
         } else if (isMergeTarget && !this.reducedMotion) {
           const bob = Math.abs(Math.sin(elapsed * 8.0)) * 0.07;
           vis.itemGroup.position.y = 0.025 + bob;
@@ -353,6 +433,23 @@ export class DioramaVfxManager {
       fx.mesh.scale.set(1 + (1 - growT) * 0.2, Math.max(0.05, easedGrow), 1);
       const fadeOut = t > 0.65 ? Math.max(0, 1 - (t - 0.65) / 0.35) : 1;
       (fx.mesh.material as THREE.MeshBasicMaterial).opacity = 0.88 * fadeOut;
+    }
+
+    // Impact flash / warm tint rings (WCAG 2.3.1 compliant)
+    for (let i = this.flashRings.length - 1; i >= 0; i--) {
+      const ring = this.flashRings[i];
+      ring.age += dt;
+      if (ring.age >= ring.duration) {
+        this.effectsGroup.remove(ring.mesh);
+        ring.mesh.geometry.dispose();
+        (ring.mesh.material as THREE.Material).dispose();
+        this.flashRings.splice(i, 1);
+        continue;
+      }
+      const t = Math.min(1, ring.age / ring.duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      ring.mesh.scale.setScalar(0.35 + (ring.maxScale - 0.35) * eased);
+      (ring.mesh.material as THREE.MeshBasicMaterial).opacity = ring.peakOpacity * (1 - t);
     }
 
     // Particle bursts

@@ -21,6 +21,7 @@ import {
   getTuning,
   getUnlockedFeaturesForDay,
   hasGuidesForDay,
+  mapCustomerIdToSpeaker,
   resolveLicenseModifiers,
 } from '../../data';
 import {
@@ -431,6 +432,17 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       scheduleClearLastScoreBreakdown(() => {
         set({ lastScoreBreakdown: null });
       });
+      audioManager.playSfx('sfx_coin_cascade', { comboStep: Math.min(4, nextComboCount) });
+      if (state.hapticsEnabled) {
+        audioManager.triggerHaptic(24);
+      }
+      if (targetOrderBefore) {
+        audioManager.playCharacterVoice(
+          mapCustomerIdToSpeaker(targetOrderBefore.customerId),
+          'cheer',
+          { cooldownMs: 4200, cooldownKey: 'gameplay_order' }
+        );
+      }
       finishResolution();
       get().advanceCoachEvent('submit_order');
       return;
@@ -526,7 +538,17 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
 
     const finalSlamTimer = window.setTimeout(() => {
       const cur = get();
-      audioManager.playSfx('sfx_coin_cascade');
+      audioManager.playSfx('sfx_coin_cascade', { comboStep: Math.min(5, nextComboCount) });
+      if (cur.hapticsEnabled) {
+        audioManager.triggerHaptic(28);
+      }
+      if (targetOrderBefore) {
+        audioManager.playCharacterVoice(
+          mapCustomerIdToSpeaker(targetOrderBefore.customerId),
+          'cheer',
+          { cooldownMs: 4200, cooldownKey: 'gameplay_order' }
+        );
+      }
       set({
         stageScore: cur.stageScore + cur.pendingStageScoreDelta,
         pendingStageScoreDelta: 0,

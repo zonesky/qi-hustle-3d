@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { audioManager } from '../../audio';
 import {
   CHAPTERS_BY_ID,
@@ -23,10 +24,30 @@ export function DialogueModal() {
   const advanceDialogue = useGameStore((s) => s.advanceDialogue);
   const skipDialogue = useGameStore((s) => s.skipDialogue);
 
-  if (phase !== 'DIALOGUE_LOCK' || !activeEpisode) return null;
+  const isDialogueActive = phase === 'DIALOGUE_LOCK' && Boolean(activeEpisode);
+  const activeLine = isDialogueActive ? activeEpisode?.lines[dialogueLineIndex] : undefined;
 
-  const line = activeEpisode.lines[dialogueLineIndex];
-  if (!line) return null;
+  useEffect(() => {
+    audioManager.setBgmDuck('dialogue', isDialogueActive);
+    return () => {
+      audioManager.setBgmDuck('dialogue', false);
+      audioManager.stopVoice();
+    };
+  }, [isDialogueActive]);
+
+  useEffect(() => {
+    if (!activeLine) return;
+    if (activeLine.sfx) {
+      audioManager.playSfx(activeLine.sfx);
+    }
+    audioManager.playCharacterVoice(activeLine.speakerId, activeLine.expression, {
+      interrupt: true,
+    });
+  }, [activeEpisode?.id, dialogueLineIndex, activeLine]);
+
+  if (!isDialogueActive || !activeEpisode || !activeLine) return null;
+
+  const line = activeLine;
 
   const speakerName = CHARACTERS_BY_ID[line.speakerId]?.name ?? line.speakerId;
   const speakerKey =
@@ -126,6 +147,7 @@ export function DialogueModal() {
               data-testid="dialogue-skip-btn"
               onClick={(e) => {
                 e.stopPropagation();
+                audioManager.stopVoice();
                 skipDialogue();
               }}
               className="craft-btn craft-btn-washi shrink-0 px-2.5 py-0.5 text-xs"

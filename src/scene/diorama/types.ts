@@ -92,6 +92,7 @@ export interface DioramaSyncParams {
   jokers: string[];
   maxJokerSlots: number;
   isFeverActive: boolean;
+  comboCount?: number;
   lastMergeFxId: number;
   lastMergeCoord?: GridCoord | null;
   inspectedCoord?: GridCoord | null;

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { audioManager } from '../audio';
 import { ICE_TUNING, ITEMS_BY_ID, SPAWNERS_BY_ID } from '../data';
+import type { FeedbackTier } from '../data/uiTokens';
 import { resolveCharacterStandeeAsset } from '../data/gacha';
 import { canFulfillOrder } from '../engine';
 import type { BoardCell, StarterId } from '../types/board';
@@ -29,6 +31,7 @@ import {
   type RendererMemorySnapshot,
 } from './core/disposalRegistry';
 import { DioramaCameraRig } from './diorama/cameraRig';
+import { GameFeelCoordinator } from './diorama/gameFeel';
 import { DioramaLightingRig } from './diorama/lightingRig';
 import {
   BOARD_Z_OFFSET,
@@ -106,6 +109,9 @@ export class DioramaGameController {
 
   private dragController: DioramaDragController;
   private vfxManager: DioramaVfxManager;
+  private gameFeel: GameFeelCoordinator;
+  private unsubscribeAudioSettings: (() => void) | null = null;
+  private simElapsed = 0;
   private gachaTheater: GachaTheaterController | null = null;
 
   private rows = 6;
@@ -140,11 +146,28 @@ export class DioramaGameController {
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
     this.camera = new THREE.PerspectiveCamera(30, width / height, 0.5, 80);
-    this.cameraRig = new DioramaCameraRig(this.camera, reducedMotion);
-
-    this.vfxManager = new DioramaVfxManager(this.effectsGroup, reducedMotion, (tier) => {
-      this.cameraRig.triggerFeedback(tier);
+    const initialAudio = audioManager.getSettings();
+    const initialReduced = reducedMotion || initialAudio.reduceCameraMotion;
+    this.cameraRig = new DioramaCameraRig(this.camera, initialReduced);
+    this.gameFeel = new GameFeelCoordinator({
+      shakeStrength: reducedMotion ? 0 : initialAudio.shakeStrength,
+      reduceFlashing: reducedMotion || initialAudio.reduceFlashing,
+      reduceCameraMotion: initialReduced,
     });
+    this.unsubscribeAudioSettings = audioManager.subscribeSettings((settings) => {
+      const reduced = reducedMotion || settings.reduceCameraMotion;
+      this.cameraRig.setReducedMotion(reduced);
+      this.vfxManager.setReducedMotion(reduced);
+      this.gameFeel.updateSettings({
+        shakeStrength: reducedMotion ? 0 : settings.shakeStrength,
+        reduceFlashing: reducedMotion || settings.reduceFlashing,
+        reduceCameraMotion: reduced,
+      });
+    });
+
+    this.vfxManager = new DioramaVfxManager(this.effectsGroup, initialReduced, (tier) =>
+      this.gameFeel.triggerFeedback(tier, this.timer.getElapsed())
+    );
     this.dragController = new DioramaDragController({
       container: this.container,
       camera: this.camera,
@@ -325,6 +348,7 @@ export class DioramaGameController {
       jokers,
       maxJokerSlots,
       isFeverActive,
+      comboCount = 0,
       lastMergeFxId,
       lastMergeCoord,
       inspectedCoord,
@@ -337,11 +361,16 @@ export class DioramaGameController {
       cameraFocus = 'default',
     } = params;
 
+    const wasFeverActive = this.isFeverActive;
     this.currentBoard = board;
     this.currentJokers = jokers;
     this.isFeverActive = isFeverActive;
     this.isInputLocked = Boolean(isInputLocked);
     this.dragController.setPreviewCells(previewCells ?? null);
+
+    if (!wasFeverActive && isFeverActive) {
+      this.vfxManager.triggerFeverStartFx(new THREE.Vector3(0, 0.35, BOARD_Z_OFFSET));
+    }
 
     const nextFocus: CameraFocusMode = cameraFocus ?? 'default';
     if (nextFocus !== this.cameraFocus) {
@@ -664,13 +693,23 @@ export class DioramaGameController {
       this.layoutCustomers();
     }
 
-    // Trigger merge particle burst & micro-shake on new merge
+    // Trigger merge particle burst, hit-stop & trauma proportional to combo/item tier
     if (lastMergeFxId > 0 && lastMergeFxId !== this.lastMergeFxId) {
       this.lastMergeFxId = lastMergeFxId;
       const mergeVis = lastMergeCoord
         ? this.cellVisuals.get(`${lastMergeCoord.row},${lastMergeCoord.col}`) ?? null
         : null;
-      this.vfxManager.triggerMergeFx(mergeVis);
+      const mergedCell = lastMergeCoord
+        ? board[lastMergeCoord.row]?.[lastMergeCoord.col]
+        : undefined;
+      const mergedItem = mergedCell?.itemId ? ITEMS_BY_ID[mergedCell.itemId] : undefined;
+      const mergeTier: FeedbackTier =
+        (mergedItem?.level ?? 0) >= 5 || comboCount >= 5
+          ? 'large'
+          : (mergedItem?.level ?? 0) >= 4 || comboCount >= 2 || isFeverActive
+            ? 'medium'
+            : 'small';
+      this.vfxManager.triggerMergeFx(mergeVis, mergeTier);
     }
 
     // Trigger creeping frost animation on ice spread
@@ -779,6 +818,7 @@ export class DioramaGameController {
     options: { startSettled?: boolean } = {},
   ): void {
     if (this.disposed) return;
+    this.gameFeel.reset();
     this.endGachaTheater();
 
     const el = this.renderer?.domElement;
@@ -1087,17 +1127,19 @@ export class DioramaGameController {
     this.renderer.setAnimationLoop(() => {
       if (this.disposed || !this.renderer) return;
       this.timer.update();
-      const dt = Math.min(0.05, Math.max(0, this.timer.getDelta()));
-      const elapsed = this.timer.getElapsed();
+      const realDt = Math.min(0.05, Math.max(0, this.timer.getDelta()));
 
       if (this.gachaTheater) {
-        this.gachaTheater.updateAndRender(this.renderer, dt);
+        this.gachaTheater.updateAndRender(this.renderer, realDt);
         return;
       }
 
+      const feelStep = this.gameFeel.step(realDt);
+      this.simElapsed += feelStep.simDt;
+
       this.vfxManager.updateFrame({
-        dt,
-        elapsed,
+        dt: feelStep.simDt,
+        elapsed: this.simElapsed,
         isFeverActive: this.isFeverActive,
         lanternGroups: this.lanternGroups,
         lanternLight: this.lightingRig?.lanternLight ?? null,
@@ -1114,7 +1156,7 @@ export class DioramaGameController {
         boboBaseY: STAGE_METRICS.boboBaseY,
       });
 
-      if (this.cameraRig.update(dt)) {
+      if (this.cameraRig.update(realDt, feelStep.shake)) {
         this.anchorsDirty = true;
       }
 
@@ -1131,6 +1173,9 @@ export class DioramaGameController {
   public dispose(): void {
     this.disposed = true;
     this.renderer?.setAnimationLoop(null);
+    this.gameFeel.reset();
+    this.unsubscribeAudioSettings?.();
+    this.unsubscribeAudioSettings = null;
 
     this.endGachaTheater();
     this.dragController.detach(this.renderer?.domElement);
