@@ -36,6 +36,40 @@ body,
   filter: invert(1) contrast(1.45) saturate(1.15);
 }
 
+@keyframes gachaCutInSlide {
+  0% {
+    opacity: 0;
+    transform: translateX(-48px) skewX(-6deg) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) skewX(0deg) scale(1);
+  }
+}
+
+@keyframes gachaSmashPop {
+  0% {
+    opacity: 0;
+    transform: scale(2.1);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.gacha-cutin-banner {
+  animation: gachaCutInSlide 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.gacha-smash-pop {
+  animation: gachaSmashPop 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 .gacha-paper-grain {
   background-image: radial-gradient(rgba(74, 53, 37, 0.06) 1px, transparent 0);
   background-size: 14px 14px;
@@ -79,6 +113,11 @@ body,
 @media (prefers-reduced-motion: reduce) {
   .gacha-impact-negative {
     filter: none;
+  }
+
+  .gacha-cutin-banner,
+  .gacha-smash-pop {
+    animation: none;
   }
 
   .gacha-flip-inner {

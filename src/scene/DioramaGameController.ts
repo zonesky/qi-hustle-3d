@@ -926,6 +926,10 @@ export class DioramaGameController {
     this.gachaTheater?.handlePointerDown(e.clientX, e.clientY);
   };
 
+  private onTheaterPointerUp = (): void => {
+    this.gachaTheater?.handlePointerUp();
+  };
+
   public startGachaTheater(
     plan: GachaTheaterPlan,
     callbacks: GachaTheaterCallbacks = {},
@@ -937,12 +941,26 @@ export class DioramaGameController {
     const el = this.renderer?.domElement;
     if (el) {
       this.dragController.detach(el);
-      el.addEventListener('pointermove', this.onTheaterPointerMove);
       el.addEventListener('pointerdown', this.onTheaterPointerDown);
+      window.addEventListener('pointermove', this.onTheaterPointerMove);
+      window.addEventListener('pointerup', this.onTheaterPointerUp);
+      window.addEventListener('pointercancel', this.onTheaterPointerUp);
     }
 
     this.gachaTheater = new GachaTheaterController(this.container, plan, callbacks, options);
     this.gachaTheater.resize(this.container.clientWidth, this.container.clientHeight);
+  }
+
+  public beginGachaPull(clientY = 0): void {
+    this.gachaTheater?.beginPull(clientY);
+  }
+
+  public updateGachaPull(clientY: number): void {
+    this.gachaTheater?.updatePull(clientY);
+  }
+
+  public releaseGachaPull(): void {
+    this.gachaTheater?.releasePull();
   }
 
   public triggerGachaCrank(): void {
@@ -960,8 +978,10 @@ export class DioramaGameController {
   public endGachaTheater(): void {
     const el = this.renderer?.domElement;
     if (el) {
-      el.removeEventListener('pointermove', this.onTheaterPointerMove);
       el.removeEventListener('pointerdown', this.onTheaterPointerDown);
+      window.removeEventListener('pointermove', this.onTheaterPointerMove);
+      window.removeEventListener('pointerup', this.onTheaterPointerUp);
+      window.removeEventListener('pointercancel', this.onTheaterPointerUp);
       if (this.gachaTheater) {
         this.dragController.attach(el);
       }

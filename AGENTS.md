@@ -10,6 +10,10 @@
 2. **無頭引擎保護**：`src/engine/*` 與 `src/data/*` 為已平衡驗證的遊戲核心，非必要不改核心規則數值。
 3. **視覺與字體**：全局字體 `Noto Sans TC`，數字 `tabular-nums`，描邊墨色 `#4A3525`（禁純黑 `#000000`），所有互動與數字字級 `>= 12px`。
 4. **世界觀稱呼**：女性（`她`）=`bobo`（波波）、`dandan`（旦旦）、`mimi`（米米）；男性（`他`）=`ahong`（阿宏）、`danny`（丹尼）。對話每句 `<= 35` 字、禁文言文。
+5. **3D 美術與電影級 VFX 質感硬性規範（嚴禁小畫家幾何 / AI Slop）**：
+   - **禁止素色幾何拼湊**：嚴禁使用無貼圖純色基本幾何（如多面體球當樹、純色圓當湖、白底方塊 Canvas2D 貼圖當核心演出物件）來充當場景或特效；所有背景與主要物件必須優先使用專案精繪微縮美術資產（`public/assets/papercraft/*`、`public/assets/diorama/*`）或自訂 GLSL 質感著色器。
+   - **標準電影級 WebGL VFX 管線**：凡涉及高潮演出、扭蛋、大招、開箱與重要場景氛圍，一律採用 **`pmndrs/postprocessing`**（Half-Float HDR ＋ Selective Mipmap Bloom ＋ ACES Filmic 色調映射 ＋ 衝擊色散 Chromatic Aberration）搭配 **`three.quarks`**（GPU 批處理粒子／星塵／爆炸旋渦）與自訂 HDR Ribbon／水面折射 Shader；禁止為追求「零外部套件」而降級視覺品質。
+   - **生圖優先引擎**：需要生成新場景圖或精緻素材時，一律優先使用內建 **`image-generator`（Nano Banana）**，避免依賴外部免費層易 429 限額的 MCP 額度；生圖後須目視驗收再放入 `public/assets/`。
 
 ## 主架構
 - 完整世界觀與系統藍圖見 `docs/ARCHITECTURE.md`（母文件：GitHub Issue #9）。

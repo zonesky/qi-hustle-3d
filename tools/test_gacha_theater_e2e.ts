@@ -76,14 +76,35 @@ async function runViewport(page: Page, tag: string, errors: string[]) {
 
   const before = await snapshot(page);
 
-  // Flow A: single SSR preview — idle -> crank -> SKIP -> settled grid -> close
+  // Flow A: single SSR preview — verify hold does NOT prematurely launch before release!
   await startPreview(page, 'single_ssr_fakeout');
   await page.waitForSelector('[data-testid="gacha-crank-btn"]', { timeout: 10000 });
   check(`${tag} single canvas during theater`, (await page.locator('canvas').count()) === 1);
+  await page.waitForTimeout(350);
   await page.screenshot({ path: `qa_output/gacha_theater_${tag}_idle.png` });
-  await page.click('[data-testid="gacha-crank-btn"]');
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: `qa_output/gacha_theater_${tag}_running.png` });
+
+  // Tactile drag-and-release test: press down + drag down -> MUST remain charging until mouse up!
+  const crankBox = await page.locator('[data-testid="gacha-crank-btn"]').boundingBox();
+  check(`${tag} crank lever box valid`, Boolean(crankBox && crankBox.height >= 48));
+  if (crankBox) {
+    const cx = crankBox.x + crankBox.width / 2;
+    const cy = crankBox.y + crankBox.height / 2;
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx, cy + 85, { steps: 6 });
+    await page.waitForTimeout(420);
+    const stillCharging = await page.locator('[data-testid="gacha-crank-btn"]').isVisible();
+    check(`${tag} does NOT launch before pointerup release`, stillCharging);
+    await page.screenshot({ path: `qa_output/gacha_theater_${tag}_charging.png` });
+    await page.mouse.up();
+  } else {
+    await page.click('[data-testid="gacha-crank-btn"]');
+  }
+
+  // Verify crank launches cleanly after release -> capture Act 1 starry sky comet!
+  await page.waitForSelector('[data-testid="gacha-crank-btn"]', { state: 'detached', timeout: 4000 });
+  await page.waitForTimeout(1350);
+  await page.screenshot({ path: `qa_output/gacha_theater_${tag}_act1_sky.png` });
   await page.click('[data-testid="gacha-skip-anim"]');
   await page.waitForSelector('[data-testid="gacha-result-overlay"]', { timeout: 10000 });
   check(`${tag} 1x settled card-0`, (await page.locator('[data-testid="gacha-result-card-0"]').count()) >= 1);
@@ -92,16 +113,29 @@ async function runViewport(page: Page, tag: string, errors: string[]) {
   await page.waitForTimeout(400);
   check(`${tag} close restores diorama`, !(await theaterActive(page)) && (await page.locator('canvas').count()) === 1);
 
-  // Flow B: 10x previews — crank -> SKIP -> flip-all -> 10 cards -> close
+  // Flow B: 10x previews — capture full multi-act cinema shots on ten_ssr_double + verify flip-all
   for (const preset of ['ten_ssr_double', 'ten_sr', 'ten_common']) {
     await startPreview(page, preset);
     await page.waitForSelector('[data-testid="gacha-crank-btn"]', { timeout: 10000 });
     await page.click('[data-testid="gacha-crank-btn"]');
-    if (preset === 'ten_ssr_double') {
-      await page.waitForTimeout(2200);
-      await page.screenshot({ path: `qa_output/gacha_theater_${tag}_fountain.png` });
+    if (preset === 'ten_ssr_double' && tag === 'desktop') {
+      // Wait for 0.72s auto wind-up + Act 1 sky + Act 2 pond pillars (~4.2s)
+      await page.waitForTimeout(4300);
+      await page.screenshot({ path: `qa_output/gacha_theater_${tag}_act2_pond.png` });
+      // Wait into Act 3 SSR Fakeout Cut-In (~5.8s total from click)
+      await page.waitForTimeout(1600);
+      await page.screenshot({ path: `qa_output/gacha_theater_${tag}_act3_cutin.png` });
+      // Wait past 0.18s Hitstop into Golden Supernova Smash (~7.3s total)
+      await page.waitForTimeout(1650);
+      await page.screenshot({ path: `qa_output/gacha_theater_${tag}_act3_smash.png` });
+    } else if (preset === 'ten_ssr_double') {
+      await page.waitForTimeout(4200);
+      await page.screenshot({ path: `qa_output/gacha_theater_${tag}_act2_pond.png` });
     }
-    await page.click('[data-testid="gacha-skip-anim"]');
+    const skipBtn = page.locator('[data-testid="gacha-skip-anim"]');
+    if ((await skipBtn.count()) > 0 && (await skipBtn.isVisible())) {
+      await skipBtn.click();
+    }
     await page.waitForSelector('[data-testid="gacha-result-grid"]', { timeout: 10000 });
     const flipAll = page.locator('[data-testid="gacha-flip-all"]');
     // Let the settled-state effect commit before deciding whether flip-all is needed
