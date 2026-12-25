@@ -367,6 +367,7 @@ export interface GachaTheaterSession {
   poolId: string;
   poolName: string;
   isPreview: boolean;
+  previewPreset?: GachaTheaterPreviewPreset;
   forceFakeout?: boolean | 'auto';
   previewLabel?: string;
   startSettled?: boolean;

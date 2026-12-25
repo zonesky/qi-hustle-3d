@@ -124,6 +124,9 @@ export class GachaTheaterController {
   private boboGroup!: THREE.Group;
   private boboShadowMesh!: THREE.Mesh;
   private waterMat!: THREE.ShaderMaterial;
+  private pondFloorGlowMat!: THREE.MeshBasicMaterial;
+  private pondFloorGlowMesh!: THREE.Mesh;
+  private pondShockRings: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; state: { scale: number; opacity: number } }> = [];
   private baguaRig!: BaguaMandalaRig;
   private lightningGroup!: THREE.Group;
 
@@ -418,13 +421,52 @@ export class GachaTheaterController {
     this.pondBgMat = pondBg.mat;
     this.pondGroup.add(pondBg.mesh);
 
-    // Custom GLSL Mirror Water Pond Surface (animated caustics, lantern reflections, energy ripples)
+    // Custom GLSL Mirror Water Pond Surface (enlarged to 9.6 radius so bird's-eye dive view has zero hard edge!)
     this.waterMat = createSpiritWaterPondMaterial();
-    const waterGeo = new THREE.CircleGeometry(6.8, 64);
+    const waterGeo = new THREE.CircleGeometry(9.6, 64);
     const waterMesh = new THREE.Mesh(waterGeo, this.waterMat);
     waterMesh.rotation.x = -Math.PI / 2;
     waterMesh.position.set(0, -0.35, -3.2);
     this.pondGroup.add(waterMesh);
+
+    // Submerged Glowing Lakebed Core (throbs & shifts color beneath the pond surface during underwater brew!)
+    this.pondFloorGlowMat = new THREE.MeshBasicMaterial({
+      map: auraTex,
+      color: new THREE.Color(0.45, 1.35, 1.95),
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.pondFloorGlowMesh = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 7.2), this.pondFloorGlowMat);
+    this.pondFloorGlowMesh.rotation.x = -Math.PI / 2;
+    this.pondFloorGlowMesh.position.set(0, -0.31, -3.2);
+    this.pondGroup.add(this.pondFloorGlowMesh);
+
+    // 3 Concentric Expanding HDR 3D Shockwave Rings radiating across the pond during lakebed trembling
+    for (let r = 0; r < 3; r++) {
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0.55, 1.45, 2.1),
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      const ringMesh = new THREE.Mesh(new THREE.RingGeometry(0.88, 0.98, 56), ringMat);
+      ringMesh.rotation.x = -Math.PI / 2;
+      ringMesh.position.set(0, -0.29 + r * 0.004, -3.2);
+      ringMesh.scale.setScalar(0.35);
+      ringMesh.visible = false;
+      this.pondGroup.add(ringMesh);
+      this.pondShockRings.push({
+        mesh: ringMesh,
+        mat: ringMat,
+        state: { scale: 0.35, opacity: 0 },
+      });
+    }
 
     // 3-Ring Counter-Rotating HDR Bagua Mandala on water surface
     this.baguaRig = createBaguaMandalaRig();
@@ -931,15 +973,16 @@ export class GachaTheaterController {
     tl.to(this.fxProxy, 0.42, { alleyOpacity: 0, ease: 'power2Out' }, 0.12);
 
     // =========================================================================
-    // ACT 1B (0.50s – 2.35s): Genshin-Style Starry Sky Comet Sweep & Mid-Flight Color Shift
+    // ACT 1B (0.46s – 1.62s): Starry Night Sky Milky Way Glide
     // =========================================================================
-    const skyStart = 0.48;
-    const skyDur = 1.85;
+    const skyStart = 0.46;
+    const skyDur = 1.16;
     tl.call(() => {
       this.alleyGroup.visible = false;
       this.skyGroup.visible = true;
-      this.camPos.set(0, 1.2, 6.6);
-      this.camLook.set(0, 1.5, -5.0);
+      this.pondGroup.visible = false;
+      this.camPos.set(-1.1, 0.9, 6.9);
+      this.camLook.set(-1.2, 2.0, -4.0);
       this.camFovProxy.fov = portrait ? 54 : 44;
 
       for (const rt of this.orbRuntimes) {
@@ -954,15 +997,14 @@ export class GachaTheaterController {
         rt.trail.mesh.visible = true;
         rt.trailActive = true;
       }
-      gachaSfx.playChase(this.plan.count);
+      gachaSfx.playSkyAscent(this.plan.count);
     }, skyStart);
 
-    tl.to(this.fxProxy, 0.32, { skyOpacity: 1, ease: 'power2Out' }, skyStart);
-    // Sweeping cinematic camera pan across the Milky Way sky
-    tl.fromTo(this.camPos, skyDur, { x: -1.1, y: 0.8, z: 7.0 }, { x: 0.9, y: 1.75, z: 5.8, ease: 'sineInOut' }, skyStart);
-    tl.fromTo(this.camLook, skyDur, { x: -1.4, y: 2.2, z: -4.0 }, { x: 0.6, y: 0.8, z: -4.0, ease: 'sineInOut' }, skyStart);
+    tl.to(this.fxProxy, 0.28, { skyOpacity: 1, ease: 'power2Out' }, skyStart);
+    tl.fromTo(this.camPos, skyDur, { x: -1.1, y: 0.9, z: 6.9 }, { x: 0.65, y: 1.85, z: 5.9, ease: 'sineInOut' }, skyStart);
+    tl.fromTo(this.camLook, skyDur, { x: -1.2, y: 2.0, z: -4.0 }, { x: 0.45, y: 1.35, z: -4.0, ease: 'sineInOut' }, skyStart);
 
-    // Animate curved parabolic comet arcs across the starry sky
+    // High-altitude Milky Way sweep rising to the sky apex before turning downward
     const cometProgress = { t: 0 };
     tl.fromTo(
       cometProgress,
@@ -975,13 +1017,12 @@ export class GachaTheaterController {
           const p = cometProgress.t;
           for (let i = 0; i < this.orbRuntimes.length; i++) {
             const rt = this.orbRuntimes[i];
-            const stagger = isTen ? i * 0.032 : 0;
+            const stagger = isTen ? i * 0.028 : 0;
             const localP = Math.max(0, Math.min(1, (p - stagger) / Math.max(0.25, 1 - stagger * 0.7)));
-            // Quadratic Bezier arc across the Milky Way: upper-left -> glowing sky apex -> plunging right-center
             const inv = 1 - localP;
-            const endPtX = rt.pondPos.x * 0.7;
-            const endPtY = -2.2;
-            const endPtZ = -3.4;
+            const endPtX = rt.pondPos.x * 0.42;
+            const endPtY = 1.6;
+            const endPtZ = -3.1;
             const x = inv * inv * rt.arcStart.x + 2 * inv * localP * rt.arcPeak.x + localP * localP * endPtX;
             const y = inv * inv * rt.arcStart.y + 2 * inv * localP * rt.arcPeak.y + localP * localP * endPtY;
             const z = inv * inv * rt.arcStart.z + 2 * inv * localP * rt.arcPeak.z + localP * localP * endPtZ;
@@ -992,50 +1033,126 @@ export class GachaTheaterController {
       skyStart,
     );
 
-    // Mid-flight Genshin Color Shift at the Milky Way Apex (skyStart + 0.82s)!
-    const shiftAt = skyStart + 0.82;
+    // =========================================================================
+    // ACT 1C (1.60s – 2.84s): Bird's-Eye Top-Down Starfall Dive into the Spirit Pond!
+    // Camera looks steeply DOWN from starry sky onto the glowing pond while comets roar downward!
+    // =========================================================================
+    const diveStart = skyStart + skyDur - 0.02;
+    const diveDur = 1.24;
     tl.call(() => {
-      const shiftPal = RARITY_HDR_PALETTE[skyRevealRarity];
-      const boost = skyRevealRarity === 'SSR' ? 1.5 : skyRevealRarity === 'SR' ? 1.25 : 1.05;
-      for (const rt of this.orbRuntimes) {
-        const targetR = isTen ? rt.slot.initialPillarRarity : skyRevealRarity;
-        const p = RARITY_HDR_PALETTE[targetR];
-        rt.orb.setRarity(targetR, boost);
-        rt.trail.setColor(p.trail);
+      this.skyGroup.visible = false;
+      this.pondGroup.visible = true;
+      this.fxProxy.skyOpacity = 0;
+      this.fxProxy.pondOpacity = 0.55;
+      this.fxProxy.waterGlow = 0.55;
+      this.waterColorProxy.r = 0.35;
+      this.waterColorProxy.g = 0.85;
+      this.waterColorProxy.b = 1.25;
+
+      // Reset comet positions high above the pond for steep downward plunge
+      for (let i = 0; i < this.orbRuntimes.length; i++) {
+        const rt = this.orbRuntimes[i];
+        const spread = isTen ? (i - (this.orbRuntimes.length - 1) / 2) * 0.48 : 0;
+        const startPos = new THREE.Vector3(spread, 9.6 + Math.abs(spread) * 0.5, -1.6 + Math.abs(spread) * 0.15);
+        rt.orb.setMode('comet');
+        rt.orb.setRarity(skyRevealRarity === 'SSR' ? 'SSR' : 'R', skyRevealRarity === 'SSR' ? 1.45 : 1.2);
+        rt.orb.group.position.copy(startPos);
+        rt.orb.group.scale.setScalar(isTen ? 0.64 : 1.08);
+        rt.orb.group.visible = true;
+        rt.trail.reset(startPos);
+        rt.trail.setColor(RARITY_HDR_PALETTE[skyRevealRarity === 'SSR' ? 'SSR' : 'R'].trail);
+        rt.trail.setOpacity(1.0);
+        rt.trail.mesh.visible = true;
+        rt.trailActive = true;
       }
-      this.quarksVfx.burstAt(new THREE.Vector3(0, 2.8, -2.8), skyRevealRarity, skyRevealRarity === 'SSR' ? 95 : 48, 7.2);
-      gachaSfx.playCometShift(skyRevealRarity);
-      this.shakeIntensity = skyRevealRarity === 'SSR' ? 0.16 : 0.07;
-      this.waterColorProxy.r = shiftPal.rim.r;
-      this.waterColorProxy.g = shiftPal.rim.g;
-      this.waterColorProxy.b = shiftPal.rim.b;
-    }, shiftAt);
 
-    if (skyRevealRarity === 'SSR' || skyRevealRarity === 'SR') {
-      tl.fromTo(
-        this.fxProxy,
-        0.55,
-        { bloom: skyRevealRarity === 'SSR' ? 1.75 : 1.3 },
-        { bloom: 0.9, ease: 'power2Out' },
-        shiftAt,
-      );
-      tl.fromTo(
-        this.fxProxy,
-        0.4,
-        { chromatic: skyRevealRarity === 'SSR' ? 0.01 : 0.005 },
-        { chromatic: 0, ease: 'power3Out' },
-        shiftAt,
-      );
-    }
+      // Sync roaring atmospheric friction meteor dive 1:1 with the 1.24s plunge!
+      gachaSfx.playCometDive(this.plan.count, diveDur);
+      this.callbacks.onSubtitleChange?.({
+        speaker: this.plan.openingSpeakerName,
+        text: isTen ? '星光鎖定靈潭！十道流星俯衝墜落！' : '鎖定靈潭！穿破星空直墜潭心！',
+      });
+    }, diveStart);
 
-    // Fade sky out into Pond Sanctuary
-    tl.to(this.fxProxy, 0.25, { skyOpacity: 0, ease: 'power2Out' }, skyStart + skyDur - 0.22);
+    // Steep bird's-eye top-down swoop chasing the falling comet straight down into the pond!
+    tl.fromTo(
+      this.camPos,
+      diveDur,
+      { x: 0.35, y: portrait ? 7.6 : 6.9, z: portrait ? 2.4 : 1.85 },
+      { x: 0, y: portrait ? 3.25 : 2.55, z: portrait ? 5.85 : 4.35, ease: 'sineInOut' },
+      diveStart,
+    );
+    tl.fromTo(
+      this.camLook,
+      diveDur,
+      { x: 0, y: -0.35, z: -3.2 },
+      { x: 0, y: 0.32, z: -3.2, ease: 'sineInOut' },
+      diveStart,
+    );
+    tl.fromTo(
+      this.camFovProxy,
+      diveDur * 0.72,
+      { fov: portrait ? 56 : 46 },
+      { fov: portrait ? 62 : 53, ease: 'power4In' },
+      diveStart,
+    );
+    tl.to(this.camFovProxy, diveDur * 0.28, { fov: portrait ? 55 : 44, ease: 'power2Out' }, diveStart + diveDur * 0.72);
+    tl.to(this.fxProxy, diveDur * 0.65, { pondOpacity: 1.0, ease: 'power2Out' }, diveStart);
+
+    // Animate steep accelerating vertical plunge directly into the glowing pond water
+    const diveProgress = { t: 0 };
+    tl.fromTo(
+      diveProgress,
+      diveDur,
+      { t: 0 },
+      {
+        t: 1,
+        ease: 'power4In',
+        onUpdate: () => {
+          const p = diveProgress.t;
+          for (let i = 0; i < this.orbRuntimes.length; i++) {
+            const rt = this.orbRuntimes[i];
+            const stagger = isTen ? i * 0.022 : 0;
+            const localP = Math.max(0, Math.min(1, (p - stagger) / Math.max(0.28, 1 - stagger * 0.75)));
+            const spread = isTen ? (i - (this.orbRuntimes.length - 1) / 2) * 0.48 : 0;
+            const sx = spread;
+            const sy = 9.6 + Math.abs(spread) * 0.5;
+            const sz = -1.6 + Math.abs(spread) * 0.15;
+            const ex = rt.pondPos.x * 0.5;
+            const ey = -0.45;
+            const ez = -3.2;
+            const x = sx + (ex - sx) * localP;
+            const y = sy + (ey - sy) * localP;
+            const z = sz + (ez - sz) * localP;
+            rt.orb.group.position.set(x, y, z);
+          }
+          // Subtle atmospheric wind-friction shimmer shake as speed builds
+          if (p > 0.35) {
+            this.shakeIntensity = Math.max(this.shakeIntensity, (p - 0.35) * 0.055);
+          }
+        },
+      },
+      diveStart,
+    );
+
+    // Mid-dive stardust friction flare halfway down
+    tl.call(() => {
+      this.quarksVfx.burstAt(
+        new THREE.Vector3(0, 3.4, -2.5),
+        skyRevealRarity === 'SSR' ? 'SSR' : 'R',
+        skyRevealRarity === 'SSR' ? 64 : 36,
+        5.8,
+        0.75,
+      );
+    }, diveStart + diveDur * 0.52);
 
     // =========================================================================
-    // ACT 2 (2.35s – 4.65s): Plunge into Mirror Spirit Pond & Volumetric Pillars!
+    // ACT 2A (2.84s): Crisp Spirit-Pond Plunge Impact!
     // =========================================================================
-    const pondStart = skyStart + skyDur;
-    const pillarStagger = isTen ? 0.13 : 0; // Crisp musical firework cadence!
+    const pondStart = diveStart + diveDur;
+    const isDirectSsr = this.plan.maxRarity === 'SSR' && !this.plan.hasFakeout;
+    const isSrBrew = this.plan.maxRarity === 'SR' || this.plan.hasFakeout;
+    const submergeDur = isDirectSsr ? 2.2 : isSrBrew ? 1.65 : 1.35;
 
     tl.addLabel('fountain', pondStart);
     tl.call(() => {
@@ -1043,73 +1160,262 @@ export class GachaTheaterController {
       this.skyGroup.visible = false;
       this.pondGroup.visible = true;
       this.fxProxy.pondOpacity = 1;
-      this.shakeIntensity = 0.11;
-      this.camPos.set(0, portrait ? 3.2 : 2.55, portrait ? 5.9 : 4.2);
-      this.camLook.set(0, 0.95, -3.2);
-      this.camFovProxy.fov = portrait ? 56 : 44;
+      this.shakeIntensity = 0.09;
 
+      // Orbs plunge UNDER the water surface (hidden below while the lakebed glows & brews!)
       for (const rt of this.orbRuntimes) {
         rt.trailActive = false;
         rt.trail.setOpacity(0);
         rt.trail.mesh.visible = false;
         rt.orb.setMode('orb');
-        rt.orb.setRarity(rt.slot.initialPillarRarity, 1.15);
-        rt.orb.group.position.set(rt.pondPos.x, -0.45, rt.pondPos.z);
+        rt.orb.setRarity(rt.slot.initialPillarRarity, 1.2);
+        rt.orb.group.position.set(rt.pondPos.x, -0.95, rt.pondPos.z);
         rt.orb.group.scale.setScalar(isTen ? 0.72 : 1.18);
+        rt.orb.group.visible = false;
       }
 
+      // Crisp courtyard spirit-pond splash SFX synced 1:1 to water contact!
       gachaSfx.playPondSplash();
+      // White-cyan splash droplets bursting up at the point of water entry
+      this.quarksVfx.burstAt(new THREE.Vector3(0, -0.25, -3.2), 'R', isTen ? 56 : 42, 4.4, 0.72);
+      this.pondFloorGlowMat.color.setRGB(0.32, 1.05, 1.55);
+      this.pondFloorGlowMat.opacity = 0.36;
       this.callbacks.onSubtitleChange?.({
         speaker: this.plan.openingSpeakerName,
-        text: isTen ? '靈潭炸光啦！快數有幾顆紫跟金！' : '靈潭起光了！屏住呼吸看結果！',
+        text: '噗通！落進靈潭深處了…潭底正在劇烈震動！',
       });
     }, 'fountain');
 
-    // Pond shockwave ripple + subtle camera pull-back framing all 10 pillars
-    tl.fromTo(this.fxProxy, 1.1, { waterRipple: 0.02 }, { waterRipple: 1.0, ease: 'power2Out' }, pondStart);
-    tl.to(this.fxProxy, 0.6, { waterGlow: 0.85, ease: 'power2Out' }, pondStart);
-    tl.to(this.camPos, 1.3, { y: portrait ? 2.85 : 2.15, z: portrait ? 6.4 : 4.65, ease: 'power2Out' }, pondStart);
+    tl.fromTo(this.fxProxy, 0.75, { waterRipple: 0.02 }, { waterRipple: 0.92, ease: 'power2Out' }, pondStart);
+    tl.to(this.fxProxy, 0.45, { waterGlow: 0.72, ease: 'power2Out' }, pondStart);
 
-    // Sequential volumetric light pillars & ascending sculptural Spirit Orbs
+    // =========================================================================
+    // ACT 2B (2.98s – eruptAt): Extended Underwater Submersion + Lakebed Trembling
+    // + Expanding 3D Shockwaves + Dynamic Underwater Color-Shifting!
+    // =========================================================================
+    const submergeStart = pondStart + 0.16;
+    const eruptAt = submergeStart + submergeDur;
+
+    // Gentle suspenseful push-in watching the glowing submerged lakebed churn
+    tl.to(
+      this.camPos,
+      submergeDur,
+      { y: portrait ? 2.95 : 2.25, z: portrait ? 5.5 : 3.95, ease: 'sineInOut' },
+      submergeStart,
+    );
+    tl.to(
+      this.camLook,
+      submergeDur,
+      { y: 0.08, z: -3.2, ease: 'sineInOut' },
+      submergeStart,
+    );
+
+    // Sync muffled underwater trembling riser 1:1 with the exact submersion duration!
+    tl.call(() => {
+      gachaSfx.playUnderwaterBrew(submergeDur, isDirectSsr);
+    }, submergeStart);
+
+    // Build rarity-specific underwater color-shifting & shockwave pulse choreography!
+    interface BrewPulse {
+      frac: number;
+      color: [number, number, number];
+      isGold: boolean;
+      shake: number;
+      glowScale: number;
+      subtitle?: string;
+    }
+    const brewPulses: BrewPulse[] = isDirectSsr
+      ? [
+          { frac: 0.08, color: [0.35, 1.15, 1.85], isGold: false, shake: 0.045, glowScale: 1.0 },
+          { frac: 0.30, color: [0.85, 0.42, 1.75], isGold: false, shake: 0.075, glowScale: 1.25, subtitle: '潭底靈氣轉紫了…不對、還在暴衝！' },
+          { frac: 0.52, color: [1.95, 1.32, 0.32], isGold: true, shake: 0.125, glowScale: 1.55, subtitle: '金光裂潭！！整個靈潭都沸騰啦！！' },
+          { frac: 0.72, color: [2.25, 1.58, 0.42], isGold: true, shake: 0.16, glowScale: 1.82 },
+          { frac: 0.87, color: [2.5, 1.85, 0.55], isGold: true, shake: 0.2, glowScale: 2.05 },
+        ]
+      : isSrBrew
+        ? [
+            { frac: 0.10, color: [0.35, 1.15, 1.85], isGold: false, shake: 0.04, glowScale: 1.0 },
+            { frac: 0.38, color: [0.58, 0.55, 1.85], isGold: false, shake: 0.065, glowScale: 1.25 },
+            { frac: 0.66, color: [1.18, 0.46, 1.92], isGold: false, shake: 0.095, glowScale: 1.48, subtitle: '紫氣衝破水面了！要噴出來啦！' },
+            { frac: 0.86, color: [1.35, 0.55, 2.05], isGold: false, shake: 0.12, glowScale: 1.62 },
+          ]
+        : [
+            { frac: 0.12, color: [0.35, 1.12, 1.78], isGold: false, shake: 0.032, glowScale: 0.95 },
+            { frac: 0.48, color: [0.52, 1.28, 1.65], isGold: false, shake: 0.052, glowScale: 1.15 },
+            { frac: 0.80, color: [1.15, 0.92, 0.55], isGold: false, shake: 0.072, glowScale: 1.3 },
+          ];
+
+    brewPulses.forEach((pulse, idx) => {
+      const pulseAt = submergeStart + pulse.frac * submergeDur;
+      const ring = this.pondShockRings[idx % this.pondShockRings.length];
+      tl.call(() => {
+        this.waterColorProxy.r = pulse.color[0];
+        this.waterColorProxy.g = pulse.color[1];
+        this.waterColorProxy.b = pulse.color[2];
+        this.pondFloorGlowMat.color.setRGB(pulse.color[0], pulse.color[1], pulse.color[2]);
+        this.pondFloorGlowMesh.scale.setScalar(pulse.glowScale);
+        this.shakeIntensity = Math.max(this.shakeIntensity, pulse.shake);
+
+        ring.mat.color.setRGB(pulse.color[0], pulse.color[1], pulse.color[2]);
+        ring.mesh.visible = true;
+        gachaSfx.playUnderwaterPulse(pulse.frac, pulse.isGold);
+
+        if (pulse.subtitle) {
+          this.callbacks.onSubtitleChange?.({
+            speaker: this.plan.openingSpeakerName,
+            text: pulse.subtitle,
+          });
+        }
+
+        // Bubbling spray particles bursting upward from the churning underwater core
+        this.quarksVfx.burstAt(
+          new THREE.Vector3(0, -0.24, -3.2),
+          pulse.isGold ? 'SSR' : isSrBrew && pulse.frac > 0.5 ? 'SR' : 'R',
+          pulse.isGold ? 48 : 24,
+          pulse.isGold ? 5.2 : 3.2,
+          0.62,
+        );
+
+        // EXTRA SPECIAL SSR UNDERWATER TREATMENT: Golden Bagua Seal & crackling pond lightning!
+        if (isDirectSsr && pulse.isGold) {
+          this.lightningGroup.position.set(0, -0.1, -3.2);
+          this.lightningGroup.visible = true;
+          window.setTimeout(() => {
+            if (!this.disposed && this.phase === 'fountain') {
+              this.lightningGroup.visible = false;
+            }
+          }, 130);
+        }
+      }, pulseAt);
+
+      // Expand 3D HDR shockwave ring & GLSL water ripple across the pond surface
+      tl.fromTo(ring.state, 0.55, { scale: 0.32, opacity: 0.88 }, { scale: pulse.isGold ? 6.8 : 5.4, opacity: 0, ease: 'power2Out' }, pulseAt);
+      tl.fromTo(this.fxProxy, 0.55, { waterRipple: 0.04 }, { waterRipple: 0.96, ease: 'power2Out' }, pulseAt);
+      tl.to(this.fxProxy, 0.35, { waterGlow: pulse.isGold ? 1.35 : 0.88, bloom: pulse.isGold ? 1.38 : 0.96, ease: 'power2Out' }, pulseAt);
+    });
+
+    // Direct SSR Special: Bagua Golden Seal rises & spins beneath the boiling water + crisp vacuum breath right before eruption!
+    if (isDirectSsr) {
+      tl.to(this.fxProxy, 0.85, { baguaOpacity: 0.96, vignette: 0.7, ease: 'power2Out' }, submergeStart + submergeDur * 0.48);
+      tl.to(this.baguaRig.group.scale, 0.95, { x: 1.2, y: 1.2, z: 1.2, ease: 'backOut' }, submergeStart + submergeDur * 0.48);
+      tl.call(() => {
+        gachaSfx.playHitstopVacuum();
+        this.fxProxy.bloom = 2.05;
+        this.container.classList.add('gacha-impact-negative');
+        this.hitstopRemaining = 0.13;
+        tl.setFrozen(true);
+      }, eruptAt - 0.14);
+    }
+
+    // =========================================================================
+    // ACT 2C (eruptAt): EXPLOSIVE POND ERUPTION & VOLUMETRIC LIGHT PILLARS!
+    // =========================================================================
+    const pillarStagger = isTen ? 0.11 : 0;
+    tl.call(() => {
+      this.container.classList.remove('gacha-impact-negative');
+      this.lightningGroup.visible = false;
+      this.pondFloorGlowMat.opacity = 0.38;
+      this.shakeIntensity = isDirectSsr ? 0.24 : isSrBrew ? 0.14 : 0.09;
+
+      // Sync explosive pond water-geyser & rarity eruption audio 1:1 to visual eruption!
+      gachaSfx.playPondEruption(isDirectSsr ? 'SSR' : isSrBrew ? 'SR' : 'R');
+
+      if (isDirectSsr) {
+        this.emitPhase('smash');
+        // Colossal double golden supernova + water-geyser burst for Direct SSR!
+        this.quarksVfx.burstAt(new THREE.Vector3(0, 0.4, -3.2), 'SSR', 150, 8.2);
+        this.quarksVfx.burstAt(new THREE.Vector3(0, 0.9, -3.2), 'SSR', 75, 4.2);
+        this.callbacks.onSubtitleChange?.({
+          speaker: this.plan.openingSpeakerName,
+          text: this.plan.climaxSubtitle,
+        });
+        if (this.plan.smashHeadline && this.plan.smashSeal) {
+          this.callbacks.onSmashChange?.({
+            headline: this.plan.smashHeadline,
+            seal: this.plan.smashSeal,
+          });
+        }
+      } else {
+        this.callbacks.onSubtitleChange?.({
+          speaker: this.plan.openingSpeakerName,
+          text: isTen ? '靈潭炸光啦！快數有幾顆紫跟金！' : '靈珠破水衝天！看清楚是什麼機緣！',
+        });
+      }
+    }, eruptAt);
+
+    // Camera pulls back cleanly on eruption to frame all soaring pillars & orbs
+    tl.to(
+      this.camPos,
+      0.85,
+      { y: portrait ? 2.85 : 2.15, z: portrait ? 6.4 : 4.65, ease: 'power3Out' },
+      eruptAt,
+    );
+    tl.to(
+      this.camLook,
+      0.85,
+      { y: 1.05, z: -3.2, ease: 'power3Out' },
+      eruptAt,
+    );
+    tl.fromTo(
+      this.fxProxy,
+      0.7,
+      {
+        chromatic: isDirectSsr ? 0.017 : isSrBrew ? 0.008 : 0.003,
+        bloom: isDirectSsr ? 2.2 : isSrBrew ? 1.55 : 1.15,
+        waterRipple: 0.02,
+      },
+      {
+        chromatic: 0,
+        bloom: isDirectSsr ? 1.05 : 0.88,
+        waterRipple: 1.0,
+        ease: 'power3Out',
+      },
+      eruptAt,
+    );
+
+    // Sequential volumetric light pillars & explosive Spirit Orbs rocketing UP out of the pond!
     for (let i = 0; i < this.orbRuntimes.length; i++) {
       const rt = this.orbRuntimes[i];
-      const at = pondStart + 0.1 + i * pillarStagger;
+      const at = eruptAt + i * pillarStagger;
       tl.call(() => {
+        rt.orb.group.visible = true;
         rt.pillarMesh.visible = true;
-        gachaSfx.playPillarPop(rt.slot.initialPillarRarity, i);
+        if (isTen || i > 0) {
+          gachaSfx.playPillarPop(rt.slot.initialPillarRarity, i);
+        }
         this.quarksVfx.burstAt(
-          new THREE.Vector3(rt.pondPos.x, -0.1, rt.pondPos.z),
+          new THREE.Vector3(rt.pondPos.x, -0.05, rt.pondPos.z),
           rt.slot.initialPillarRarity,
-          isTen ? 22 : 54,
-          4.2,
+          isTen ? 26 : 62,
+          4.8,
         );
       }, at);
       const pillarOpacity =
         rt.slot.initialPillarRarity === 'N'
-          ? 0.42
+          ? 0.45
           : rt.slot.initialPillarRarity === 'R'
-            ? 0.72
-            : 0.96;
+            ? 0.74
+            : 0.98;
       const pillarHeight =
         rt.slot.initialPillarRarity === 'N'
-          ? 0.55
+          ? 0.58
           : rt.slot.initialPillarRarity === 'R'
-            ? 0.78
-            : 1.0;
-      tl.to(rt.pillarState, 0.28, { opacity: pillarOpacity, heightScale: pillarHeight, ease: 'power3Out' }, at);
+            ? 0.8
+            : 1.05;
+      tl.to(rt.pillarState, 0.26, { opacity: pillarOpacity, heightScale: pillarHeight, ease: 'power3Out' }, at);
       tl.to(
         rt.orb.group.position,
-        0.52,
+        0.54,
         {
-          y: rt.pondPos.y + (rt.slot.initialPillarRarity === 'SSR' ? 0.45 : 0.05),
+          y: rt.pondPos.y + (rt.slot.initialPillarRarity === 'SSR' ? 0.52 : 0.08),
           ease: 'backOut',
         },
-        at + 0.05,
+        at + 0.02,
       );
     }
 
-    // Generous 1.05s BREATHING HOLD so the player can savor & count every cyan/purple/gold orb!
-    const climaxStart = pondStart + 0.1 + this.orbRuntimes.length * pillarStagger + 1.05;
+    // Breathing hold to savor the erupted pillars before Act 3 Climax / Fakeout
+    const climaxStart = eruptAt + this.orbRuntimes.length * pillarStagger + (isDirectSsr ? 0.75 : 0.9);
     tl.addLabel('climax', climaxStart);
 
     // =========================================================================
@@ -1246,78 +1552,32 @@ export class GachaTheaterController {
 
       rushStart = smashAt + 1.5;
     } else if (this.plan.maxRarity === 'SSR') {
-      // --- Direct SSR: 0.72s Intense Orb Tremble & Tension -> Molten Gold Ascension! ---
+      // --- Direct SSR Euphoria Hold (Golden supernova already erupted from the pond in Act 2C!) ---
       tl.call(() => {
-        this.emitPhase('climax');
-        this.shakeIntensity = 0.085;
-        gachaSfx.playTensionRiser(0.95);
-        this.waterColorProxy.r = 1.45;
-        this.waterColorProxy.g = 0.92;
-        this.waterColorProxy.b = 0.28;
+        this.quarksVfx.burstAt(new THREE.Vector3(0, 1.45, -3.2), 'SSR', 65, 5.4);
       }, climaxStart);
-      tl.to(this.fxProxy, 0.7, { baguaOpacity: 0.88, vignette: 0.68, waterGlow: 1.35, ease: 'power2Out' }, climaxStart);
-      tl.to(this.baguaRig.group.scale, 0.7, { x: 1.08, y: 1.08, z: 1.08, ease: 'backOut' }, climaxStart);
-
-      const directSmashAt = climaxStart + 0.72;
-      tl.call(() => {
-        this.emitPhase('smash');
-        this.shakeIntensity = 0.2;
-        this.waterColorProxy.r = 1.65;
-        this.waterColorProxy.g = 1.1;
-        this.waterColorProxy.b = 0.3;
-        this.quarksVfx.burstAt(new THREE.Vector3(0, 1.3, -3.2), 'SSR', 120, 7.2);
-        this.callbacks.onSubtitleChange?.({
-          speaker: this.plan.openingSpeakerName,
-          text: this.plan.climaxSubtitle,
-        });
-        if (this.plan.smashHeadline && this.plan.smashSeal) {
-          this.callbacks.onSmashChange?.({
-            headline: this.plan.smashHeadline,
-            seal: this.plan.smashSeal,
-          });
-        }
-        gachaSfx.playDirectSsrFanfare();
-      }, directSmashAt);
-
-      tl.fromTo(this.fxProxy, 0.7, { chromatic: 0.012, bloom: 1.85 }, { chromatic: 0, bloom: 1.0, ease: 'power3Out' }, directSmashAt);
-      tl.to(this.baguaRig.group.scale, 0.5, { x: 1.18, y: 1.18, z: 1.18, ease: 'backOut' }, directSmashAt);
-      rushStart = directSmashAt + 1.85;
-    } else if (this.plan.maxRarity === 'SR') {
-      // --- SR Imperial Amethyst Climax: 0.55s Tremble -> Purple Burst (1.65s) ---
-      tl.call(() => {
-        this.emitPhase('climax');
-        this.shakeIntensity = 0.065;
-        gachaSfx.playTensionRiser(0.75);
-        this.waterColorProxy.r = 0.95;
-        this.waterColorProxy.g = 0.45;
-        this.waterColorProxy.b = 1.5;
-      }, climaxStart);
-      tl.call(() => {
-        this.shakeIntensity = 0.12;
-        this.quarksVfx.burstAt(new THREE.Vector3(0, 1.2, -3.2), 'SR', 64, 5.2);
-        this.callbacks.onSubtitleChange?.({
-          speaker: this.plan.openingSpeakerName,
-          text: this.plan.climaxSubtitle,
-        });
-        gachaSfx.playSrChord();
-      }, climaxStart + 0.55);
-      tl.fromTo(this.fxProxy, 0.55, { bloom: 1.35 }, { bloom: 0.9, ease: 'power2Out' }, climaxStart + 0.55);
-      rushStart = climaxStart + 1.65;
-    } else {
-      // --- N/R Warm Lantern Climax (1.15s) ---
-      tl.call(() => {
-        this.emitPhase('climax');
-        this.shakeIntensity = 0.04;
-        gachaSfx.playTensionRiser(0.55);
-        this.callbacks.onSubtitleChange?.({
-          speaker: this.plan.openingSpeakerName,
-          text: this.plan.climaxSubtitle,
-        });
-      }, climaxStart);
-      tl.call(() => {
-        gachaSfx.playCommonChime();
-      }, climaxStart + 0.42);
+      tl.to(this.baguaRig.group.scale, 0.7, { x: 1.28, y: 1.28, z: 1.28, ease: 'power2Out' }, climaxStart);
       rushStart = climaxStart + 1.15;
+    } else if (this.plan.maxRarity === 'SR') {
+      // --- SR Imperial Amethyst Savor Hold ---
+      tl.call(() => {
+        this.emitPhase('climax');
+        this.callbacks.onSubtitleChange?.({
+          speaker: this.plan.openingSpeakerName,
+          text: this.plan.climaxSubtitle,
+        });
+      }, climaxStart);
+      rushStart = climaxStart + 0.72;
+    } else {
+      // --- N/R Warm Lantern Savor Hold ---
+      tl.call(() => {
+        this.emitPhase('climax');
+        this.callbacks.onSubtitleChange?.({
+          speaker: this.plan.openingSpeakerName,
+          text: this.plan.climaxSubtitle,
+        });
+      }, climaxStart);
+      rushStart = climaxStart + 0.55;
     }
 
     // =========================================================================
@@ -1385,6 +1645,12 @@ export class GachaTheaterController {
     this.pondGroup.visible = true;
     this.showcaseGroup.visible = true;
     this.lightningGroup.visible = false;
+    this.pondFloorGlowMat.opacity = 0;
+    for (const ring of this.pondShockRings) {
+      ring.state.opacity = 0;
+      ring.mat.opacity = 0;
+      ring.mesh.visible = false;
+    }
 
     this.fxProxy.alleyOpacity = 0;
     this.fxProxy.skyOpacity = 0;
@@ -1621,6 +1887,16 @@ export class GachaTheaterController {
     this.baguaRig.setOpacity(this.fxProxy.baguaOpacity);
     if (this.fxProxy.baguaOpacity > 0.01) {
       this.baguaRig.update(safeDt);
+    }
+
+    // Update expanding 3D pond shockwave rings during underwater lakebed brew
+    for (const ring of this.pondShockRings) {
+      const visible = ring.state.opacity > 0.01;
+      ring.mesh.visible = visible;
+      if (visible) {
+        ring.mesh.scale.setScalar(ring.state.scale);
+        ring.mat.opacity = ring.state.opacity;
+      }
     }
 
     // Update Cinema HDR Starfall Comets, curved HDR Trails, and Volumetric Pillars

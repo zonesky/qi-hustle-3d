@@ -101,14 +101,29 @@ async function runViewport(page: Page, tag: string, errors: string[]) {
     await page.click('[data-testid="gacha-crank-btn"]');
   }
 
-  // Verify crank launches cleanly after release -> capture Act 1 starry sky comet!
+  // Verify crank launches cleanly after release -> capture Act 1C bird's-eye dive & Act 2B underwater lakebed brew!
   await page.waitForSelector('[data-testid="gacha-crank-btn"]', { state: 'detached', timeout: 4000 });
-  await page.waitForTimeout(1350);
-  await page.screenshot({ path: `qa_output/gacha_theater_${tag}_act1_sky.png` });
+  await page.waitForTimeout(2050);
+  await page.screenshot({ path: `qa_output/gacha_theater_${tag}_act1c_dive.png` });
+  await page.waitForTimeout(1650);
+  await page.screenshot({ path: `qa_output/gacha_theater_${tag}_act2b_submerge.png` });
   await page.click('[data-testid="gacha-skip-anim"]');
   await page.waitForSelector('[data-testid="gacha-result-overlay"]', { timeout: 10000 });
   check(`${tag} 1x settled card-0`, (await page.locator('[data-testid="gacha-result-card-0"]').count()) >= 1);
+  const pullAgainBtn = page.locator('[data-testid="gacha-pull-again"]');
+  const pullAgainBox = await pullAgainBtn.boundingBox();
+  check(
+    `${tag} pull-again button visible & touch-safe (>=48px)`,
+    Boolean(pullAgainBox && pullAgainBox.height >= 48 && (await pullAgainBtn.isEnabled())),
+  );
   await page.screenshot({ path: `qa_output/gacha_theater_${tag}_single_result.png` });
+
+  // Click "再抽一次" directly from reveal screen -> must seamlessly restart theater without leaving!
+  await pullAgainBtn.click();
+  await page.waitForSelector('[data-testid="gacha-crank-btn"]', { timeout: 10000 });
+  check(`${tag} pull-again seamlessly restarts theater`, await page.locator('[data-testid="gacha-crank-btn"]').isVisible());
+  await page.click('[data-testid="gacha-skip-anim"]');
+  await page.waitForSelector('[data-testid="gacha-result-overlay"]', { timeout: 10000 });
   await page.click('[data-testid="gacha-result-close"]');
   await page.waitForTimeout(400);
   check(`${tag} close restores diorama`, !(await theaterActive(page)) && (await page.locator('canvas').count()) === 1);

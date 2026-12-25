@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, SkipForward, Sparkles } from 'lucide-react';
+import { ChevronDown, RotateCcw, SkipForward, Sparkles } from 'lucide-react';
 import { gachaSfx } from '../audio';
 import { CHARACTER_RIGS, COSMETIC_ITEMS_BY_ID, COSMETIC_SLOT_LABELS } from '../data/gacha';
+import { GACHA_POOLS, getGachaPoolById } from '../data/gachaPools';
+import { GACHA_TUNING } from '../data/tuning';
+import { isPoolOpen } from '../engine/gacha';
 import type {
   GachaCameoCutIn,
   GachaShowcaseAnchor,
@@ -94,6 +97,9 @@ export function GachaTheaterOverlay({
   const activeGachaTheater = useGameStore((s) => s.activeGachaTheater);
   const gacha = useGameStore((s) => s.gacha);
   const season = useGameStore((s) => s.season);
+  const pullGacha = useGameStore((s) => s.pullGacha);
+  const openGachaTheater = useGameStore((s) => s.openGachaTheater);
+  const startGachaTheaterPreview = useGameStore((s) => s.startGachaTheaterPreview);
   const closeGachaTheater = useGameStore((s) => s.closeGachaTheater);
 
   const [focusedIndex, setFocusedIndex] = useState<number>(0);
@@ -138,10 +144,41 @@ export function GachaTheaterOverlay({
 
   if (!activeGachaTheater) return null;
 
-  const { records, poolName, isPreview, previewLabel } = activeGachaTheater;
+  const { records, poolId, poolName, isPreview, previewPreset, previewLabel } = activeGachaTheater;
   const activeBand = season.band;
   const activeTokens = activeBand ? gacha.tokensByBand[activeBand] ?? 0 : 0;
   const activeShards = activeBand ? gacha.shardsByBand[activeBand] ?? 0 : 0;
+
+  const currentPool = getGachaPoolById(poolId);
+  const poolOpen = isPoolOpen(currentPool, season.seasonId, undefined, GACHA_POOLS).open;
+  const preferredPullCount: 1 | 10 =
+    records.length === 10
+      ? activeTokens >= GACHA_TUNING.tenPullCostTokens
+        ? 10
+        : activeTokens >= GACHA_TUNING.pullCostTokens
+          ? 1
+          : 10
+      : 1;
+  const requiredTokens =
+    preferredPullCount === 10 ? GACHA_TUNING.tenPullCostTokens : GACHA_TUNING.pullCostTokens;
+  const canPullAgainReal = !isPreview && Boolean(activeBand) && poolOpen && activeTokens >= requiredTokens;
+
+  const handlePullAgain = () => {
+    if (isPreview) {
+      startGachaTheaterPreview(previewPreset ?? (records.length === 10 ? 'ten_ssr_double' : 'single_ssr_fakeout'));
+      return;
+    }
+    if (!canPullAgainReal) return;
+    const res = pullGacha({ poolId: currentPool.id, count: preferredPullCount });
+    if (res.ok && res.results.length > 0) {
+      openGachaTheater({
+        records: res.results,
+        poolId: currentPool.id,
+        poolName: currentPool.name,
+        isPreview: false,
+      });
+    }
+  };
 
   const activeRec = records[focusedIndex] ?? records[0];
   const activeItem = activeRec ? COSMETIC_ITEMS_BY_ID[activeRec.itemId] : null;
@@ -495,6 +532,31 @@ export function GachaTheaterOverlay({
                   前往衣櫃穿戴
                 </button>
               )}
+
+              <button
+                type="button"
+                data-testid="gacha-pull-again"
+                disabled={!isPreview && !canPullAgainReal}
+                onClick={handlePullAgain}
+                className={`inline-flex min-h-[48px] items-center gap-1.5 rounded-2xl border-2 border-[#4A3525] px-5 py-2 text-sm font-black shadow-[0_4px_0_#4A3525] transition-transform active:translate-y-0.5 tabular-nums ${
+                  isPreview || canPullAgainReal
+                    ? 'cursor-pointer bg-[#FFF1BE] text-[#4A3525] hover:bg-[#FFE48F]'
+                    : 'cursor-not-allowed bg-[#D8C9B8]/80 text-[#7A6352] opacity-80'
+                }`}
+              >
+                <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  {isPreview
+                    ? '再抽一次（重播）'
+                    : !poolOpen
+                      ? '此池公休中'
+                      : !canPullAgainReal
+                        ? `機緣券不足（需 ${requiredTokens} 券）`
+                        : preferredPullCount === 10
+                          ? `再來 10 連（${requiredTokens} 券）`
+                          : `再抽 1 次（${requiredTokens} 券）`}
+                </span>
+              </button>
 
               <button
                 type="button"
