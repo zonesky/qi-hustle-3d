@@ -33,6 +33,13 @@ const ENV_INTENSITY_BY_MOOD: Record<LightingMood, number> = {
  * Owns Hemisphere fill, shadow-casting key DirectionalLight (tight play-area frustum),
  * cool-twilight rim accent light, warm shop lantern PointLight, and warm PMREM IBL (`RoomEnvironment`).
  */
+export interface DioramaLightingRigOptions {
+  /** Enable warm PMREM RoomEnvironment IBL (default true; disable on CPU software WebGL). */
+  enableEnvironment?: boolean;
+  /** Shadow map resolution (default 2048; 1024 on CPU software WebGL). */
+  shadowMapSize?: number;
+}
+
 export class DioramaLightingRig {
   public readonly hemiLight: THREE.HemisphereLight;
   public readonly sunLight: THREE.DirectionalLight;
@@ -43,22 +50,28 @@ export class DioramaLightingRig {
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
   private currentMood: LightingMood = 'day';
   private baseLanternIntensity = 2.85;
+  private hemiAmbientBoost = 0;
   private disposed = false;
 
   constructor(
     scene: THREE.Scene,
     renderer?: THREE.WebGLRenderer | null,
-    disposals?: DisposalRegistry
+    disposals?: DisposalRegistry,
+    options?: DioramaLightingRigOptions
   ) {
     this.scene = scene;
+    const enableEnv = options?.enableEnvironment ?? true;
+    const shadowSize = options?.shadowMapSize ?? 2048;
+    // Compensate slightly when PMREM IBL is skipped on CPU software rasterizers so warm fill stays consistent
+    this.hemiAmbientBoost = enableEnv ? 0 : 0.14;
 
-    this.hemiLight = new THREE.HemisphereLight(0xffe9c8, 0x433229, 0.74);
+    this.hemiLight = new THREE.HemisphereLight(0xffe9c8, 0x433229, 0.74 + this.hemiAmbientBoost);
     scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight(0xfff1d6, 1.98);
     this.sunLight.position.set(5.5, 11.5, 6.5);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.sunLight.shadow.camera.near = 2;
     this.sunLight.shadow.camera.far = 32;
     this.sunLight.shadow.camera.left = -8.5;
@@ -78,7 +91,7 @@ export class DioramaLightingRig {
     this.lanternLight.position.set(0, 2.7, -3.2);
     scene.add(this.lanternLight);
 
-    if (renderer) {
+    if (renderer && enableEnv) {
       this.initEnvironment(renderer, disposals);
     }
   }
@@ -137,7 +150,7 @@ export class DioramaLightingRig {
   public setMood(mood: LightingMood): void {
     this.currentMood = mood;
     if (mood === 'fever') {
-      this.hemiLight.intensity = 0.78;
+      this.hemiLight.intensity = 0.78 + this.hemiAmbientBoost;
       this.hemiLight.color.setHex(0xffe4bc);
       this.hemiLight.groundColor.setHex(0x4b3328);
       this.sunLight.intensity = 2.14;
@@ -146,7 +159,7 @@ export class DioramaLightingRig {
       this.rimLight.color.setHex(0xff9c5e);
       this.baseLanternIntensity = 3.25;
     } else if (mood === 'night') {
-      this.hemiLight.intensity = 0.56;
+      this.hemiLight.intensity = 0.56 + this.hemiAmbientBoost;
       this.hemiLight.color.setHex(0xd0dcf5);
       this.hemiLight.groundColor.setHex(0x32241d);
       this.sunLight.intensity = 1.42;
@@ -155,7 +168,7 @@ export class DioramaLightingRig {
       this.rimLight.color.setHex(0x95b2e0);
       this.baseLanternIntensity = 3.1;
     } else {
-      this.hemiLight.intensity = 0.74;
+      this.hemiLight.intensity = 0.74 + this.hemiAmbientBoost;
       this.hemiLight.color.setHex(0xffe9c8);
       this.hemiLight.groundColor.setHex(0x433229);
       this.sunLight.intensity = 1.98;

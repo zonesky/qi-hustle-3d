@@ -116,6 +116,8 @@ export class DioramaGameController {
   private cameraRig: DioramaCameraRig;
   private disposals = new DisposalRegistry();
   private reducedMotion = false;
+  private isSoftwareRenderer = false;
+  private lastSoftwareRenderMs = 0;
   private deliveryFlightSeq = 0;
   private lastOrderReward: {
     orderId: string;
@@ -255,7 +257,20 @@ export class DioramaGameController {
       isCoarsePointer =
         typeof window !== 'undefined' &&
         (window.matchMedia?.('(pointer: coarse)').matches || width / height < 0.8);
-      const maxDpr = isCoarsePointer ? 1.5 : 2.0;
+      try {
+        const gl = this.renderer.getContext();
+        const debugExt = gl.getExtension('WEBGL_debug_renderer_info');
+        const glRenderer = String(
+          debugExt
+            ? gl.getParameter(debugExt.UNMASKED_RENDERER_WEBGL)
+            : gl.getParameter(gl.RENDERER)
+        ).toLowerCase();
+        this.isSoftwareRenderer =
+          /swiftshader|llvmpipe|softpipe|software|basic render driver/.test(glRenderer);
+      } catch {
+        this.isSoftwareRenderer = false;
+      }
+      const maxDpr = this.isSoftwareRenderer ? 1.0 : isCoarsePointer ? 1.5 : 2.0;
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
       setTextureMaxAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
       this.renderer.setSize(width, height);
@@ -284,26 +299,14 @@ export class DioramaGameController {
     this.rootGroup.add(this.effectsGroup);
 
     this.lightingRig = this.disposals.track(
-      new DioramaLightingRig(this.scene, this.renderer, this.disposals)
+      new DioramaLightingRig(this.scene, this.renderer, this.disposals, {
+        enableEnvironment: !this.isSoftwareRenderer,
+        shadowMapSize: this.isSoftwareRenderer ? 1024 : 2048,
+      })
     );
-    let isSoftwareRenderer = false;
-    try {
-      const gl = this.renderer.getContext();
-      const debugExt = gl.getExtension('WEBGL_debug_renderer_info');
-      const glRenderer = String(
-        debugExt
-          ? gl.getParameter(debugExt.UNMASKED_RENDERER_WEBGL)
-          : gl.getParameter(gl.RENDERER)
-      ).toLowerCase();
-      isSoftwareRenderer = /swiftshader|llvmpipe|softpipe|software|basic render driver/.test(
-        glRenderer
-      );
-    } catch {
-      isSoftwareRenderer = false;
-    }
     const recommendedPostFx = detectRecommendedPostFxQuality({
       isCoarsePointer,
-      isSoftwareRenderer,
+      isSoftwareRenderer: this.isSoftwareRenderer,
       viewportWidth: width,
       viewportHeight: height,
       reducedMotion: initialReduced || initialAudio.reduceFlashing,
@@ -1382,10 +1385,25 @@ export class DioramaGameController {
         this.anchorsDirty = true;
       }
 
-      if (this.postFx) {
-        this.postFx.render(realDt);
-      } else {
-        this.renderer.render(this.scene, this.camera);
+      // On CPU software WebGL (SwiftShader/llvmpipe), pace full-frame rasterization (~15 FPS)
+      // unless camera/anchors changed so the browser compositor & screenshots never starve.
+      // Hardware GPUs always render every frame at full 60+ FPS.
+      const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const shouldRender =
+        !this.isSoftwareRenderer ||
+        this.lastSoftwareRenderMs === 0 ||
+        this.anchorsDirty ||
+        nowMs - this.lastSoftwareRenderMs >= 66;
+
+      if (shouldRender) {
+        if (this.isSoftwareRenderer) {
+          this.lastSoftwareRenderMs = nowMs;
+        }
+        if (this.postFx) {
+          this.postFx.render(realDt);
+        } else {
+          this.renderer.render(this.scene, this.camera);
+        }
       }
 
       // Project 2D screen anchors for React overlay only when dirty (camera moved/resized/scene changed)
