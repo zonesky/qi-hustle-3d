@@ -413,6 +413,11 @@ export function App() {
 
   useEffect(() => {
     if (showGachaDressing || activeGachaTheater) {
+      const isPullClimax =
+        Boolean(activeGachaTheater) &&
+        theaterUiState.phase !== 'idle' &&
+        theaterUiState.phase !== 'settled';
+      audioManager.duckBgm(isPullClimax);
       audioManager.playBgm('bgm_gacha', 400);
       return;
     }
@@ -428,7 +433,7 @@ export function App() {
       audioManager.duckBgm(false);
       audioManager.playBgm(resolveStageBgm(day), 500);
     }
-  }, [phase, day, showGachaDressing, activeGachaTheater]);
+  }, [phase, day, showGachaDressing, activeGachaTheater, theaterUiState.phase]);
 
   return (
     <main className="relative h-dvh w-screen overflow-hidden bg-[#523724] select-none">
