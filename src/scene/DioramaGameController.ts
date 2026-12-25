@@ -25,7 +25,13 @@ import {
   STAGE_METRICS,
   buildEnvironmentStage,
   buildRecycleBin,
+  updateStageAmbience,
+  type StageAmbienceRig,
 } from './diorama/stageBuilder';
+import {
+  DioramaPostFx,
+  detectRecommendedPostFxQuality,
+} from './diorama/dioramaPostFx';
 import {
   DisposalRegistry,
   getRendererMemorySnapshot,
@@ -42,22 +48,41 @@ import {
   mapCustomerToStandeeKey,
   type CameraFocusMode,
   type CellVisualState,
+  type ComboHeatState,
   type CustomerVisualState,
   type DioramaCallbacks,
+  type DioramaPostFxOptions,
   type DioramaSyncParams,
+  type DragMagnetPreview,
   type JokerSlotVisualState,
+  type JuiceFlyEvent,
   type LayoutDebugSnapshot,
+  type OrderDeliveryFlightEvent,
   type SceneAnchorsSnapshot,
   type ScreenAnchor,
 } from './diorama/types';
-import { DioramaVfxManager } from './diorama/vfxAndAnimation';
+import {
+  DioramaVfxManager,
+  type OrderDeliveryFlightLaunchOptions,
+} from './diorama/vfxAndAnimation';
 import {
   GachaTheaterController,
   type GachaTheaterCallbacks,
 } from './gachaTheater/GachaTheaterController';
 import type { GachaTheaterPlan } from './gachaTheater/director';
 
-export type { CameraFocusMode, DioramaCallbacks, LayoutDebugSnapshot, SceneAnchorsSnapshot, ScreenAnchor };
+export type {
+  CameraFocusMode,
+  ComboHeatState,
+  DioramaCallbacks,
+  DioramaPostFxOptions,
+  DragMagnetPreview,
+  JuiceFlyEvent,
+  LayoutDebugSnapshot,
+  OrderDeliveryFlightEvent,
+  SceneAnchorsSnapshot,
+  ScreenAnchor,
+};
 
 export class DioramaGameController {
   private container: HTMLElement;
@@ -85,9 +110,21 @@ export class DioramaGameController {
   private raceBoardGroup: THREE.Group | null = null;
   private lanternGroups: THREE.Group[] = [];
   private dustPoints: THREE.Points | null = null;
+  private stageAmbienceRig: StageAmbienceRig | null = null;
   private lightingRig: DioramaLightingRig | null = null;
+  private postFx: DioramaPostFx | null = null;
   private cameraRig: DioramaCameraRig;
   private disposals = new DisposalRegistry();
+  private reducedMotion = false;
+  private isSoftwareRenderer = false;
+  private lastSoftwareRenderMs = 0;
+  private deliveryFlightSeq = 0;
+  private lastOrderReward: {
+    orderId: string;
+    spiritStones: number;
+    gold: number;
+    at: number;
+  } | null = null;
 
   private cellVisuals = new Map<string, CellVisualState>();
   private customerMeshes = new Map<string, CustomerVisualState>();
@@ -149,6 +186,7 @@ export class DioramaGameController {
     this.camera = new THREE.PerspectiveCamera(30, width / height, 0.5, 80);
     const initialAudio = audioManager.getSettings();
     const initialReduced = reducedMotion || initialAudio.reduceCameraMotion;
+    this.reducedMotion = initialReduced;
     this.cameraRig = new DioramaCameraRig(this.camera, initialReduced);
     this.gameFeel = new GameFeelCoordinator({
       shakeStrength: reducedMotion ? 0 : initialAudio.shakeStrength,
@@ -157,8 +195,12 @@ export class DioramaGameController {
     });
     this.unsubscribeAudioSettings = audioManager.subscribeSettings((settings) => {
       const reduced = reducedMotion || settings.reduceCameraMotion;
+      this.reducedMotion = reduced;
       this.cameraRig.setReducedMotion(reduced);
       this.vfxManager.setReducedMotion(reduced);
+      this.postFx?.setOptions({
+        reducedMotion: reduced || settings.reduceFlashing,
+      });
       this.gameFeel.updateSettings({
         shakeStrength: reducedMotion ? 0 : settings.shakeStrength,
         reduceFlashing: reducedMotion || settings.reduceFlashing,
@@ -166,8 +208,14 @@ export class DioramaGameController {
       });
     });
 
-    this.vfxManager = new DioramaVfxManager(this.effectsGroup, initialReduced, (tier) =>
-      this.gameFeel.triggerFeedback(tier, this.timer.getElapsed())
+    this.vfxManager = new DioramaVfxManager(
+      this.effectsGroup,
+      initialReduced,
+      (tier) => this.gameFeel.triggerFeedback(tier, this.timer.getElapsed()),
+      {
+        onJuiceFlyEvent: this.callbacks.onJuiceFlyEvent,
+        projectToScreen: (p) => this.projectToScreen(p),
+      }
     );
     this.dragController = new DioramaDragController({
       container: this.container,
@@ -195,18 +243,34 @@ export class DioramaGameController {
         this.anchorsDirty = true;
       },
       triggerOrderDeliveryFx: (orderId) => this.triggerOrderDeliveryFx(orderId),
+      projectToScreen: (p) => this.projectToScreen(p),
+      launchOrderDeliveryFlight: (ev) => this.launchOrderDeliveryFlight(ev),
     });
 
+    let isCoarsePointer = false;
     try {
       this.renderer = new THREE.WebGLRenderer({
         antialias: true,
         powerPreference: 'high-performance',
         alpha: false,
       });
-      const isCoarsePointer =
+      isCoarsePointer =
         typeof window !== 'undefined' &&
         (window.matchMedia?.('(pointer: coarse)').matches || width / height < 0.8);
-      const maxDpr = isCoarsePointer ? 1.5 : 2.0;
+      try {
+        const gl = this.renderer.getContext();
+        const debugExt = gl.getExtension('WEBGL_debug_renderer_info');
+        const glRenderer = String(
+          debugExt
+            ? gl.getParameter(debugExt.UNMASKED_RENDERER_WEBGL)
+            : gl.getParameter(gl.RENDERER)
+        ).toLowerCase();
+        this.isSoftwareRenderer =
+          /swiftshader|llvmpipe|softpipe|software|basic render driver/.test(glRenderer);
+      } catch {
+        this.isSoftwareRenderer = false;
+      }
+      const maxDpr = this.isSoftwareRenderer ? 1.0 : isCoarsePointer ? 1.5 : 2.0;
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
       setTextureMaxAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
       this.renderer.setSize(width, height);
@@ -234,13 +298,32 @@ export class DioramaGameController {
     this.rootGroup.add(this.raceOpponentGroup);
     this.rootGroup.add(this.effectsGroup);
 
-    this.lightingRig = this.disposals.track(new DioramaLightingRig(this.scene));
+    this.lightingRig = this.disposals.track(
+      new DioramaLightingRig(this.scene, this.renderer, this.disposals, {
+        enableEnvironment: !this.isSoftwareRenderer,
+        shadowMapSize: this.isSoftwareRenderer ? 1024 : 2048,
+      })
+    );
+    const recommendedPostFx = detectRecommendedPostFxQuality({
+      isCoarsePointer,
+      isSoftwareRenderer: this.isSoftwareRenderer,
+      viewportWidth: width,
+      viewportHeight: height,
+      reducedMotion: initialReduced || initialAudio.reduceFlashing,
+    });
+    this.postFx = this.disposals.track(
+      new DioramaPostFx(this.renderer, this.scene, this.camera, {
+        enabled: recommendedPostFx !== 'off',
+        quality: recommendedPostFx,
+        reducedMotion: initialReduced || initialAudio.reduceFlashing,
+      })
+    );
     if (typeof document !== 'undefined') {
       this.timer.connect(document);
     }
     this.disposals.track(this.timer);
 
-    const stage = buildEnvironmentStage(this.shopStageGroup);
+    const stage = buildEnvironmentStage(this.shopStageGroup, this.disposals);
     this.boboGroup = stage.boboGroup;
     this.boboStepCrate = stage.boboStepCrate;
     this.boboWorldPos.copy(stage.boboWorldPos);
@@ -250,6 +333,7 @@ export class DioramaGameController {
     this.raceBoardWorldPos.copy(stage.raceBoardWorldPos);
     this.lanternGroups = stage.lanternGroups;
     this.dustPoints = stage.dustPoints;
+    this.stageAmbienceRig = stage.ambienceRig;
 
     const bin = buildRecycleBin(this.recycleBinGroup);
     this.recycleLidPivot = bin.lidPivot;
@@ -379,6 +463,12 @@ export class DioramaGameController {
       this.applyCameraFocusTarget(false);
     }
     this.lightingRig?.setMood(isFeverActive ? 'fever' : 'day');
+    this.postFx?.setFeverBoost(isFeverActive);
+
+    const heatRes = this.gameFeel.setComboHeat(comboCount, isFeverActive, this.timer.getElapsed());
+    if (heatRes.changed) {
+      this.callbacks.onComboHeatChange?.(heatRes.state);
+    }
 
     // Check if layout structure changed
     const layoutSig =
@@ -771,9 +861,104 @@ export class DioramaGameController {
     this.anchorsDirty = true;
   }
 
-  public triggerOrderDeliveryFx(orderId: string): void {
+  public recordLastOrderReward(orderId: string, spiritStones: number, gold: number): void {
+    this.lastOrderReward = {
+      orderId,
+      spiritStones: Math.max(0, Math.round(spiritStones)),
+      gold: Math.max(0, Math.round(gold)),
+      at: Date.now(),
+    };
+  }
+
+  public launchOrderDeliveryFlight(
+    event: OrderDeliveryFlightEvent,
+    options: OrderDeliveryFlightLaunchOptions = {}
+  ): void {
+    const cust = this.customerMeshes.get(event.orderId);
+    const recentReward =
+      this.lastOrderReward &&
+      this.lastOrderReward.orderId === event.orderId &&
+      Date.now() - this.lastOrderReward.at < 1500
+        ? this.lastOrderReward
+        : null;
+    if (recentReward) {
+      this.lastOrderReward = null;
+    }
+
+    const fallbackChips = cust?.order.bonusChips ?? 0;
+    const rewardAmount =
+      options.rewardAmount ??
+      (recentReward && recentReward.spiritStones > 0
+        ? recentReward.spiritStones
+        : fallbackChips > 0
+          ? fallbackChips
+          : undefined);
+    const bonusGold =
+      options.bonusGold ??
+      (recentReward && recentReward.gold > 0 ? recentReward.gold : undefined);
+
+    this.vfxManager.launchOrderDeliveryFlight(event, {
+      projectToScreen: (p) => this.projectToScreen(p),
+      onJuiceFlyEvent: this.callbacks.onJuiceFlyEvent,
+      comboHeat: this.gameFeel.getComboHeat(),
+      rewardKind: 'spirit_stone',
+      rewardAmount,
+      bonusGold,
+      ...options,
+    });
+  }
+
+  public triggerOrderDeliveryFx(
+    orderId: string,
+    options: { rewardAmount?: number; bonusGold?: number } = {}
+  ): void {
     const cust = this.customerMeshes.get(orderId);
-    this.vfxManager.triggerOrderDeliveryFx(cust?.anchorWorld ?? null);
+    if (!cust) {
+      this.vfxManager.triggerOrderDeliveryFx(null, orderId);
+      return;
+    }
+
+    // For click-to-deliver orders, launch a full 3D parabolic cup flight from the matched board cell
+    const check = canFulfillOrder(this.currentBoard, cust.order);
+    const matchedCell = check.matchedCells[0];
+    const fromVis = matchedCell
+      ? this.cellVisuals.get(`${matchedCell.row},${matchedCell.col}`)
+      : undefined;
+    const itemId = matchedCell
+      ? this.currentBoard[matchedCell.row]?.[matchedCell.col]?.itemId ?? null
+      : null;
+    const itemDef = itemId ? ITEMS_BY_ID[itemId] ?? SPAWNERS_BY_ID[itemId] : undefined;
+
+    if (fromVis && itemDef) {
+      const fromWorldVec = fromVis.worldPos.clone().add(new THREE.Vector3(0, 0.34, 0));
+      const toWorldVec = cust.anchorWorld.clone().add(new THREE.Vector3(0, -0.32, 0.24));
+      this.deliveryFlightSeq += 1;
+      const flightEvent: OrderDeliveryFlightEvent = {
+        id: `click-delivery-${Date.now()}-${this.deliveryFlightSeq}`,
+        orderId,
+        customerId: cust.order.customerId,
+        sourceCoord: { row: matchedCell.row, col: matchedCell.col },
+        fromWorld: { x: fromWorldVec.x, y: fromWorldVec.y, z: fromWorldVec.z },
+        toWorld: { x: toWorldVec.x, y: toWorldVec.y, z: toWorldVec.z },
+        fromScreen: this.projectToScreen(fromWorldVec),
+        toScreen: this.projectToScreen(toWorldVec),
+        itemVisual: {
+          itemId: itemDef.id,
+          assetKey: itemDef.assetKey,
+          label: itemDef.name,
+        },
+        durationMs: 460,
+        createdAt: Date.now(),
+      };
+      this.callbacks.onOrderDeliveryFlight?.(flightEvent);
+      this.launchOrderDeliveryFlight(flightEvent, {
+        rewardAmount: options.rewardAmount,
+        bonusGold: options.bonusGold,
+      });
+      return;
+    }
+
+    this.vfxManager.triggerOrderDeliveryFx(cust.anchorWorld, orderId);
   }
 
   private applyCameraFocusTarget(immediate: boolean): void {
@@ -816,6 +1001,7 @@ export class DioramaGameController {
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
     this.renderer.setSize(w, h);
+    this.postFx?.resize(w, h);
     this.updateCameraFraming(true);
     this.gachaTheater?.resize(w, h);
   };
@@ -1157,6 +1343,15 @@ export class DioramaGameController {
       const feelStep = this.gameFeel.step(realDt);
       this.simElapsed += feelStep.simDt;
 
+      this.lightingRig?.update(this.simElapsed, this.isFeverActive, this.reducedMotion);
+      updateStageAmbience(
+        this.stageAmbienceRig,
+        feelStep.simDt,
+        this.simElapsed,
+        this.reducedMotion,
+        this.isFeverActive
+      );
+
       this.vfxManager.updateFrame({
         dt: feelStep.simDt,
         elapsed: this.simElapsed,
@@ -1174,13 +1369,42 @@ export class DioramaGameController {
         hoveredCell: this.dragController.getHoveredCell(),
         getDragTargetKind: (r, c) => this.dragController.getDragTargetKind(r, c),
         boboBaseY: STAGE_METRICS.boboBaseY,
+        dragMagnetPreview: this.dragController.getMagnetPreview(),
+        dragPointerWorld: this.dragController.getDragPointerWorld(),
+        comboHeat: this.gameFeel.getComboHeat(),
+        boardBounds: {
+          width: this.cols * CELL_STEP + 0.3,
+          depth: this.rows * CELL_STEP + 0.3,
+          centerZ: BOARD_Z_OFFSET,
+        },
+        flashLimiter: this.gameFeel.flashLimiter,
+        nowSec: this.timer.getElapsed(),
       });
 
       if (this.cameraRig.update(realDt, feelStep.shake)) {
         this.anchorsDirty = true;
       }
 
-      this.renderer.render(this.scene, this.camera);
+      // On CPU software WebGL (SwiftShader/llvmpipe), pace full-frame rasterization (~15 FPS)
+      // unless camera/anchors changed so the browser compositor & screenshots never starve.
+      // Hardware GPUs always render every frame at full 60+ FPS.
+      const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const shouldRender =
+        !this.isSoftwareRenderer ||
+        this.lastSoftwareRenderMs === 0 ||
+        this.anchorsDirty ||
+        nowMs - this.lastSoftwareRenderMs >= 66;
+
+      if (shouldRender) {
+        if (this.isSoftwareRenderer) {
+          this.lastSoftwareRenderMs = nowMs;
+        }
+        if (this.postFx) {
+          this.postFx.render(realDt);
+        } else {
+          this.renderer.render(this.scene, this.camera);
+        }
+      }
 
       // Project 2D screen anchors for React overlay only when dirty (camera moved/resized/scene changed)
       if (this.anchorsDirty) {
@@ -1199,10 +1423,13 @@ export class DioramaGameController {
 
     this.endGachaTheater();
     this.dragController.detach(this.renderer?.domElement);
+    this.dragController.dispose();
     window.removeEventListener('resize', this.handleResize);
 
     this.vfxManager.dispose();
     this.disposals.disposeAll();
+    this.postFx = null;
+    this.stageAmbienceRig = null;
     disposeObject3D(this.scene);
 
     if (this.renderer) {

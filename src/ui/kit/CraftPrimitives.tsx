@@ -3,10 +3,11 @@ import { audioManager } from '../../audio';
 import { getAssetEntry, shouldRenderRealAsset } from '../../data';
 
 export type PaperButtonVariant = 'vermilion' | 'gold' | 'wood' | 'washi' | 'jade';
+export type PaperButtonSize = 'sm' | 'md' | 'lg';
 
 export interface PaperButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: PaperButtonVariant;
-  size?: 'sm' | 'md' | 'lg';
+  size?: PaperButtonSize;
   silent?: boolean;
   children: ReactNode;
 }
@@ -19,10 +20,10 @@ const VARIANT_CLASSES: Record<PaperButtonVariant, string> = {
   jade: 'craft-btn-jade',
 };
 
-const SIZE_CLASSES: Record<'sm' | 'md' | 'lg', string> = {
-  sm: 'min-h-[32px] px-3 py-1 text-xs',
-  md: 'min-h-[40px] px-4 py-2 text-sm',
-  lg: 'min-h-[44px] px-5 py-2.5 text-base',
+const SIZE_CLASSES: Record<PaperButtonSize, string> = {
+  sm: 'min-h-[44px] min-w-[44px] px-3 py-1.5 text-xs',
+  md: 'min-h-[44px] min-w-[44px] px-4 py-2 text-sm',
+  lg: 'min-h-[48px] min-w-[44px] px-5 py-2.5 text-base',
 };
 
 export function PaperButton({
@@ -44,11 +45,18 @@ export function PaperButton({
         }
         onClick?.(e);
       }}
-      className={`craft-btn ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`}
+      className={`craft-btn craft-press craft-focus-ring ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`}
     >
       {children}
     </button>
   );
+}
+
+export interface CraftIconProps {
+  assetKey: string;
+  alt: string;
+  className?: string;
+  fallback?: string;
 }
 
 export function CraftIcon({
@@ -56,12 +64,7 @@ export function CraftIcon({
   alt,
   className = 'h-5 w-5',
   fallback,
-}: {
-  assetKey: string;
-  alt: string;
-  className?: string;
-  fallback?: string;
-}) {
+}: CraftIconProps) {
   const entry = getAssetEntry(assetKey);
   if (shouldRenderRealAsset(entry)) {
     return (
@@ -80,25 +83,29 @@ export function CraftIcon({
   );
 }
 
+export interface WoodPlaqueProps {
+  children: ReactNode;
+  className?: string;
+}
+
 export function WoodPlaque({
   children,
   className = '',
-}: {
+}: WoodPlaqueProps) {
+  return <div className={`craft-wood-plaque ${className}`}>{children}</div>;
+}
+
+export interface OrderSlipCardProps {
   children: ReactNode;
   className?: string;
-}) {
-  return <div className={`craft-wood-plaque ${className}`}>{children}</div>;
+  highlight?: boolean;
 }
 
 export function OrderSlipCard({
   children,
   className = '',
   highlight = false,
-}: {
-  children: ReactNode;
-  className?: string;
-  highlight?: boolean;
-}) {
+}: OrderSlipCardProps) {
   return (
     <div
       className={`craft-order-slip ${highlight ? 'craft-order-slip-ready' : ''} ${className}`}
@@ -108,15 +115,17 @@ export function OrderSlipCard({
   );
 }
 
+export interface StampBadgeProps {
+  children: ReactNode;
+  tone?: 'vermilion' | 'gold' | 'jade' | 'wood';
+  className?: string;
+}
+
 export function StampBadge({
   children,
   tone = 'vermilion',
   className = '',
-}: {
-  children: ReactNode;
-  tone?: 'vermilion' | 'gold' | 'jade' | 'wood';
-  className?: string;
-}) {
+}: StampBadgeProps) {
   const toneClass =
     tone === 'vermilion'
       ? 'craft-stamp-vermilion'

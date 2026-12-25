@@ -67,31 +67,53 @@ export function ShopPropSignposts({
     !showRaceModal &&
     anchors.raceBoard?.visible;
 
+  const boboHeadY = anchors.layoutDebug?.anchors.boboHead?.y ?? anchors.bobo?.y ?? 340;
+  const boboHeadX = anchors.layoutDebug?.anchors.boboHead?.x ?? anchors.bobo?.x ?? vw * 0.32;
+  const signboardTopY = anchors.layoutDebug?.anchors.signboardTop?.y ?? boboHeadY;
+  // On portrait mobile, dock both carved wooden plaques cleanly above the shop eaves & Bobo's head
+  // (>=46px above Bobo's head, >=118px from top edge below the <=56px HUD bar), pinned to left/right
+  // edges so there is ZERO overlap with Bobo, customer hat tops, order slips, or the 3D gacha machine.
+  const safeMobileBottomY = Math.max(
+    118,
+    Math.round(Math.min(boboHeadY - 46, signboardTopY - 18))
+  );
+
   return (
     <>
       {showGachaProp && anchors.gachaMachine && (() => {
-        const edgePad = isCompactMobile ? 56 : 88;
+        const edgePad = 88;
         const clampedX = Math.max(edgePad, Math.min(anchors.gachaMachine.x, vw - edgePad));
         const safeGachaTop = isCompactMobile
-          ? Math.max(94, Math.min(anchors.gachaMachine.y, (anchors.bobo?.y ?? 160) - 6))
+          ? safeMobileBottomY
           : Math.max(96, anchors.gachaMachine.y);
         const cal = getCalendarState();
         const nextEv = !cal.isWeekend ? getUpcomingWeekendSchedule(undefined, 1)[0] : null;
         return (
           <div
-            style={{
-              left: `${clampedX}px`,
-              top: `${safeGachaTop}px`,
-              transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
-              transformOrigin: 'bottom center',
-            }}
-            className="pointer-events-auto absolute flex flex-col items-center gap-1"
+            style={
+              isCompactMobile
+                ? {
+                    right: '8px',
+                    top: `${safeGachaTop}px`,
+                    transform: 'translate(0, -100%) scale(var(--ui-scale))',
+                    transformOrigin: 'bottom right',
+                  }
+                : {
+                    left: `${clampedX}px`,
+                    top: `${safeGachaTop}px`,
+                    transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
+                    transformOrigin: 'bottom center',
+                  }
+            }
+            className={`pointer-events-auto absolute flex flex-col gap-1 ${
+              isCompactMobile ? 'items-end' : 'items-center'
+            }`}
           >
             <button
               type="button"
               data-testid="gacha-machine-anchor"
               onClick={onOpenGacha}
-              className="craft-wood-signpost-gold flex cursor-pointer items-center gap-1.5 whitespace-nowrap px-2.5 py-0.5 text-xs font-black tabular-nums xl:px-3 xl:py-1 xl:text-sm"
+              className="craft-wood-signpost-gold flex cursor-pointer items-center gap-1 whitespace-nowrap px-2 py-0.5 text-xs font-black tabular-nums xl:gap-1.5 xl:px-3 xl:py-1 xl:text-sm"
               title="點擊機緣販賣機抽取造型"
             >
               <span className="h-2 w-2 shrink-0 rounded-full bg-[#B83828] shadow-[0_0_0_1px_#FFF6E5]" aria-hidden="true" />
@@ -107,7 +129,7 @@ export function ShopPropSignposts({
                 type="button"
                 data-testid="weekend-market-return-anchor"
                 onClick={onOpenWeekendMarket}
-                className="craft-btn craft-btn-vermilion px-2.5 py-0.5 text-xs xl:px-3 xl:text-sm"
+                className="craft-btn craft-btn-vermilion px-2 py-0.5 text-xs xl:px-3 xl:py-1 xl:text-sm"
               >
                 <span>巷口市集</span>
               </button>
@@ -132,30 +154,45 @@ export function ShopPropSignposts({
       })()}
 
       {showRaceProp && anchors.raceBoard && (() => {
-        const edgePad = isCompactMobile ? 64 : 138;
-        const clampedX = Math.max(edgePad, Math.min(anchors.raceBoard.x, vw - edgePad));
+        const edgePad = 124;
+        const maxLeftOfBoboX = Math.max(edgePad, Math.round(boboHeadX - 150));
+        const clampedX = Math.max(
+          edgePad,
+          Math.min(anchors.raceBoard.x, Math.min(vw - edgePad, maxLeftOfBoboX))
+        );
         const safeTopY = isCompactMobile
-          ? Math.max(94, Math.min(anchors.raceBoard.y, (anchors.bobo?.y ?? 140) - 8))
-          : Math.max(138, anchors.raceBoard.y);
+          ? safeMobileBottomY
+          : Math.max(134, anchors.raceBoard.y);
         const wk = getWeekendStatus();
         const weekendOpen = wk.isWeekend && (!seasonBand || featureGate(seasonBand, 'weekendRanked'));
         const hasActiveResume = Boolean(race.activeSession && race.activeSession.phase !== 'settled');
         return (
           <div
-            style={{
-              left: `${clampedX}px`,
-              top: `${safeTopY}px`,
-              transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
-              transformOrigin: 'bottom center',
-            }}
-            className="pointer-events-auto absolute flex flex-col items-center gap-1"
+            style={
+              isCompactMobile
+                ? {
+                    left: '8px',
+                    top: `${safeTopY}px`,
+                    transform: 'translate(0, -100%) scale(var(--ui-scale))',
+                    transformOrigin: 'bottom left',
+                  }
+                : {
+                    left: `${clampedX}px`,
+                    top: `${safeTopY}px`,
+                    transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
+                    transformOrigin: 'bottom center',
+                  }
+            }
+            className={`pointer-events-auto absolute flex flex-col gap-1 ${
+              isCompactMobile ? 'items-start' : 'items-center'
+            }`}
           >
             <div className="flex items-center gap-1 sm:gap-1.5">
               <button
                 type="button"
                 data-testid="race-board-anchor"
                 onClick={() => onOpenRaceLobby({ isWeekendCup: false })}
-                className="craft-wood-signpost flex cursor-pointer items-center gap-1.5 whitespace-nowrap px-2.5 py-0.5 text-xs font-black tabular-nums xl:px-3 xl:py-1 xl:text-sm"
+                className="craft-wood-signpost flex cursor-pointer items-center gap-1 whitespace-nowrap px-2 py-0.5 text-xs font-black tabular-nums xl:gap-1.5 xl:px-3 xl:py-1 xl:text-sm"
                 title="點擊檢定公告欄開始巷口拚翻桌"
               >
                 <span className="h-2 w-2 shrink-0 rounded-full bg-[#E85D4A] shadow-[0_0_0_1px_#F4C453]" aria-hidden="true" />
@@ -165,7 +202,7 @@ export function ShopPropSignposts({
                 type="button"
                 data-testid="leaderboard-board-anchor"
                 onClick={onOpenLeaderboard}
-                className="craft-wood-signpost-gold relative flex cursor-pointer items-center gap-1 whitespace-nowrap px-2.5 py-0.5 text-xs font-black tabular-nums xl:px-3 xl:py-1 xl:text-sm"
+                className="craft-wood-signpost-gold relative flex cursor-pointer items-center gap-1 whitespace-nowrap px-2 py-0.5 text-xs font-black tabular-nums xl:px-3 xl:py-1 xl:text-sm"
                 title="查看巷口宗門打工檢定榜"
               >
                 <span>{isCompactMobile ? '檢定榜' : '打工檢定榜'}</span>
@@ -181,7 +218,7 @@ export function ShopPropSignposts({
               className={`flex cursor-pointer items-center gap-1 whitespace-nowrap px-2 py-0.5 text-xs font-black xl:px-2.5 xl:text-xs ${
                 weekendOpen
                   ? 'craft-wood-signpost-gold'
-                  : 'craft-wood-subtag opacity-90'
+                  : 'craft-wood-subtag opacity-95'
               }`}
               title={weekendOpen ? '週末計時盃賽開放中' : '週末盃賽週六日開放'}
             >

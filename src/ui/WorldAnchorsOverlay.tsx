@@ -1,15 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
-  Coins,
-  Gem,
-  LayoutGrid,
-  RefreshCw,
-  ShieldCheck,
-  Sparkles,
-  Zap,
-} from 'lucide-react';
-import {
   DARK_RECIPES_BY_RESULT_ID,
   ICE_TUNING,
   ITEMS_BY_ID,
@@ -27,16 +17,97 @@ import {
   estimateOrderScore,
   featureGate,
   findMergeGroupClusters,
+  findValidMerges,
   formatCompactNumber,
   getComboMultiplier,
   getPlayableCells,
 } from '../engine';
 import type { SceneAnchorsSnapshot } from '../scene/DioramaGameController';
 import { useGameStore } from '../store/useGameStore';
-import type { GridCoord } from '../types/board';
+import type { GridCoord, NeighborhoodErrand } from '../types/board';
 import { CraftIcon } from './kit';
 import { OrderDeliveryPreviewOverlay } from './world/OrderDeliveryPreviewOverlay';
 import { ShopPropSignposts } from './world/ShopPropSignposts';
+
+const DAY1_ONBOARDING_STORAGE_KEY = 'qi_hustle_day1_onboarding_done_v1';
+
+function readDay1OnboardingDone(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.sessionStorage.getItem(DAY1_ONBOARDING_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeDay1OnboardingDone(): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.setItem(DAY1_ONBOARDING_STORAGE_KEY, '1');
+    }
+  } catch {
+    // ignore restricted storage contexts
+  }
+}
+
+/** Handcrafted faceted jade spirit-stone emblem matching CornerHud (ink #4A3525, zero pure black). */
+function SpiritStoneGlyph({ className = 'h-3.5 w-3.5 shrink-0' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 28 28" fill="none" aria-hidden="true" className={className}>
+      <polygon
+        points="14,2 24,11 19,25 9,25 4,11"
+        fill="#2E7D5B"
+        stroke="#4A3525"
+        strokeWidth="2.4"
+        strokeLinejoin="round"
+      />
+      <polygon points="14,4 21,11 14,13 7,11" fill="#82D4B0" />
+      <polygon points="14,13 21,11 18,23 14,23" fill="#25674B" />
+    </svg>
+  );
+}
+
+function RefreshInkGlyph({ className = 'h-3.5 w-3.5 shrink-0' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
+      <path
+        d="M19.2 11.2A7.2 7.2 0 1 1 17 6.3M19.5 4.2V8.4H15.3"
+        stroke="#4A3525"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function WarningInkGlyph({ className = 'h-3.5 w-3.5 shrink-0' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
+      <path
+        d="M12 3.2L21.2 19.6H2.8L12 3.2Z"
+        fill="#FFF3C4"
+        stroke="#4A3525"
+        strokeWidth="2.2"
+        strokeLinejoin="round"
+      />
+      <path d="M12 9.2V13.8" stroke="#4A3525" strokeWidth="2.4" strokeLinecap="round" />
+      <circle cx="12" cy="17" r="1.35" fill="#4A3525" />
+    </svg>
+  );
+}
+
+function ErrandKindGlyph({ kind }: { kind: NeighborhoodErrand['kind'] }) {
+  if (kind === 'skip_merge') {
+    return <CraftIcon assetKey="ui_rush_bolt" alt="" className="h-3.5 w-3.5 shrink-0" />;
+  }
+  if (kind === 'clear_obstacle') {
+    return <CraftIcon assetKey="ui_fever_flame" alt="" className="h-3.5 w-3.5 shrink-0" />;
+  }
+  if (kind === 'keep_empty') {
+    return <CraftIcon assetKey="ui_order_clip" alt="" className="h-3.5 w-3.5 shrink-0" />;
+  }
+  return <CraftIcon assetKey="ui_clipboard" alt="" className="h-3.5 w-3.5 shrink-0" />;
+}
 
 interface WorldAnchorsOverlayProps {
   anchors: SceneAnchorsSnapshot | null;
@@ -91,6 +162,26 @@ export function WorldAnchorsOverlay({
   const activeRunMode = useGameStore((s) => s.activeRunMode);
   const showWeekendMarket = useGameStore((s) => s.showWeekendMarket);
   const clockRevision = useGameStore((s) => s.clockRevision);
+  const ordersDeliveredThisStage = useGameStore((s) => s.ordersDeliveredThisStage);
+
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(() =>
+    typeof window !== 'undefined'
+      ? Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+      : false
+  );
+  const [onboardingDone, setOnboardingDone] = useState<boolean>(() => readDay1OnboardingDone());
+  const [hasMergedDay1, setHasMergedDay1] = useState(false);
+  const [hasDeliveredDay1, setHasDeliveredDay1] = useState(false);
+  const [isIdleHintVisible, setIsIdleHintVisible] = useState(false);
+  const onboardingIdleTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (e: MediaQueryListEvent) => setPrefersReducedMotion(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   const submitOrder = useGameStore((s) => s.submitOrder);
   const raceSubmitOrder = useGameStore((s) => s.raceSubmitOrder);
@@ -256,6 +347,167 @@ export function WorldAnchorsOverlay({
     comboCount,
   ]);
 
+  // Track Day 1 first merge & first order delivery without modifying src/engine/*
+  useEffect(() => {
+    if (day === 1 && lastMergeFx) {
+      setHasMergedDay1(true);
+    }
+  }, [day, lastMergeFx]);
+
+  useEffect(() => {
+    if (day === 1 && ordersDeliveredThisStage > 0) {
+      setHasDeliveredDay1(true);
+    }
+  }, [day, ordersDeliveredThisStage]);
+
+  useEffect(() => {
+    if (!onboardingDone && hasMergedDay1 && hasDeliveredDay1) {
+      setOnboardingDone(true);
+      setIsIdleHintVisible(false);
+      writeDay1OnboardingDone();
+    }
+  }, [onboardingDone, hasMergedDay1, hasDeliveredDay1]);
+
+  const isDay1OnboardingEligible =
+    day === 1 &&
+    !onboardingDone &&
+    isBoardPlayable &&
+    !showWeekendMarket &&
+    !isRacing &&
+    activeRunMode !== 'weekend_cup' &&
+    !previewInfo &&
+    !groupSelectMode &&
+    !inspectedTarget;
+
+  useEffect(() => {
+    const clearTimer = () => {
+      if (onboardingIdleTimerRef.current !== null) {
+        window.clearTimeout(onboardingIdleTimerRef.current);
+        onboardingIdleTimerRef.current = null;
+      }
+    };
+
+    if (!isDay1OnboardingEligible) {
+      clearTimer();
+      setIsIdleHintVisible(false);
+      return;
+    }
+
+    const scheduleIdleShow = () => {
+      clearTimer();
+      onboardingIdleTimerRef.current = window.setTimeout(() => {
+        onboardingIdleTimerRef.current = null;
+        setIsIdleHintVisible(true);
+      }, 2000);
+    };
+
+    // Hide immediately on any progress or pointer/keyboard interaction, then wait 2s of inactivity
+    setIsIdleHintVisible(false);
+    scheduleIdleShow();
+
+    const handleInteract = () => {
+      setIsIdleHintVisible(false);
+      scheduleIdleShow();
+    };
+
+    window.addEventListener('pointerdown', handleInteract, { passive: true, capture: true });
+    window.addEventListener('keydown', handleInteract, { passive: true, capture: true });
+
+    return () => {
+      clearTimer();
+      window.removeEventListener('pointerdown', handleInteract, { capture: true });
+      window.removeEventListener('keydown', handleInteract, { capture: true });
+    };
+  }, [isDay1OnboardingEligible, board, orders, selectedOrderId]);
+
+  const day1OnboardingGuide = useMemo(() => {
+    if (!isDay1OnboardingEligible || !isIdleHintVisible || !anchors) return null;
+
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const isMobileViewport = anchors.isPortrait || vw < 768;
+    const boboWaistY = anchors.layoutDebug?.anchors.boboWaist?.y;
+    const visibleOrders = orders
+      .slice(0, 3)
+      .map((order) => ({ order, pos: anchors.orders[order.id] }))
+      .filter(
+        (entry): entry is { order: (typeof orders)[number]; pos: { x: number; y: number; visible: boolean } } =>
+          Boolean(entry.pos && entry.pos.visible)
+      );
+    const sortedVisibleOrders = isMobileViewport
+      ? [...visibleOrders].sort((a, b) => a.pos.x - b.pos.x)
+      : visibleOrders;
+    const mobileLaneCount = Math.max(1, sortedVisibleOrders.length);
+    const mobileLaneWidth = isMobileViewport ? Math.floor((vw - 12) / mobileLaneCount) : 0;
+
+    // Step 3: Deliverable order exists (guide player to tap or drag to deliver)
+    if (!hasDeliveredDay1) {
+      for (let laneIdx = 0; laneIdx < sortedVisibleOrders.length; laneIdx++) {
+        const { order, pos } = sortedVisibleOrders[laneIdx];
+        if (order.errand) continue;
+        if (canFulfillOrder(board, order).canFulfill) {
+          const ringX = isMobileViewport
+            ? Math.round(6 + mobileLaneWidth * (laneIdx + 0.5))
+            : Math.max(58, Math.min(vw - 58, pos.x));
+          const ringY = isMobileViewport
+            ? (boboWaistY !== undefined ? Math.round(boboWaistY + 34) : Math.max(110, Math.round(pos.y - 24)))
+            : Math.max(96, Math.round(pos.y - 36));
+          return {
+            step: 3 as const,
+            message: '點單或拖給客人完成第一筆交單！',
+            rings: [{ x: ringX, y: ringY, size: isMobileViewport ? 72 : 84 }],
+            labelX: ringX,
+            labelY: isMobileViewport ? ringY + 72 : Math.max(66, ringY - 56),
+          };
+        }
+      }
+    }
+
+    // Step 2: Mergeable pair exists (guide player to drag two matching drinks to merge)
+    const validMerges = findValidMerges(board);
+    const preferredPair = validMerges.find((m) => !m.isDarkCuisine) ?? validMerges[0];
+    if (preferredPair) {
+      const fromPos = anchors.cells[`${preferredPair.from.row},${preferredPair.from.col}`];
+      const toPos = anchors.cells[`${preferredPair.to.row},${preferredPair.to.col}`];
+      if (fromPos?.visible && toPos?.visible) {
+        const ringSize = Math.max(46, Math.min(68, Math.round((anchors.cellPx || 56) * 0.92)));
+        const midX = Math.round((fromPos.x + toPos.x) / 2);
+        const topY = Math.round(Math.min(fromPos.y, toPos.y) - ringSize * 0.72);
+        return {
+          step: 2 as const,
+          message: '拖曳兩杯同階飲品合成升級！',
+          rings: [
+            { x: Math.round(fromPos.x), y: Math.round(fromPos.y), size: ringSize },
+            { x: Math.round(toPos.x), y: Math.round(toPos.y), size: ringSize },
+          ],
+          labelX: midX,
+          labelY: topY,
+        };
+      }
+    }
+
+    // Step 1: No mergeable pair yet — point to the tea cauldron / generator
+    const spawnerCells = getPlayableCells(board).filter(
+      (c) => c.obstacle === 'NONE' && !c.isLocked && c.itemId && Boolean(SPAWNERS_BY_ID[c.itemId])
+    );
+    const primarySpawner =
+      spawnerCells.find((c) => c.itemId?.includes('tea')) ?? spawnerCells[0] ?? null;
+    if (primarySpawner) {
+      const pos = anchors.cells[`${primarySpawner.row},${primarySpawner.col}`];
+      if (pos?.visible) {
+        const ringSize = Math.max(48, Math.min(70, Math.round((anchors.cellPx || 56) * 0.96)));
+        return {
+          step: 1 as const,
+          message: '點茶爐出料，泡出第一杯手搖！',
+          rings: [{ x: Math.round(pos.x), y: Math.round(pos.y), size: ringSize }],
+          labelX: Math.round(pos.x),
+          labelY: Math.round(pos.y - ringSize * 0.78),
+        };
+      }
+    }
+
+    return null;
+  }, [isDay1OnboardingEligible, isIdleHintVisible, anchors, orders, board, hasDeliveredDay1]);
+
   if (!anchors) return null;
 
   return (
@@ -279,11 +531,41 @@ export function WorldAnchorsOverlay({
           const mobileLaneWidth = isMobileViewport
             ? Math.floor((vw - 12) / mobileLaneCount)
             : 0;
+          // On portrait mobile:
+          // - Lane under Bobo stays top-anchored below Bobo's waist (+3px) so Bobo's head/face/waist stay 100% clear.
+          // - Lanes right of Bobo (Customer 2 & 3) bottom-anchor above customer hat tops so taller 3-row
+          //   `活動限定`/ready slips grow upward into the open counter space instead of covering customer heads/torsos.
+          const boboWaistY = anchors.layoutDebug?.anchors.boboWaist?.y;
+          const boboHeadX = anchors.layoutDebug?.anchors.boboHead?.x ?? vw * 0.24;
+          const mobileSlipBottomOffset = vw <= 375 ? 45 : 48;
 
           return sortedVisible.map(({ order, pos }, laneIdx) => {
             const clampedX = isMobileViewport
               ? Math.round(6 + mobileLaneWidth * (laneIdx + 0.5))
               : Math.max(58, Math.min(vw - 58, pos.x));
+            const isUnderBobo = isMobileViewport && Math.abs(clampedX - boboHeadX) < 72;
+            const anchorStyle = isMobileViewport
+              ? isUnderBobo
+                ? {
+                    left: `${clampedX}px`,
+                    top: `${boboWaistY !== undefined ? Math.round(boboWaistY + 3) : Math.max(88, Math.round(pos.y - 54))}px`,
+                    transform: 'translate(-50%, 0) scale(var(--ui-scale))',
+                    transformOrigin: 'top center',
+                    maxWidth: `${Math.max(96, mobileLaneWidth - 6)}px`,
+                  }
+                : {
+                    left: `${clampedX}px`,
+                    top: `${boboWaistY !== undefined ? Math.round(boboWaistY + mobileSlipBottomOffset) : Math.max(134, Math.round(pos.y - 8))}px`,
+                    transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
+                    transformOrigin: 'bottom center',
+                    maxWidth: `${Math.max(96, mobileLaneWidth - 6)}px`,
+                  }
+              : {
+                  left: `${clampedX}px`,
+                  top: `${pos.y}px`,
+                  transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
+                  transformOrigin: 'bottom center',
+                };
 
             // Neighborhood Errand Wooden Plaque (木籤) at Bounty Customer Anchor
             if (order.errand) {
@@ -296,12 +578,8 @@ export function WorldAnchorsOverlay({
                 <div
                   key={order.id}
                   style={{
-                    left: `${clampedX}px`,
-                    top: `${pos.y}px`,
-                    transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
-                    transformOrigin: 'bottom center',
+                    ...anchorStyle,
                     fontFamily: "'Noto Sans TC', sans-serif",
-                    ...(isMobileViewport ? { maxWidth: `${Math.max(106, mobileLaneWidth - 4)}px` } : {}),
                   }}
                   className={`pointer-events-none absolute ${isMobileViewport ? 'w-auto' : 'w-max'}`}
                 >
@@ -312,37 +590,29 @@ export function WorldAnchorsOverlay({
                     onClick={() => {
                       if (selectedOrderId) setSelectedOrderId(null);
                     }}
-                    className="pointer-events-auto relative flex max-w-full flex-col items-center gap-0.5 rounded-xl border-2 border-[#4A3525] bg-[#E9CC9F] px-2 py-1.5 text-xs text-[#4A3525] shadow-[0_3px_0_#4A3525] sm:px-2.5"
+                    className="pointer-events-auto relative flex max-w-full flex-col items-center gap-0.5 rounded-xl border-2 border-[#4A3525] bg-[#E9CC9F] px-2 py-1 text-[13px] text-[#4A3525] shadow-[0_3px_0_#4A3525] sm:px-2.5 sm:py-1.5 sm:text-sm"
                   >
                     {/* Red hanging cord knot accent */}
                     <span className="absolute -top-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rounded-full border border-[#4A3525] bg-[#C84B31]" />
                     <div className="flex items-center gap-1 whitespace-nowrap">
-                      {errand.kind === 'skip_merge' ? (
-                        <Zap className="h-3.5 w-3.5 shrink-0 text-[#B86B1A]" />
-                      ) : errand.kind === 'clear_obstacle' ? (
-                        <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#4A89B8]" />
-                      ) : errand.kind === 'keep_empty' ? (
-                        <LayoutGrid className="h-3.5 w-3.5 shrink-0 text-[#5C8047]" />
-                      ) : (
-                        <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#8C4A27]" />
-                      )}
-                      <span className="text-xs font-black tracking-tight">{errand.title}</span>
+                      <ErrandKindGlyph kind={errand.kind} />
+                      <span className="text-[13px] font-black tracking-tight sm:text-sm">{errand.title}</span>
                       <span
                         data-testid={`errand-progress-${errand.kind}`}
-                        className="rounded-full border border-[#4A3525] bg-[#FFF8EE] px-1.5 py-0.5 text-xs font-black leading-none tabular-nums"
+                        className="rounded-full border border-[#4A3525] bg-[#FFF8EE] px-1.5 py-0.5 text-[13px] font-black leading-none text-[#4A3525] tabular-nums"
                       >
                         {errand.progress}/{errand.target}
                       </span>
                     </div>
-                    <div className="max-w-[116px] text-center text-xs font-bold leading-tight text-[#4A3525]/90 sm:max-w-[164px]">
+                    <div className="max-w-[104px] text-center text-xs font-bold leading-tight text-[#4A3525] sm:max-w-[164px] sm:text-[13px]">
                       {errand.prompt}
                     </div>
                     <div className="flex flex-wrap items-center justify-center gap-1">
-                      <span className="inline-flex items-center gap-0.5 rounded-full border border-[#4A3525]/80 bg-[#FFF3C4] px-1.5 py-0.5 text-xs font-black leading-none tabular-nums">
+                      <span className="inline-flex items-center gap-0.5 rounded-full border border-[#4A3525]/80 bg-[#FFF3C4] px-1.5 py-0.5 text-xs font-black leading-none text-[#4A3525] tabular-nums sm:text-[13px]">
                         {errand.rewardGold > 0 ? (
-                          <Coins className="h-3 w-3 shrink-0 text-[#C27832]" />
+                          <CraftIcon assetKey="ui_gold_coin" alt="金幣" className="h-3.5 w-3.5 shrink-0" />
                         ) : (
-                          <Gem className="h-3 w-3 shrink-0 text-[#4A89B8]" />
+                          <SpiritStoneGlyph className="h-3.5 w-3.5 shrink-0" />
                         )}
                         <span>{rewardLabel}</span>
                       </span>
@@ -362,9 +632,9 @@ export function WorldAnchorsOverlay({
                               refreshOrderSlot(order.id);
                             }
                           }}
-                          className="inline-flex cursor-pointer items-center gap-0.5 rounded-full border border-[#4A3525] bg-[#A8D8EA] px-1.5 py-0.5 text-xs font-black text-[#4A3525]"
+                          className="inline-flex cursor-pointer items-center gap-0.5 rounded-full border border-[#4A3525] bg-[#A8D8EA] px-1.5 py-0.5 text-xs font-black text-[#4A3525] tabular-nums"
                         >
-                          <RefreshCw className="h-3 w-3 shrink-0" />
+                          <RefreshInkGlyph className="h-3 w-3 shrink-0" />
                           <span>{orderRefreshesLeft}</span>
                         </span>
                       )}
@@ -378,6 +648,7 @@ export function WorldAnchorsOverlay({
             const ready = fulfillCheck.canFulfill;
             const isDragHover = dragHoveredOrderId === order.id;
             const isPreviewSelected = selectedOrderId === order.id && ready;
+            const isRushUrgent = order.rushStepsLeft !== undefined && order.rushStepsLeft <= 3;
 
             const est = estimateOrderScore({
               order,
@@ -395,23 +666,24 @@ export function WorldAnchorsOverlay({
             });
 
             const wishTopping = order.preferredTopping ? TOPPINGS_BY_ID[order.preferredTopping] : null;
+            const orderAriaLabel = `${order.requirements
+              .map((req) => `${ITEMS_BY_ID[req.itemId]?.name ?? '飲品'} ${Math.min(req.count, itemCounts.get(req.itemId) ?? 0)}/${req.count}`)
+              .join('、')}${ready ? '，可立即蓋章交單' : ''}${
+              order.rushStepsLeft !== undefined ? `，急單剩餘${order.rushStepsLeft}步` : ''
+            }`;
 
             return (
               <div
                 key={order.id}
-                style={{
-                  left: `${clampedX}px`,
-                  top: `${pos.y}px`,
-                  transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
-                  transformOrigin: 'bottom center',
-                  ...(isMobileViewport ? { maxWidth: `${Math.max(96, mobileLaneWidth - 4)}px` } : {}),
-                }}
+                style={anchorStyle}
                 className={`pointer-events-none absolute ${isMobileViewport ? 'w-auto' : 'w-max'}`}
               >
                 <button
                   type="button"
                   data-testid={`order-bubble-${order.id}`}
                   data-preview-active={isPreviewSelected ? 'true' : 'false'}
+                  data-ready={ready ? 'true' : 'false'}
+                  aria-label={orderAriaLabel}
                   onClick={() => {
                     if (isRacing) {
                       if (ready) {
@@ -423,6 +695,7 @@ export function WorldAnchorsOverlay({
                     if (ready && !iceSpreadAnim) {
                       if (selectedOrderId === order.id) {
                         submitOrder(order.id);
+                        if (day === 1) setHasDeliveredDay1(true);
                         onOrderDelivered?.(order.id);
                       } else {
                         setSelectedOrderId(order.id);
@@ -431,28 +704,41 @@ export function WorldAnchorsOverlay({
                       setSelectedOrderId(null);
                     }
                   }}
-                  className={`craft-order-slip pointer-events-auto relative flex max-w-full flex-col items-center gap-0.5 px-1.5 py-1 text-xs transition-transform sm:px-2.5 sm:py-1.5 2xl:px-3 2xl:py-2 2xl:text-sm ${
+                  className={`craft-order-slip pointer-events-auto relative flex min-h-[44px] max-w-full flex-col items-center justify-center gap-0.5 px-1.5 py-1 text-[13px] text-[#4A3525] transition-transform sm:px-2.5 sm:py-1.5 sm:text-sm 2xl:px-3 2xl:py-2 ${
                     isPreviewSelected
-                      ? 'craft-order-slip-ready scale-105 cursor-pointer bg-[#FFEAC2]'
+                      ? 'craft-order-slip-ready scale-[1.03] cursor-pointer bg-[#FFEAC2] ring-2 ring-[#F4C453]'
                       : ready
-                      ? 'craft-order-slip-ready animate-bounce cursor-pointer bg-[#FFF5D4]'
+                      ? 'craft-order-slip-ready cursor-pointer bg-[#FFF5D4] ring-2 ring-[#F4C453]/85'
                       : isDragHover
-                      ? 'scale-105 ring-2 ring-[#E8A838]'
+                      ? 'scale-[1.03] ring-2 ring-[#E8A838]'
                       : 'cursor-default'
                   }`}
                 >
                   <div className="flex flex-col items-start gap-0.5 2xl:flex-row 2xl:flex-wrap 2xl:items-center 2xl:justify-center 2xl:gap-1.5">
                     {order.limitedOrder && (
-                      <div className="flex w-full items-center justify-center gap-1 pb-0.5">
+                      <div className="flex w-full flex-wrap items-center justify-center gap-0.5 sm:gap-1">
                         <span
                           data-testid="limited-order-badge"
                           className="rounded-full border border-[#4A3525] bg-[#F7A072] px-1.5 py-0.5 text-xs leading-none font-black text-[#4A3525]"
                         >
-                          活動限定
+                          {isMobileViewport ? '限定' : '活動限定'}
                         </span>
                         {order.limitedOrder.blackMarketBoosted && (
                           <span className="rounded-full border border-[#4A3525] bg-[#E5D4F0] px-1.5 py-0.5 text-xs leading-none font-black text-[#4A3525]">
-                            黑市 ×2
+                            黑市×2
+                          </span>
+                        )}
+                        {isMobileViewport && wishTopping && (
+                          <span
+                            title={wishTopping.shortLabel}
+                            className="inline-flex items-center gap-0.5 rounded-full border border-[#7A4E2D]/60 bg-[#EFE2CF] px-1 py-0.5 text-xs leading-none font-black text-[#4A3525]"
+                          >
+                            <span
+                              className="h-2 w-2 shrink-0 rounded-full border border-[#4A3525]/70"
+                              style={{ backgroundColor: wishTopping.colorHex }}
+                              aria-hidden="true"
+                            />
+                            <span>{wishTopping.name}</span>
                           </span>
                         )}
                       </div>
@@ -460,6 +746,7 @@ export function WorldAnchorsOverlay({
                     {order.requirements.map((req, rIdx) => {
                       const reqItem = ITEMS_BY_ID[req.itemId];
                       const haveCount = Math.min(req.count, itemCounts.get(req.itemId) ?? 0);
+                      const reqMet = haveCount >= req.count;
                       return (
                         <div key={`${req.itemId}-${rIdx}`} className="flex items-center gap-1">
                           {reqItem && (
@@ -470,14 +757,16 @@ export function WorldAnchorsOverlay({
                             />
                           )}
                           <div className="flex min-w-0 flex-col items-start leading-tight">
-                            <span className="max-w-[74px] truncate text-xs font-black sm:max-w-[84px] 2xl:max-w-[96px] 2xl:text-sm">
+                            <span className="max-w-[70px] truncate text-[13px] font-black text-[#4A3525] sm:max-w-[92px] sm:text-sm 2xl:max-w-[104px]">
                               {reqItem?.shortLabel ?? reqItem?.name ?? '飲品'}
                             </span>
-                            <span className="flex items-center gap-0.5 whitespace-nowrap text-xs font-bold tabular-nums text-[#4A3525]/85 sm:gap-1 2xl:text-sm">
-                              <span>{haveCount}/{req.count}</span>
+                            <span className="flex items-center gap-0.5 whitespace-nowrap text-[13px] font-black tabular-nums text-[#4A3525] sm:gap-1 sm:text-sm">
+                              <span className={reqMet ? 'text-[#285A47]' : 'text-[#4A3525]'}>
+                                {reqMet ? `✓${haveCount}/${req.count}` : `${haveCount}/${req.count}`}
+                              </span>
                               {rIdx === 0 && (
                                 <>
-                                  <Gem className="h-3 w-3 shrink-0 text-[#4A89B8] 2xl:h-3.5 2xl:w-3.5" />
+                                  <SpiritStoneGlyph className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
                                   <span>{formatCompactNumber(est.minScore)}</span>
                                 </>
                               )}
@@ -488,21 +777,44 @@ export function WorldAnchorsOverlay({
                     })}
                   </div>
 
-                  {(wishTopping || order.rushStepsLeft !== undefined || ready || orderRefreshesLeft > 0) && (
-                    <div className="flex flex-wrap items-center justify-center gap-1 text-xs font-bold">
-                      {wishTopping && (
-                        <span className="rounded-full bg-[#EFE2CF] px-1.5 py-0.5 text-xs">
-                          {wishTopping.emoji}
+                  {((wishTopping && !(isMobileViewport && order.limitedOrder)) ||
+                    order.rushStepsLeft !== undefined ||
+                    ready ||
+                    orderRefreshesLeft > 0) && (
+                    <div className="flex flex-wrap items-center justify-center gap-0.5 text-xs font-black sm:gap-1 sm:text-[13px]">
+                      {wishTopping && !(isMobileViewport && order.limitedOrder) && (
+                        <span
+                          title={wishTopping.shortLabel}
+                          className="inline-flex items-center gap-1 rounded-full border border-[#7A4E2D]/60 bg-[#EFE2CF] px-1.5 py-0.5 text-xs leading-none font-black text-[#4A3525]"
+                        >
+                          <span
+                            className="h-2 w-2 shrink-0 rounded-full border border-[#4A3525]/70"
+                            style={{ backgroundColor: wishTopping.colorHex }}
+                            aria-hidden="true"
+                          />
+                          <span>+{wishTopping.name}</span>
                         </span>
                       )}
                       {order.rushStepsLeft !== undefined && (
-                        <span className="rounded-full bg-[#F7A072] px-1.5 py-0.5 text-xs tabular-nums">
-                          ⚡{order.rushStepsLeft}步
+                        <span
+                          data-testid={`order-rush-badge-${order.id}`}
+                          className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-full px-1 py-0.5 text-xs leading-none font-black text-[#4A3525] tabular-nums sm:px-1.5 sm:text-[13px] ${
+                            isRushUrgent
+                              ? 'border-2 border-[#A83021] bg-[#F7A072]'
+                              : 'border border-[#4A3525] bg-[#FCE1B6]'
+                          }`}
+                        >
+                          <CraftIcon assetKey="ui_rush_bolt" alt="急單" className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
+                          <span>{isMobileViewport ? `${order.rushStepsLeft}步` : `急 ${order.rushStepsLeft}步`}</span>
                         </span>
                       )}
                       {ready && (
-                        <span className="rounded-full bg-[#E85D4A] px-2 py-0.5 text-xs font-black text-[#FFF8EE]">
-                          {isPreviewSelected ? '再點交單' : '交單'}
+                        <span
+                          data-testid={`order-ready-badge-${order.id}`}
+                          className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-full border border-[#7B2216] bg-[#C83E2B] px-1.5 py-0.5 text-xs leading-none font-black text-[#FFF8EE] shadow-[0_1px_0_#7B2216] sm:text-[13px]"
+                        >
+                          <CraftIcon assetKey="ui_stamp_deliver" alt="" className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
+                          <span>{isPreviewSelected ? '✓再點' : '✓交單'}</span>
                         </span>
                       )}
                       {orderRefreshesLeft > 0 && phase === 'IDLE' && (
@@ -521,9 +833,9 @@ export function WorldAnchorsOverlay({
                               refreshOrderSlot(order.id);
                             }
                           }}
-                          className="inline-flex cursor-pointer items-center gap-0.5 rounded-full border border-[#4A3525] bg-[#A8D8EA] px-1.5 py-0.5 text-xs font-black text-[#4A3525]"
+                          className="inline-flex cursor-pointer items-center gap-0.5 rounded-full border border-[#4A3525] bg-[#A8D8EA] px-1.5 py-0.5 text-xs font-black text-[#4A3525] tabular-nums"
                         >
-                          <RefreshCw className="h-3 w-3 shrink-0" />
+                          <RefreshInkGlyph className="h-3 w-3 shrink-0" />
                           <span>{orderRefreshesLeft}</span>
                         </span>
                       )}
@@ -568,15 +880,22 @@ export function WorldAnchorsOverlay({
             emptyCellCount < activeMods.crowdedEmptyThreshold
         );
         const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+        const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
         const isCompactMobile = anchors.isPortrait || vw < 640;
-        const recycleEdgePad = isCompactMobile ? 72 : 64;
+        const boardCorners = anchors.layoutDebug?.anchors.boardCorners;
+        const boardMaxX = boardCorners ? Math.max(boardCorners[1].x, boardCorners[2].x) : null;
+        const boardMaxY = boardCorners ? Math.max(boardCorners[2].y, boardCorners[3].y) : null;
+        const recycleEdgePad = isCompactMobile ? 66 : 58;
+        const minDesktopClearX = !isCompactMobile && boardMaxX !== null ? Math.round(boardMaxX + 54) : recycleEdgePad;
         const clampedX = Math.max(
-          recycleEdgePad,
+          Math.min(minDesktopClearX, vw - recycleEdgePad),
           Math.min(anchors.recycleBin.x, vw - recycleEdgePad)
         );
+        // Maintain clean visual separation below the board rim on portrait mobile while staying 100% inside viewport.
+        const minMobileClearY = isCompactMobile && boardMaxY !== null ? Math.round(boardMaxY + 8) : anchors.recycleBin.y;
         const clampedY = Math.min(
-          anchors.recycleBin.y,
-          (typeof window !== 'undefined' ? window.innerHeight : 844) - (isCompactMobile ? 32 : 44)
+          vh - (isCompactMobile ? 30 : 40),
+          Math.max(anchors.recycleBin.y, minMobileClearY)
         );
         return (
           <>
@@ -589,9 +908,9 @@ export function WorldAnchorsOverlay({
                   transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
                   transformOrigin: 'bottom center',
                 }}
-                className="pointer-events-none absolute z-20 flex items-center gap-1 whitespace-nowrap rounded-xl border-2 border-[#4A3525] bg-[#FFE0B5] px-2.5 py-0.5 text-xs font-black text-[#4A3525] shadow-[0_2px_0_#4A3525]"
+                className="pointer-events-none absolute z-20 flex items-center gap-1 whitespace-nowrap rounded-xl border-2 border-[#4A3525] bg-[#FFE0B5] px-2.5 py-0.5 text-[13px] font-black text-[#4A3525] shadow-[0_2px_0_#4A3525]"
               >
-                <Zap className="h-3.5 w-3.5 shrink-0 text-[#B86A1E]" />
+                <CraftIcon assetKey="ui_rush_bolt" alt="" className="h-3.5 w-3.5 shrink-0" />
                 <span>跳階中 +2 階</span>
               </div>
             )}
@@ -605,9 +924,9 @@ export function WorldAnchorsOverlay({
                   transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
                   transformOrigin: 'bottom center',
                 }}
-                className="pointer-events-none absolute z-20 flex items-center gap-1 whitespace-nowrap rounded-xl border-2 border-[#4A3525] bg-[#FCEAE2] px-2.5 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525]"
+                className="pointer-events-none absolute z-20 flex items-center gap-1 whitespace-nowrap rounded-xl border-2 border-[#4A3525] bg-[#FCEAE2] px-2.5 py-0.5 text-[13px] font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525]"
               >
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#A63A2B]" />
+                <WarningInkGlyph className="h-3.5 w-3.5 shrink-0" />
                 <span>盤面太擠 ×{activeMods.crowdedDeliveryMult}</span>
               </div>
             )}
@@ -620,10 +939,10 @@ export function WorldAnchorsOverlay({
                 transform: 'translate(-50%, 2px) scale(var(--ui-scale))',
                 transformOrigin: 'top center',
               }}
-              className="craft-wood-tag absolute flex items-center gap-1 whitespace-nowrap px-2.5 py-0.5 text-xs font-black tabular-nums xl:px-3 xl:py-1 xl:text-sm"
+              className="craft-wood-tag absolute flex items-center gap-1 whitespace-nowrap px-2.5 py-0.5 text-[13px] font-black tabular-nums xl:px-3 xl:py-1 xl:text-sm"
             >
               <span>回收 +{recycleGoldLabel}</span>
-              <Coins className="h-3 w-3 text-[#C27832] xl:h-4 xl:w-4" />
+              <CraftIcon assetKey="ui_gold_coin" alt="金幣" className="h-3.5 w-3.5 shrink-0 xl:h-4 xl:w-4" />
             </div>
           </>
         );
@@ -667,14 +986,24 @@ export function WorldAnchorsOverlay({
                 }}
                 className="absolute flex items-center gap-0.5"
               >
-                {cell.toppings?.map((tId, idx) => (
-                  <span
-                    key={`${tId}-${idx}`}
-                    className="rounded-full border border-[#4A3525] bg-[#FFF8EE] px-1 text-xs leading-tight shadow-[0_1px_0_#4A3525]"
-                  >
-                    {TOPPINGS_BY_ID[tId]?.emoji}
-                  </span>
-                ))}
+                {cell.toppings?.map((tId, idx) => {
+                  const topping = TOPPINGS_BY_ID[tId];
+                  if (!topping) return null;
+                  return (
+                    <span
+                      key={`${tId}-${idx}`}
+                      title={topping.shortLabel}
+                      className="inline-flex items-center gap-0.5 rounded-full border border-[#4A3525] bg-[#FFF8EE] px-1.5 py-0.5 text-xs leading-none font-black text-[#4A3525] shadow-[0_1px_0_#4A3525]"
+                    >
+                      <span
+                        className="h-1.5 w-1.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: topping.colorHex }}
+                        aria-hidden="true"
+                      />
+                      <span>{topping.name}</span>
+                    </span>
+                  );
+                })}
                 {hasCooldown && (
                   <span className="rounded-full border border-[#4A3525] bg-[#E8D5BE] px-1.5 text-xs font-bold tabular-nums text-[#4A3525]">
                     {cell.terrainCooldown}
@@ -896,14 +1225,19 @@ export function WorldAnchorsOverlay({
               className="pointer-events-auto absolute z-30 flex max-w-[240px] flex-col gap-1 rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE] p-2.5 text-xs text-[#4A3525] shadow-[0_4px_0_#4A3525]"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="font-black">
-                  {itemDef
-                    ? `${itemDef.emoji} ${itemDef.name} (Lv.${itemDef.level})`
-                    : obsGuide
-                    ? `${obsGuide.icon} ${obsGuide.title}`
-                    : terrainGuide
-                    ? `${terrainGuide.icon} ${terrainGuide.title}`
-                    : '格子資訊'}
+                <span className="inline-flex items-center gap-1.5 font-black">
+                  {itemDef && (
+                    <AssetIcon assetKey={itemDef.assetKey} alt={itemDef.name} className="h-5 w-5 shrink-0 object-contain" />
+                  )}
+                  <span>
+                    {itemDef
+                      ? `${itemDef.name} (Lv.${itemDef.level})`
+                      : obsGuide
+                      ? obsGuide.title
+                      : terrainGuide
+                      ? terrainGuide.title
+                      : '格子資訊'}
+                  </span>
                 </span>
                 <button
                   type="button"
@@ -932,9 +1266,10 @@ export function WorldAnchorsOverlay({
                 <button
                   type="button"
                   onClick={() => drinkSpecialBrew(inspectedTarget.row, inspectedTarget.col)}
-                  className="mt-1 rounded-xl border border-[#4A3525] bg-[#C7A4E0] px-2.5 py-1 text-xs font-black text-[#4A3525]"
+                  className="mt-1 inline-flex items-center justify-center gap-1 rounded-xl border border-[#4A3525] bg-[#C7A4E0] px-2.5 py-1 text-xs font-black text-[#4A3525]"
                 >
-                  🍹 喝掉發動：{darkRecipe.skillLabel}
+                  <CraftIcon assetKey="ui_recipe_tea_icon" alt="" className="h-3.5 w-3.5 shrink-0" />
+                  <span>喝掉發動：{darkRecipe.skillLabel}</span>
                 </button>
               )}
             </div>
@@ -1005,9 +1340,9 @@ export function WorldAnchorsOverlay({
               }}
               className="pointer-events-none absolute z-20"
             >
-              <div className="flex animate-bounce items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#FFF3C4] px-2.5 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525]">
+              <div className="flex animate-bounce items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#FFF3C4] px-2.5 py-0.5 text-[13px] font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525]">
                 <span>+{lastMergeFx.score}</span>
-                <Gem className="h-3 w-3 text-[#4A89B8]" />
+                <SpiritStoneGlyph className="h-3.5 w-3.5 shrink-0" />
                 {lastMergeFx.badgeText ? <span>· {lastMergeFx.badgeText}</span> : null}
               </div>
             </div>
@@ -1021,12 +1356,62 @@ export function WorldAnchorsOverlay({
         iceSpreadBusy={Boolean(iceSpreadAnim)}
         onConfirm={(orderId) => {
           submitOrder(orderId);
+          if (day === 1) setHasDeliveredDay1(true);
           onOrderDelivered?.(orderId);
         }}
         onCancel={() => setSelectedOrderId(null)}
       />
 
-      {/* 8. Action Toast / Softlock Banner */}
+      {/* 8. Day 1 First-3-Steps Gentle Idle Onboarding (strictly pointer-events-none, respects prefers-reduced-motion) */}
+      {day1OnboardingGuide && (() => {
+        const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+        const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
+        const clampedLabelX = Math.max(124, Math.min(vw - 124, day1OnboardingGuide.labelX));
+        const clampedLabelY = Math.max(70, Math.min(vh - 52, day1OnboardingGuide.labelY));
+        return (
+          <div
+            data-testid="day1-onboarding-hint"
+            data-onboarding-step={String(day1OnboardingGuide.step)}
+            aria-live="polite"
+            className="pointer-events-none fixed inset-0 z-25 overflow-hidden"
+          >
+            {day1OnboardingGuide.rings.map((ring, idx) => (
+              <div
+                key={`onboard-ring-${day1OnboardingGuide.step}-${idx}`}
+                style={{
+                  left: `${ring.x}px`,
+                  top: `${ring.y}px`,
+                  width: `${ring.size}px`,
+                  height: `${ring.size}px`,
+                  transform: 'translate(-50%, -50%)',
+                }}
+                className={`pointer-events-none absolute rounded-full border-[3px] border-[#F4C453] shadow-[0_0_0_2px_#4A3525,0_0_18px_rgba(244,196,83,0.78)] ${
+                  prefersReducedMotion ? '' : 'animate-pulse'
+                }`}
+              />
+            ))}
+            <div
+              style={{
+                left: `${clampedLabelX}px`,
+                top: `${clampedLabelY}px`,
+                transform: 'translate(-50%, -50%) scale(var(--ui-scale))',
+                transformOrigin: 'center center',
+              }}
+              className="craft-wood-plaque pointer-events-none absolute flex max-w-[calc(100vw-24px)] items-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-[13px] font-black text-[#4A3525] shadow-[0_3px_0_#4A3525,0_6px_14px_rgba(74,53,37,0.32)] sm:text-sm"
+            >
+              <span
+                className={`h-2.5 w-2.5 shrink-0 rounded-full border border-[#4A3525] bg-[#F4C453] ${
+                  prefersReducedMotion ? '' : 'animate-pulse'
+                }`}
+                aria-hidden="true"
+              />
+              <span>{day1OnboardingGuide.message}</span>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* 9. Action Toast / Softlock Banner */}
       {(lastActionToast || softlockWarning) && (
         <div
           style={{ transform: 'translateX(-50%) scale(var(--ui-scale))', transformOrigin: 'bottom center' }}

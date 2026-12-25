@@ -14,11 +14,19 @@ import {
   createDieCutPapercraftMesh,
   disposeObject3D,
 } from '../papercraftFactory';
+import {
+  MagnetHoverStateController,
+  computeMagnetPullStrength,
+} from './gameFeel';
 import type {
   CellVisualState,
   CustomerVisualState,
   DioramaCallbacks,
+  DragMagnetPreview,
   DragTargetKind,
+  OrderDeliveryFlightEvent,
+  ScreenAnchor,
+  WorldPoint3D,
 } from './types';
 
 export interface DragInteractionHost {
@@ -45,6 +53,9 @@ export interface DragInteractionHost {
   };
   markAnchorsDirty: () => void;
   triggerOrderDeliveryFx: (orderId: string) => void;
+  projectToScreen?: (worldPos: THREE.Vector3) => ScreenAnchor;
+  launchOrderDeliveryFlight?: (event: OrderDeliveryFlightEvent) => void;
+  onMergeDropHandoff?: (targetCoord: GridCoord) => void;
 }
 
 export class DioramaDragController {
@@ -72,6 +83,9 @@ export class DioramaDragController {
   private hoveredOrderId: string | null = null;
   private hoveredJokerIndex: number | null = null;
   private previewCells: GridCoord[] = [];
+  private magnetController = new MagnetHoverStateController();
+  private dragPointerWorld: WorldPoint3D | null = null;
+  private flightSeq = 0;
 
   constructor(host: DragInteractionHost) {
     this.host = host;
@@ -94,6 +108,11 @@ export class DioramaDragController {
     window.removeEventListener('pointercancel', this.handlePointerCancel);
   }
 
+  public dispose(): void {
+    this.cleanupPointerState();
+    clearAndDisposeGroup(this.dragPathGroup);
+  }
+
   public isDraggingCell(): boolean {
     return this.isDragging && this.pointerDownKind === 'cell';
   }
@@ -106,8 +125,156 @@ export class DioramaDragController {
     return this.hoveredCell;
   }
 
+  public getMagnetPreview(): DragMagnetPreview | null {
+    return this.magnetController.getPreview();
+  }
+
+  public getDragPointerWorld(): WorldPoint3D | null {
+    return this.dragPointerWorld ? { ...this.dragPointerWorld } : null;
+  }
+
+  public resetMagnetState(): void {
+    const res = this.magnetController.reset();
+    if (res.clearedCellKey) {
+      this.resetCellTransformByKey(res.clearedCellKey);
+    }
+    this.resetAllCellMagnetTransforms();
+    this.dragPointerWorld = null;
+    if (res.changed) {
+      this.host.callbacks.onDragMagnetPreview?.(null);
+    }
+  }
+
   public setPreviewCells(cells: GridCoord[] | null): void {
     this.previewCells = cells ? [...cells] : [];
+  }
+
+  private projectWorldPoint(worldPos: THREE.Vector3): ScreenAnchor {
+    if (this.host.projectToScreen) {
+      return this.host.projectToScreen(worldPos);
+    }
+    const v = worldPos.clone().project(this.host.camera);
+    const w = Math.max(1, this.host.container.clientWidth);
+    const h = Math.max(1, this.host.container.clientHeight);
+    return {
+      x: (v.x * 0.5 + 0.5) * w,
+      y: (-v.y * 0.5 + 0.5) * h,
+      visible: v.z < 1 && v.z > -1,
+    };
+  }
+
+  private resetCellTransformByKey(cellKey: string): void {
+    const vis = this.host.cellVisuals.get(cellKey);
+    if (!vis?.itemGroup) return;
+    vis.itemGroup.rotation.x = 0;
+    vis.itemGroup.rotation.z = 0;
+    if (vis.bouncePhase <= 0) {
+      vis.itemGroup.scale.set(1, 1, 1);
+      vis.itemGroup.position.y = 0.025;
+    }
+  }
+
+  private resetAllCellMagnetTransforms(): void {
+    this.host.cellVisuals.forEach((vis) => {
+      if (!vis.itemGroup) return;
+      vis.itemGroup.rotation.x = 0;
+      vis.itemGroup.rotation.z = 0;
+      if (vis.bouncePhase <= 0) {
+        vis.itemGroup.scale.set(1, 1, 1);
+        vis.itemGroup.position.y = 0.025;
+      }
+    });
+  }
+
+  private updateDragMagnetState(pointerWorld: WorldPoint3D | null): void {
+    if (!this.isDragging || this.pointerDownKind !== 'cell' || !this.pointerDownCell) {
+      this.resetMagnetState();
+      return;
+    }
+
+    const { board } = this.host.getBoardState();
+    let nextPreview: DragMagnetPreview | null = null;
+
+    if (this.hoveredCell) {
+      const kind = this.getDragTargetKind(this.hoveredCell.row, this.hoveredCell.col);
+      if (kind === 'merge') {
+        const targetVis = this.host.cellVisuals.get(
+          `${this.hoveredCell.row},${this.hoveredCell.col}`
+        );
+        if (targetVis) {
+          const pullStrength = pointerWorld
+            ? computeMagnetPullStrength(pointerWorld, targetVis.worldPos, 1.15)
+            : 0.72;
+          if (pullStrength > 0) {
+            nextPreview = {
+              active: true,
+              targetType: 'cell',
+              sourceCoord: { ...this.pointerDownCell },
+              targetCoord: { ...this.hoveredCell },
+              targetOrderId: null,
+              targetJokerIndex: null,
+              targetKind: 'merge',
+              pullStrength,
+              snapWorldPos: {
+                x: targetVis.worldPos.x,
+                y: targetVis.worldPos.y,
+                z: targetVis.worldPos.z,
+              },
+              screenAnchor: this.projectWorldPoint(targetVis.worldPos),
+            };
+          }
+        }
+      }
+    }
+
+    if (!nextPreview && this.hoveredOrderId) {
+      const cust = this.host.customerMeshes.get(this.hoveredOrderId);
+      if (cust && canFulfillOrder(board, cust.order, this.pointerDownCell).canFulfill) {
+        const handPos = new THREE.Vector3(
+          cust.group.position.x,
+          0.74,
+          cust.group.position.z + 0.22
+        );
+        nextPreview = {
+          active: true,
+          targetType: 'order',
+          sourceCoord: { ...this.pointerDownCell },
+          targetCoord: null,
+          targetOrderId: this.hoveredOrderId,
+          targetJokerIndex: null,
+          targetKind: 'none',
+          pullStrength: 0.85,
+          snapWorldPos: { x: handPos.x, y: handPos.y, z: handPos.z },
+          screenAnchor: this.projectWorldPoint(handPos),
+        };
+      }
+    }
+
+    if (!nextPreview && this.hoveredRecycle) {
+      const binPos = this.host.recycleBinGroup.position;
+      nextPreview = {
+        active: true,
+        targetType: 'recycle',
+        sourceCoord: { ...this.pointerDownCell },
+        targetCoord: null,
+        targetOrderId: null,
+        targetJokerIndex: null,
+        targetKind: 'none',
+        pullStrength: 0.8,
+        snapWorldPos: { x: binPos.x, y: binPos.y + 0.35, z: binPos.z },
+        screenAnchor: this.projectWorldPoint(
+          new THREE.Vector3(binPos.x, binPos.y + 0.35, binPos.z)
+        ),
+      };
+    }
+
+    const res = this.magnetController.update(nextPreview, pointerWorld);
+    if (res.clearedCellKey) {
+      this.resetCellTransformByKey(res.clearedCellKey);
+    }
+    if (res.changed) {
+      this.host.callbacks.onDragMagnetPreview?.(res.preview);
+    }
   }
 
   private getNDC(clientX: number, clientY: number): THREE.Vector2 {
@@ -512,14 +679,32 @@ export class DioramaDragController {
       this.raycaster.setFromCamera(proxyRayNdc, this.host.camera);
       const hitPt = new THREE.Vector3();
       if (this.raycaster.ray.intersectPlane(this.dragPlane, hitPt)) {
-        if (this.dragProxyGroup) {
-          this.dragProxyGroup.position.set(hitPt.x, isTouch ? 0.92 : 0.72, hitPt.z);
-        }
+        this.dragPointerWorld = { x: hitPt.x, y: hitPt.y, z: hitPt.z };
+        this.updateDragMagnetState(this.dragPointerWorld);
 
-        // Snap drop guide footprint + vertical drop beam onto exact hoveredCell center to eliminate parallax guesswork
+        const magnetPreview = this.magnetController.getPreview();
         const hoveredVis = this.hoveredCell
           ? this.host.cellVisuals.get(`${this.hoveredCell.row},${this.hoveredCell.col}`)
           : null;
+
+        if (this.dragProxyGroup) {
+          let proxyX = hitPt.x;
+          let proxyZ = hitPt.z;
+          // Subtle magnetic pull of dragged standee toward merge target center
+          if (
+            magnetPreview?.active &&
+            magnetPreview.targetType === 'cell' &&
+            magnetPreview.targetKind === 'merge' &&
+            magnetPreview.snapWorldPos
+          ) {
+            const blend = magnetPreview.pullStrength * 0.22;
+            proxyX += (magnetPreview.snapWorldPos.x - proxyX) * blend;
+            proxyZ += (magnetPreview.snapWorldPos.z - proxyZ) * blend;
+          }
+          this.dragProxyGroup.position.set(proxyX, isTouch ? 0.92 : 0.72, proxyZ);
+        }
+
+        // Snap drop guide footprint + vertical drop beam onto exact hoveredCell center to eliminate parallax guesswork
         const guideX = hoveredVis ? hoveredVis.worldPos.x : hitPt.x;
         const guideZ = hoveredVis ? hoveredVis.worldPos.z : hitPt.z;
 
@@ -590,15 +775,82 @@ export class DioramaDragController {
           const canDeliver = Boolean(
             cust && canFulfillOrder(board, cust.order, from).canFulfill
           );
+          const fromVis = this.host.cellVisuals.get(`${from.row},${from.col}`);
+          const draggedItemId = board[from.row]?.[from.col]?.itemId ?? null;
+          const draggedDef = draggedItemId ? ITEMS_BY_ID[draggedItemId] : undefined;
+
           this.host.callbacks.onSubmitOrder(targetOrder, from);
-          if (canDeliver) {
-            this.host.triggerOrderDeliveryFx(targetOrder);
+          if (canDeliver && cust) {
+            if (fromVis && draggedDef) {
+              const fromWorld = {
+                x: fromVis.worldPos.x,
+                y: fromVis.worldPos.y + 0.32,
+                z: fromVis.worldPos.z,
+              };
+              const handWorldVec = new THREE.Vector3(
+                cust.group.position.x,
+                0.76,
+                cust.group.position.z + 0.22
+              );
+              const toWorld = {
+                x: handWorldVec.x,
+                y: handWorldVec.y,
+                z: handWorldVec.z,
+              };
+              this.flightSeq += 1;
+              const flightEvent: OrderDeliveryFlightEvent = {
+                id: `delivery-flight-${Date.now()}-${this.flightSeq}`,
+                orderId: targetOrder,
+                customerId: cust.order.customerId,
+                sourceCoord: { ...from },
+                fromWorld,
+                toWorld,
+                fromScreen: this.projectWorldPoint(
+                  new THREE.Vector3(fromWorld.x, fromWorld.y, fromWorld.z)
+                ),
+                toScreen: this.projectWorldPoint(handWorldVec),
+                itemVisual: {
+                  itemId: draggedDef.id,
+                  assetKey: draggedDef.assetKey,
+                  label: draggedDef.name,
+                },
+                durationMs: 460,
+                createdAt: Date.now(),
+              };
+              this.host.callbacks.onOrderDeliveryFlight?.(flightEvent);
+              if (this.host.launchOrderDeliveryFlight) {
+                this.host.launchOrderDeliveryFlight(flightEvent);
+              } else {
+                this.host.triggerOrderDeliveryFx(targetOrder);
+              }
+            } else {
+              this.host.triggerOrderDeliveryFx(targetOrder);
+            }
           }
         } else if (this.isRayOverRecycleBin()) {
           this.host.callbacks.onRecycleCell(from.row, from.col);
         } else {
           const toCell = this.pickCellFromRay();
           if (toCell && (toCell.row !== from.row || toCell.col !== from.col)) {
+            const isValidMerge = this.getDragTargetKind(toCell.row, toCell.col) === 'merge';
+            if (isValidMerge) {
+              const handoff = this.magnetController.commitMergeHandoff();
+              if (handoff.clearedCellKey) {
+                this.resetCellTransformByKey(handoff.clearedCellKey);
+              }
+              const toVis = this.host.cellVisuals.get(`${toCell.row},${toCell.col}`);
+              if (toVis) {
+                if (toVis.itemGroup) {
+                  toVis.itemGroup.rotation.x = 0;
+                  toVis.itemGroup.rotation.z = 0;
+                }
+                toVis.bouncePhase = 1.0;
+              }
+              if (handoff.wasActive) {
+                this.host.callbacks.onDragMagnetPreview?.(null);
+              }
+              this.host.onMergeDropHandoff?.(toCell);
+            }
             this.host.callbacks.onDropCell(from.row, from.col, toCell.row, toCell.col);
           }
         }
@@ -652,6 +904,7 @@ export class DioramaDragController {
     this.pointerDownOrderId = null;
     this.hoveredCell = null;
     this.hoveredRecycle = false;
+    this.resetMagnetState();
     this.host.recycleBinGroup.scale.setScalar(isPortraitLayout ? 0.8 : 0.96);
     this.dragCorridorPaths.clear();
     this.lastPathHoverKey = '';

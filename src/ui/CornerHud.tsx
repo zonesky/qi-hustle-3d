@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { Volume2, VolumeX, Bug, Compass, Gem, Calendar, Sparkles } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { audioManager } from '../audio';
 import { getDifficultyBandConfig } from '../data';
 import { formatCompactNumber, getChapterForBusinessDay, getNextBusinessDayToPlay, getWeekendStatus } from '../engine';
@@ -9,9 +8,110 @@ import { CraftIcon, PaperButton } from './kit';
 interface CornerHudProps {
   isDebugEnabled: boolean;
   onToggleDebug: () => void;
+  /** Incrementing signal triggered when a flying coin lands on the HUD counter. */
+  coinBounceSeq?: number;
+  /** Incrementing signal triggered when a flying spirit stone lands on the HUD counter. */
+  spiritStoneBounceSeq?: number;
 }
 
-export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
+/**
+ * Handcrafted faceted jade spirit-stone emblem matching `JuiceFlyOverlay` (ink #4A3525, never pure black).
+ */
+function SpiritStoneHudIcon({ className = 'h-4 w-4 shrink-0' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 28 28"
+      fill="none"
+      aria-hidden="true"
+      className={className}
+    >
+      <polygon
+        points="14,2 24,11 19,25 9,25 4,11"
+        fill="#2E7D5B"
+        stroke="#4A3525"
+        strokeWidth="2.3"
+        strokeLinejoin="round"
+      />
+      <polygon points="14,4 21,11 14,13 7,11" fill="#82D4B0" />
+      <polygon points="14,13 21,11 18,23 14,23" fill="#25674B" />
+      <polygon points="14,6 16.5,10 14,11.5 11.5,10" fill="#FFF8EE" opacity="0.88" />
+    </svg>
+  );
+}
+
+/**
+ * Smooth ease-out rolling `tabular-nums` counter that snaps immediately under `prefers-reduced-motion`.
+ */
+function useRollingCounter(target: number, reducedMotion: boolean, durationMs = 280): number {
+  const [displayValue, setDisplayValue] = useState(target);
+  const currentRef = useRef(target);
+
+  useEffect(() => {
+    if (reducedMotion || Math.abs(target - currentRef.current) <= 1) {
+      currentRef.current = target;
+      setDisplayValue(target);
+      return;
+    }
+
+    const from = currentRef.current;
+    const delta = target - from;
+    const start = performance.now();
+    let rafId = 0;
+
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - start) / durationMs);
+      const eased = 1 - Math.pow(1 - p, 3);
+      const next = Math.round(from + delta * eased);
+      currentRef.current = next;
+      setDisplayValue(next);
+      if (p < 1) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        currentRef.current = target;
+        setDisplayValue(target);
+      }
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [target, reducedMotion, durationMs]);
+
+  return displayValue;
+}
+
+/**
+ * Brief tactile scale-pop pulse when a HUD counter receives flying currency particles.
+ */
+function useCounterPopPulse(
+  triggerSeq: number,
+  value: number,
+  reducedMotion: boolean
+): boolean {
+  const [popping, setPopping] = useState(false);
+  const prevValueRef = useRef(value);
+  const prevSeqRef = useRef(triggerSeq);
+
+  useEffect(() => {
+    const seqChanged = triggerSeq !== prevSeqRef.current;
+    const valueIncreased = value > prevValueRef.current;
+    prevSeqRef.current = triggerSeq;
+    prevValueRef.current = value;
+
+    if (reducedMotion || (!seqChanged && !valueIncreased)) return;
+    setPopping(true);
+    const timer = window.setTimeout(() => setPopping(false), 260);
+    return () => window.clearTimeout(timer);
+  }, [triggerSeq, value, reducedMotion]);
+
+  return popping;
+}
+
+export function CornerHud({
+  isDebugEnabled,
+  onToggleDebug,
+  coinBounceSeq = 0,
+  spiritStoneBounceSeq = 0,
+}: CornerHudProps) {
   const day = useGameStore((s) => s.day);
   const stepsLeft = useGameStore((s) => s.stepsLeft);
   const shopGold = useGameStore((s) => s.shopGold);
@@ -36,6 +136,25 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [audioSettings, setAudioSettings] = useState(() => audioManager.getSettings());
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(() =>
+    typeof window !== 'undefined'
+      ? Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+      : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (e: MediaQueryListEvent) => setPrefersReducedMotion(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  const reducedMotion = prefersReducedMotion || audioSettings.reduceCameraMotion;
+  const displayedGold = useRollingCounter(shopGold, reducedMotion);
+  const displayedScore = useRollingCounter(stageScore, reducedMotion);
+  const coinPopping = useCounterPopPulse(coinBounceSeq, shopGold, reducedMotion);
+  const spiritPopping = useCounterPopPulse(spiritStoneBounceSeq, stageScore, reducedMotion);
 
   const isFeverActive = phase === 'FEVER_ACTIVE';
   const feverReady = feverCharge >= 100 && !isFeverActive;
@@ -62,18 +181,18 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
     >
       <div
         data-testid="top-hud-bar"
-        className="flex items-start justify-between gap-1.5 md:gap-3"
+        className="flex items-start justify-between gap-1 md:gap-3"
       >
         {/* Top-Left Handcrafted Hinoki & Washi Shop Plaque */}
         <div
-          className="pointer-events-auto flex min-w-0 shrink items-center gap-1.5"
+          className="pointer-events-auto flex min-w-0 shrink items-center gap-1"
           style={{ transform: 'scale(var(--ui-scale))', transformOrigin: 'top left' }}
         >
           <div
             data-testid="hud-wooden-plaque"
-            className="craft-wood-plaque flex min-h-[42px] flex-col justify-center px-1.5 py-0.5 text-xs md:min-h-[48px] md:px-1.5 md:py-1 xl:px-2.5 2xl:px-3.5 2xl:py-2"
+            className="craft-wood-plaque flex min-h-[44px] flex-col justify-center px-1 py-0.5 text-xs sm:px-1.5 sm:text-sm md:min-h-[48px] md:px-2 md:py-1 xl:px-2.5 2xl:px-3.5 2xl:py-2"
           >
-            <div className="flex flex-nowrap items-center gap-1 xl:gap-1.5 2xl:gap-2">
+            <div className="flex flex-nowrap items-center gap-1 sm:gap-1.5 2xl:gap-2">
               {/* Day Stamp */}
               <span className="shrink-0 rounded bg-[#7A4E2D] px-1 py-0.5 text-xs font-black tracking-tight text-[#FFF7E8] tabular-nums xl:rounded-md xl:px-1.5 xl:text-sm 2xl:text-base">
                 <span className="xl:hidden">D{day}</span>
@@ -84,7 +203,7 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
 
               {/* Steps */}
               <span
-                className="flex shrink-0 items-center gap-0.5 text-xs font-black tabular-nums md:text-sm xl:text-base 2xl:text-lg"
+                className="flex shrink-0 items-center gap-0.5 text-xs font-black text-[#4A3525] tabular-nums sm:text-sm md:text-base xl:text-[18px] xl:leading-none 2xl:text-xl"
                 data-testid="hud-steps"
                 title="剩餘步數"
               >
@@ -92,29 +211,40 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
                 <span>{stepsLeft}</span>
               </span>
 
-              <span className="h-3 w-px shrink-0 bg-[#7A4E2D]/30 md:h-3.5 2xl:h-4" aria-hidden="true" />
+              <span className="hidden h-3 w-px shrink-0 bg-[#7A4E2D]/30 sm:block md:h-3.5 2xl:h-4" aria-hidden="true" />
 
-              {/* Gold */}
+              {/* Gold (JuiceFlyOverlay coin target) */}
               <span
-                className="flex shrink-0 items-center gap-0.5 text-xs font-black tabular-nums md:text-sm xl:text-base 2xl:text-lg"
+                data-hud-target="coin"
                 data-testid="hud-gold"
+                className={`flex shrink-0 items-center gap-0.5 rounded px-0.5 text-xs font-black text-[#4A3525] tabular-nums transition-transform duration-200 sm:text-sm md:text-base xl:text-[18px] xl:leading-none 2xl:text-xl ${
+                  coinPopping ? 'scale-110 bg-[#F4C453]/35' : 'scale-100'
+                }`}
+                style={{ transitionTimingFunction: 'var(--ease-overshoot)' }}
                 title="金幣"
               >
                 <CraftIcon assetKey="ui_gold_coin" alt="金幣" className="h-3.5 w-3.5 xl:h-4 xl:w-4 2xl:h-5 2xl:w-5" />
-                <span>{shopGold}</span>
+                <span>{displayedGold}</span>
               </span>
 
-              <span className="h-3 w-px shrink-0 bg-[#7A4E2D]/30 md:h-3.5 2xl:h-4" aria-hidden="true" />
+              <span className="hidden h-3 w-px shrink-0 bg-[#7A4E2D]/30 sm:block md:h-3.5 2xl:h-4" aria-hidden="true" />
 
-              {/* Spirit Stone Progress */}
+              {/* Spirit Stone Progress (JuiceFlyOverlay spirit_stone target) */}
               <div
-                className="flex min-w-[40px] flex-col justify-center gap-0.5 xl:min-w-[66px] 2xl:min-w-[82px]"
+                data-hud-target="spirit_stone"
+                data-testid="hud-spirit-stone"
+                className={`flex min-w-0 flex-col justify-center gap-0.5 rounded px-0.5 transition-transform duration-200 sm:min-w-[44px] xl:min-w-[68px] 2xl:min-w-[84px] ${
+                  spiritPopping ? 'scale-105 bg-[#5FA88F]/25' : 'scale-100'
+                }`}
+                style={{ transitionTimingFunction: 'var(--ease-overshoot)' }}
                 title="靈石目標進度"
               >
-                <div className="flex items-center justify-between gap-0.5 text-xs leading-none font-black tabular-nums 2xl:text-sm">
+                <div className="flex items-center justify-between gap-0.5 text-xs leading-none font-black text-[#4A3525] tabular-nums 2xl:text-sm">
                   <span className="flex items-center gap-0.5">
-                    <Gem className="h-3 w-3 shrink-0 text-[#3F7D9E] 2xl:h-4 2xl:w-4" />
-                    <span className="md:text-sm md:leading-none xl:text-base 2xl:text-lg">{formatCompactNumber(stageScore)}</span>
+                    <SpiritStoneHudIcon className="h-3.5 w-3.5 shrink-0 2xl:h-4 2xl:w-4" />
+                    <span className="text-xs leading-none sm:text-sm md:text-base xl:text-[18px] 2xl:text-xl">
+                      {formatCompactNumber(displayedScore)}
+                    </span>
                   </span>
                   <span className="text-xs font-bold text-[#75563E] 2xl:text-sm">
                     /{formatCompactNumber(targetScore)}
@@ -128,21 +258,21 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
                 </div>
               </div>
 
-              <span className="h-3 w-px shrink-0 bg-[#7A4E2D]/30 md:h-3.5 2xl:h-4" aria-hidden="true" />
+              <span className="hidden h-3 w-px shrink-0 bg-[#7A4E2D]/30 sm:block md:h-3.5 2xl:h-4" aria-hidden="true" />
 
-              {/* Fever Shaker Meter */}
+              {/* Fever Shaker Meter (44px touch target when ready; compact readout while charging so 360px HUD never collides) */}
               <button
                 type="button"
                 onClick={() => {
                   if (feverReady) activateFever();
                 }}
                 disabled={!feverReady}
-                className={`flex shrink-0 items-center gap-0.5 rounded-lg px-0.5 py-0.5 text-xs font-black tabular-nums transition-transform xl:px-1 2xl:px-1.5 2xl:text-base ${
+                className={`craft-focus-ring flex shrink-0 items-center justify-center gap-0.5 rounded-lg text-xs font-black tabular-nums transition-transform xl:text-sm 2xl:px-1.5 2xl:text-base ${
                   isFeverActive
-                    ? 'animate-pulse bg-[#D94B38] text-[#FFF8EE]'
+                    ? 'animate-pulse bg-[#D94B38] px-1 py-0.5 text-[#FFF8EE]'
                     : feverReady
-                    ? 'cursor-pointer bg-[#F4C453] text-[#4A3525] shadow-[0_1.5px_0_#6E4526] hover:scale-105 active:translate-y-0.5'
-                    : 'cursor-default text-[#5C3820]'
+                    ? 'craft-press min-h-[40px] min-w-[44px] cursor-pointer bg-[#F4C453] px-1.5 py-0.5 text-[#4A3525] shadow-[0_1.5px_0_#6E4526]'
+                    : 'cursor-default px-0.5 py-0.5 text-[#5C3820] sm:px-1'
                 }`}
                 title={feverReady ? '點擊開啟狂熱搖搖杯！' : '狂熱雪克條'}
               >
@@ -169,16 +299,16 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
                     audioManager.playSfx('sfx_ui_click');
                     setShowGachaDressing(true, 'tier');
                   }}
-                  className="inline-flex cursor-pointer items-center gap-1 font-black text-[#4A3525] tabular-nums hover:text-[#B83828]"
+                  className="craft-focus-ring inline-flex min-h-[24px] cursor-pointer items-center gap-1 rounded px-0.5 font-black text-[#4A3525] tabular-nums hover:text-[#B83828]"
                   title="查看本季檔位與難度階級"
                 >
-                  <Calendar className="h-3 w-3 shrink-0 text-[#7A4E2D] 2xl:h-3.5 2xl:w-3.5" />
+                  <CraftIcon assetKey="ui_day_plaque" alt="賽季檔位" className="h-3.5 w-3.5 shrink-0 2xl:h-4 2xl:w-4" />
                   <span>
                     {bandCfg.shortName}・第{activeTier}階
                   </span>
                   {weekend.isWeekend && (
                     <span className="craft-stamp craft-stamp-gold px-1 py-0 text-xs">
-                      <Sparkles className="h-3 w-3 shrink-0" />
+                      <CraftIcon assetKey="ui_rush_bolt" alt="週末" className="h-3 w-3 shrink-0" />
                       週末
                     </span>
                   )}
@@ -188,7 +318,7 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
           </div>
 
           {comboCount > 1 && (
-            <div className="craft-stamp craft-stamp-vermilion shrink-0 px-2 py-1 text-xs tabular-nums shadow-[0_2px_0_#7B2216]">
+            <div className="craft-stamp craft-stamp-vermilion craft-pop-in shrink-0 px-2 py-1 text-sm tabular-nums shadow-[0_2px_0_#7B2216]">
               ×{comboCount}
             </div>
           )}
@@ -205,7 +335,7 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
               audioManager.playSfx('sfx_ui_click');
               setShowGachaDressing(true);
             }}
-            className="craft-seal-btn flex h-11 w-11 cursor-pointer items-center justify-center p-1.5 md:h-[52px] md:w-[52px]"
+            className="craft-seal-btn craft-press craft-focus-ring flex h-11 w-11 cursor-pointer items-center justify-center p-1.5 md:h-[52px] md:w-[52px]"
             title="衣櫃與扭蛋"
             aria-label="衣櫃與扭蛋"
           >
@@ -218,7 +348,7 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
               audioManager.playSfx('sfx_ui_click');
               setShowRecipeBook(true);
             }}
-            className="craft-seal-btn flex h-11 w-11 cursor-pointer items-center justify-center p-1.5 md:h-[52px] md:w-[52px]"
+            className="craft-seal-btn craft-press craft-focus-ring flex h-11 w-11 cursor-pointer items-center justify-center p-1.5 md:h-[52px] md:w-[52px]"
             title="靈茶圖鑑"
             aria-label="靈茶圖鑑"
           >
@@ -231,7 +361,7 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
               audioManager.playSfx('sfx_ui_click');
               setSettingsOpen((v) => !v);
             }}
-            className="craft-seal-btn flex h-11 w-11 cursor-pointer items-center justify-center p-1.5 md:h-[52px] md:w-[52px]"
+            className="craft-seal-btn craft-press craft-focus-ring flex h-11 w-11 cursor-pointer items-center justify-center p-1.5 md:h-[52px] md:w-[52px]"
             title="設定與指南"
             aria-label="設定與指南"
           >
@@ -240,43 +370,37 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
 
           {/* Settings Hinoki & Washi Ledger Popover */}
           {settingsOpen && (
-            <div className="craft-hinoki-modal absolute top-12 right-0 z-40 w-64 overflow-hidden text-sm md:top-14">
-              <div className="craft-hinoki-header flex items-center justify-between px-3.5 py-2 text-[#FFF7E8]">
-                <span className="font-black tracking-wide">茶舖帳本設定</span>
+            <div className="craft-hinoki-modal absolute top-12 right-0 z-40 w-72 overflow-hidden text-sm md:top-14">
+              <div className="craft-hinoki-header flex items-center justify-between gap-2 px-3.5 py-2 text-[#FFF7E8]">
+                <span className="text-sm font-black tracking-wide">茶舖帳本設定</span>
                 <button
                   type="button"
                   onClick={() => updateAudio({ muted: !audioSettings.muted })}
-                  className="flex cursor-pointer items-center gap-1 rounded-md border border-[#F3D9B4]/50 bg-[#5C3820] px-2 py-0.5 text-xs font-bold text-[#FFF7E8]"
+                  className="craft-press craft-focus-ring inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center gap-1 rounded-md border border-[#F3D9B4]/55 bg-[#5C3820] px-2.5 py-1 text-sm font-bold text-[#FFF7E8]"
+                  aria-label={audioSettings.muted ? '取消靜音' : '開啟靜音'}
                 >
-                  {audioSettings.muted ? (
-                    <>
-                      <VolumeX className="h-3.5 w-3.5" /> 靜音
-                    </>
-                  ) : (
-                    <>
-                      <Volume2 className="h-3.5 w-3.5" /> 開啟
-                    </>
-                  )}
+                  <span aria-hidden="true">{audioSettings.muted ? '✕' : '♪'}</span>
+                  <span>{audioSettings.muted ? '靜音' : '開啟'}</span>
                 </button>
               </div>
 
-              <div className="craft-washi-surface p-3.5">
-                <div className="mb-2.5 flex items-center justify-between text-xs font-bold text-[#5C3820] tabular-nums">
+              <div className="craft-washi-surface p-3.5 text-[#4A3525]">
+                <div className="mb-2.5 flex items-center justify-between text-sm font-bold text-[#5C3820] tabular-nums">
                   <span>今日免費整理</span>
-                  <span className="craft-stamp craft-stamp-wood">{freeMovesLeft}/3</span>
+                  <span className="craft-stamp craft-stamp-wood text-sm">{freeMovesLeft}/3</span>
                 </div>
 
-                <div className="craft-card-washi-inset mb-2.5 px-2.5 py-1.5 text-xs">
+                <div className="craft-card-washi-inset mb-2.5 px-2.5 py-2 text-sm">
                   <div className="flex items-center justify-between font-black">
                     <span>{bandCfg ? `${bandCfg.name}（${bandCfg.shortName}）` : '尚未登記檔位'}</span>
                     <span className="tabular-nums">第 {activeTier} 階</span>
                   </div>
-                  <div className="mt-0.5 text-[#75563E] tabular-nums">
+                  <div className="mt-0.5 text-xs font-bold text-[#75563E] tabular-nums">
                     {season.seasonId} 賽季 · 第 {currentChapter.index} 章「{currentChapter.title}」 · {weekend.dayLabel}
                   </div>
                 </div>
 
-                <label className="mb-2.5 block text-xs font-bold">
+                <label className="mb-2.5 block text-sm font-bold">
                   背景音樂 ({Math.round(audioSettings.bgmVolume * 100)}%)
                   <input
                     type="range"
@@ -289,7 +413,7 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
                   />
                 </label>
 
-                <label className="mb-2 block text-xs font-bold">
+                <label className="mb-2 block text-sm font-bold">
                   音效音量 ({Math.round(audioSettings.sfxVolume * 100)}%)
                   <input
                     type="range"
@@ -302,7 +426,7 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
                   />
                 </label>
 
-                <label className="mb-2.5 block text-xs font-bold">
+                <label className="mb-2.5 block text-sm font-bold">
                   角色配音 ({Math.round(audioSettings.voiceVolume * 100)}%)
                   <input
                     type="range"
@@ -315,7 +439,7 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
                   />
                 </label>
 
-                <label className="mb-2.5 block text-xs font-bold">
+                <label className="mb-2.5 block text-sm font-bold">
                   震動幅度 ({Math.round(audioSettings.shakeStrength * 100)}%)
                   <input
                     type="range"
@@ -328,19 +452,19 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
                   />
                 </label>
 
-                <div className="mb-2 flex items-center justify-between text-xs font-bold">
+                <div className="mb-2 flex items-center justify-between text-sm font-bold">
                   <span>震動回饋</span>
                   <PaperButton
                     size="sm"
                     variant={hapticsEnabled ? 'jade' : 'washi'}
                     onClick={() => setHapticsEnabled(!hapticsEnabled)}
-                    className="min-h-[26px] px-2.5 py-0.5"
+                    className="px-3 text-sm"
                   >
                     {hapticsEnabled ? '開' : '關'}
                   </PaperButton>
                 </div>
 
-                <div className="mb-2 flex items-center justify-between text-xs font-bold">
+                <div className="mb-2 flex items-center justify-between text-sm font-bold">
                   <span>減少閃光</span>
                   <PaperButton
                     size="sm"
@@ -348,13 +472,13 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
                     onClick={() =>
                       updateAudio({ reduceFlashing: !audioSettings.reduceFlashing })
                     }
-                    className="min-h-[26px] px-2.5 py-0.5"
+                    className="px-3 text-sm"
                   >
                     {audioSettings.reduceFlashing ? '開' : '關'}
                   </PaperButton>
                 </div>
 
-                <div className="mb-3 flex items-center justify-between text-xs font-bold">
+                <div className="mb-3 flex items-center justify-between text-sm font-bold">
                   <span>減少鏡頭晃動</span>
                   <PaperButton
                     size="sm"
@@ -362,7 +486,7 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
                     onClick={() =>
                       updateAudio({ reduceCameraMotion: !audioSettings.reduceCameraMotion })
                     }
-                    className="min-h-[26px] px-2.5 py-0.5"
+                    className="px-3 text-sm"
                   >
                     {audioSettings.reduceCameraMotion ? '開' : '關'}
                   </PaperButton>
@@ -370,7 +494,7 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
 
                 <div className="flex flex-col gap-2 border-t border-dashed border-[#7A4E2D]/35 pt-2.5">
                   <PaperButton
-                    size="sm"
+                    size="md"
                     variant="gold"
                     onClick={() => {
                       useGameStore.setState({ activeDayGuideDay: day });
@@ -378,12 +502,12 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
                     }}
                     className="w-full"
                   >
-                    <Compass className="h-3.5 w-3.5" />
+                    <CraftIcon assetKey="ui_guide_map" alt="營業指南" className="h-4 w-4" />
                     查看今日營業指南
                   </PaperButton>
                   {isDebugEnabled && (
                     <PaperButton
-                      size="sm"
+                      size="md"
                       variant="washi"
                       onClick={() => {
                         setSettingsOpen(false);
@@ -391,12 +515,12 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
                       }}
                       className="w-full"
                     >
-                      <Bug className="h-3.5 w-3.5" />
+                      <CraftIcon assetKey="ui_clipboard" alt="Debug 面板" className="h-4 w-4" />
                       開啟 Debug 面板
                     </PaperButton>
                   )}
                   <PaperButton
-                    size="sm"
+                    size="md"
                     variant="vermilion"
                     onClick={() => {
                       setSettingsOpen(false);

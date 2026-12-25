@@ -12,14 +12,19 @@ import {
 import { getEffectiveJokerPrice, getEffectiveShopRerollCost } from '../../engine';
 import { useGameStore } from '../../store/useGameStore';
 import type { LicenseAxis } from '../../types/board';
-import { CraftIcon, PaperButton } from '../kit';
+import { CraftIcon, ModalFrame, PaperButton, StampBadge } from '../kit';
 
-const AXIS_STAMP_CLASS: Record<LicenseAxis, string> = {
-  chain: 'craft-stamp-gold',
-  cross: 'craft-stamp-vermilion',
-  board: 'craft-stamp-jade',
-  tempo: 'craft-stamp-wood',
+const AXIS_DUAL_META: Record<
+  LicenseAxis,
+  { tone: 'gold' | 'vermilion' | 'jade' | 'wood'; symbol: string }
+> = {
+  chain: { tone: 'gold', symbol: '◆' },
+  cross: { tone: 'vermilion', symbol: '❖' },
+  board: { tone: 'jade', symbol: '▣' },
+  tempo: { tone: 'wood', symbol: '▲' },
 };
+
+const AWNING_SCALLOP_INDICES = Array.from({ length: 14 }, (_, i) => i);
 
 export function ShopModal() {
   const phase = useGameStore((s) => s.phase);
@@ -50,79 +55,177 @@ export function ShopModal() {
   const rerollCost = getEffectiveShopRerollCost(shopRerollCount, mods);
   const teaCost = getRecipeUpgradeCost('tea', recipeLevels.tea ?? 1);
   const alchemyCost = getRecipeUpgradeCost('alchemy', recipeLevels.alchemy ?? 1);
+  const slotsFull = jokers.length >= maxJokerSlots;
 
   return (
-    <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-[#2E1E13]/62 p-2.5 backdrop-blur-[2px] sm:p-5"
-      style={{
-        paddingTop: 'max(10px, env(safe-area-inset-top))',
-        paddingBottom: 'max(10px, env(safe-area-inset-bottom))',
-      }}
-    >
-      <div
-        data-testid="shop-modal"
-        className="ui-modal-scale craft-hinoki-modal flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden"
-      >
-        {/* Carved Hinoki Stall Header */}
-        <div className="craft-hinoki-header flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl border-2 border-[#F3D9B4]/75 bg-[#FFF7E8] p-1 shadow-[0_2px_0_#3A200F]">
-              <CraftIcon assetKey="npc_shopkeeper_cat" alt="夜市貓掌櫃" className="h-9 w-9" />
-            </div>
-            <div>
-              <h2 className="text-lg font-black tracking-wide text-[#FFF7E8] sm:text-xl">
-                夜市批發攤（Day {day} 補貨）
-              </h2>
-              <p className="text-xs font-bold text-[#F3D9B4]">法寶左加右乘、升級秘方、備戰明日！</p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <span className="craft-stamp craft-stamp-gold px-2.5 py-1 text-sm tabular-nums">
-              <CraftIcon assetKey="ui_gold_coin" alt="金幣" className="h-4 w-4" />
-              <span>{shopGold}</span>
+    <ModalFrame
+      id="shop-modal"
+      open={phase === 'SHOP_PHASE'}
+      onClose={() => proceedToNextDay()}
+      closeLabel="明日開張"
+      disableBackdropClose
+      title={`夜市批發攤（Day ${day} 補貨）`}
+      subtitle="法寶左加右乘、升級秘方、備戰明日！"
+      maxWidthClass="max-w-3xl"
+      bodyClassName="flex min-h-0 flex-col !overflow-hidden !p-0"
+      headerIcon={
+        <div className="flex h-11 w-11 items-center justify-center rounded-xl border-2 border-[#F3D9B4]/80 bg-[#FFF7E8] p-1 shadow-[0_2px_0_#3A200F]">
+          <CraftIcon assetKey="npc_shopkeeper_cat" alt="夜市貓掌櫃" className="h-9 w-9" />
+        </div>
+      }
+      headerAccessory={
+        <div className="hidden items-center gap-2 sm:flex">
+          <span
+            aria-label={`目前金幣 ${shopGold}`}
+            className="craft-stamp craft-stamp-gold flex min-h-[44px] items-center gap-1.5 px-3 py-1"
+          >
+            <CraftIcon assetKey="ui_gold_coin" alt="金幣" className="h-5 w-5" />
+            <span className="craft-text-number text-[#4A3525]">{shopGold}</span>
+          </span>
+          <PaperButton
+            size="sm"
+            variant="washi"
+            disabled={shopGold < rerollCost}
+            onClick={() => rerollShop()}
+            className="tabular-nums text-sm"
+          >
+            <CraftIcon assetKey="ui_shop_reroll" alt="換一批" className="h-4 w-4" />
+            <span>
+              {shopGold < rerollCost ? '🔒 ' : ''}換一批 ({rerollCost === 0 ? '免費' : rerollCost})
             </span>
-            <PaperButton
-              size="sm"
-              variant="washi"
-              disabled={shopGold < rerollCost}
-              onClick={() => rerollShop()}
-              className="tabular-nums"
-            >
-              <CraftIcon assetKey="ui_shop_reroll" alt="換一批" className="h-4 w-4" />
-              <span>換一批 ({rerollCost === 0 ? '免費' : rerollCost})</span>
-            </PaperButton>
+          </PaperButton>
+        </div>
+      }
+      footer={
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="craft-text-body flex items-center gap-1.5 text-[#5C3820]">
+            <CraftIcon assetKey="ui_shop_cart" alt="夜市補貨" className="h-5 w-5" />
+            <span>補完貨即可收攤，迎接 Day {day + 1}！</span>
+          </div>
+          <PaperButton
+            size="lg"
+            variant="jade"
+            data-testid="shop-next-day-btn"
+            onClick={() => proceedToNextDay()}
+            className="w-full sm:w-auto sm:px-8"
+          >
+            <span>開張 Day {day + 1} →</span>
+          </PaperButton>
+        </div>
+      }
+    >
+      <div data-testid="shop-modal" className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        {/* Authentic Taiwanese Night-Market Scalloped Fabric Valance Awning Trim */}
+        <div
+          aria-hidden="true"
+          className="relative shrink-0 overflow-hidden border-b-2 border-[#7A4E2D]/45 bg-[#F4E6D0] pb-2"
+        >
+          {/* Striped awning canvas top bar */}
+          <div
+            className="h-3.5 w-full border-b border-[#5C3820]/40"
+            style={{
+              backgroundImage:
+                'repeating-linear-gradient(90deg, #C83E2B 0 28px, #FFF6E6 28px 56px)',
+            }}
+          />
+          {/* Scalloped fabric fringe tabs */}
+          <div className="flex w-full">
+            {AWNING_SCALLOP_INDICES.map((i) => (
+              <div
+                key={i}
+                className={`h-3 flex-1 rounded-b-full border-x border-b border-[#5C3820]/55 shadow-[0_2px_3px_rgba(74,53,37,0.22)] ${
+                  i % 2 === 0
+                    ? 'bg-gradient-to-b from-[#D94B38] to-[#B53524]'
+                    : 'bg-gradient-to-b from-[#FFF9ED] to-[#EDD9BA]'
+                }`}
+              />
+            ))}
           </div>
         </div>
 
-        {/* Scrollable Washi Content */}
-        <div className="craft-washi-surface flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
-          {/* Jokers on Sale */}
-          <div>
-            <div className="mb-2 flex items-center gap-1.5 text-xs font-black text-[#75563E]">
-              <span className="craft-stamp craft-stamp-wood">鎮店法寶上架區</span>
+        {/* Mobile Stall Purse & Reroll Bar (keeps header title crisp on narrow 360px screens) */}
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#C89B6E]/55 bg-[#EFE2CE]/80 px-3.5 py-2 sm:hidden">
+          <span
+            aria-label={`目前金幣 ${shopGold}`}
+            className="craft-stamp craft-stamp-gold flex min-h-[44px] items-center gap-1.5 px-3 py-1"
+          >
+            <CraftIcon assetKey="ui_gold_coin" alt="金幣" className="h-5 w-5" />
+            <span className="craft-text-number text-[#4A3525]">{shopGold}</span>
+          </span>
+          <PaperButton
+            size="sm"
+            variant="washi"
+            disabled={shopGold < rerollCost}
+            onClick={() => rerollShop()}
+            className="tabular-nums text-sm"
+          >
+            <CraftIcon assetKey="ui_shop_reroll" alt="換一批" className="h-4 w-4" />
+            <span>
+              {shopGold < rerollCost ? '🔒 ' : ''}換一批 ({rerollCost === 0 ? '免費' : rerollCost})
+            </span>
+          </PaperButton>
+        </div>
+
+        {/* Scrollable Washi Stall Counter */}
+        <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
+          {/* Shelf 1: Jokers with Hanging Wooden Price Tags */}
+          <section aria-label="鎮店法寶上架區">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <StampBadge tone="wood" className="px-2.5 py-1 text-sm">
+                <CraftIcon assetKey="ui_joker_shelf" alt="法寶木架" className="h-4 w-4" />
+                <span>鎮店法寶上架區</span>
+              </StampBadge>
+              <span className="craft-text-caption text-[#75563E]">
+                ❖ 稀有 ／ ● 常見 ／ ★ 合執照
+              </span>
             </div>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               {shopOfferings.length === 0 ? (
-                <div className="craft-card-washi-inset col-span-full p-3 text-center text-xs font-bold text-[#75563E]">
-                  本輪法寶已售罄，可點「換一批」進貨。
+                <div className="craft-card-washi-inset craft-text-body col-span-full p-4 text-center text-[#75563E]">
+                  本輪法寶已售罄，可點右上「換一批」進貨。
                 </div>
               ) : (
                 shopOfferings.map((jId) => {
                   const jDef = JOKERS_BY_ID[jId];
                   if (!jDef) return null;
                   const effectivePrice = getEffectiveJokerPrice(jDef.costGold, mods);
-                  const canAfford = shopGold >= effectivePrice && jokers.length < maxJokerSlots;
+                  const hasGold = shopGold >= effectivePrice;
+                  const canAfford = hasGold && !slotsFull;
+                  const isRare = jDef.rarity === 'rare';
                   const isAxisMatch =
                     shopGuaranteedJokerId === jId ||
                     Boolean(activeLicenseAxis && jDef.axes.includes(activeLicenseAxis));
+
+                  const affordLabel = slotsFull
+                    ? '⊘ 槽滿'
+                    : hasGold
+                      ? '✓ 購買'
+                      : '🔒 不足';
+
                   return (
                     <div
                       key={jId}
                       data-testid={`shop-joker-card-${jId}`}
-                      className="craft-card-washi flex flex-col justify-between gap-2 p-3"
+                      className={`craft-card-washi relative flex flex-col justify-between gap-2.5 p-3.5 ${
+                        isRare ? 'ring-2 ring-[#C87A2B]/65' : ''
+                      }`}
                     >
-                      <div className="space-y-1.5">
+                      {/* Hanging Carved Wooden Price Tag */}
+                      <div
+                        aria-label={`售價 ${effectivePrice} 金幣`}
+                        className="craft-wood-tag absolute -top-2.5 right-2.5 flex items-center gap-1 px-2.5 py-1 shadow-[0_3px_0_#3A200F]"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="h-1.5 w-1.5 rounded-full bg-[#F4C453]/90"
+                        />
+                        <CraftIcon assetKey="ui_gold_coin" alt="金幣" className="h-4 w-4" />
+                        <span className="craft-text-number text-[#FFE9B8]">{effectivePrice}</span>
+                      </div>
+
+                      <div className="space-y-2 pt-2">
+                        {/* Special Match Tag */}
                         {isAxisMatch && (
                           <div className="flex items-center">
                             <span
@@ -133,152 +236,206 @@ export function ShopModal() {
                             </span>
                           </div>
                         )}
-                        <div className="flex items-start gap-2">
-                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#7A4E2D]/45 bg-[#FFF9ED] p-1">
-                            <CraftIcon assetKey={jDef.assetKey} alt={jDef.name} className="h-9 w-9" />
+
+                        <div className="flex items-start gap-2.5">
+                          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border-2 border-[#7A4E2D]/50 bg-[#FFF9ED] p-1">
+                            <CraftIcon
+                              assetKey={jDef.assetKey}
+                              alt={jDef.name}
+                              className="h-10 w-10"
+                            />
                           </div>
-                          <div className="min-w-0">
-                            <div className="truncate text-sm font-black text-[#4A3525]">{jDef.name}</div>
-                            <div className="text-xs font-bold text-[#75563E]">
-                              {jDef.rarity === 'rare' ? '稀有法寶' : '常見法寶'}
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-base font-black text-[#4A3525]">
+                              {jDef.name}
+                            </div>
+                            <div className="mt-1 flex flex-wrap items-center gap-1">
+                              {/* Dual-coded Rarity Badge (Shape + Text) */}
+                              <StampBadge tone={isRare ? 'gold' : 'wood'}>
+                                {isRare ? '❖ 稀有法寶' : '● 常見法寶'}
+                              </StampBadge>
                             </div>
                           </div>
                         </div>
-                        <div className="flex flex-wrap gap-1">
+
+                        {/* Dual-coded Axis Badges */}
+                        <div className="flex flex-wrap gap-1.5">
                           {jDef.axes.length === 0 ? (
-                            <span data-testid="joker-axis-badge" className="craft-stamp craft-stamp-wood">
-                              通用
+                            <span
+                              data-testid="joker-axis-badge"
+                              className="craft-stamp craft-stamp-wood"
+                            >
+                              ○ 通用
                             </span>
                           ) : (
-                            jDef.axes.map((ax) => (
-                              <span
-                                key={ax}
-                                data-testid="joker-axis-badge"
-                                className={`craft-stamp ${AXIS_STAMP_CLASS[ax]}`}
-                              >
-                                {LICENSE_AXIS_LABELS[ax]}
-                              </span>
-                            ))
+                            jDef.axes.map((ax) => {
+                              const meta = AXIS_DUAL_META[ax];
+                              return (
+                                <span
+                                  key={ax}
+                                  data-testid="joker-axis-badge"
+                                  className={`craft-stamp craft-stamp-${meta.tone}`}
+                                >
+                                  {meta.symbol} {LICENSE_AXIS_LABELS[ax]}
+                                </span>
+                              );
+                            })
                           )}
                         </div>
                       </div>
-                      <p className="text-xs leading-snug text-[#4A3525]/90">{jDef.description}</p>
+
+                      <p className="craft-text-body text-[#4A3525]/92">{jDef.description}</p>
+
                       <PaperButton
-                        size="sm"
-                        variant="gold"
+                        size="md"
+                        variant={canAfford ? 'gold' : 'washi'}
                         disabled={!canAfford}
                         onClick={() => buyShopJoker(jId)}
                         className="w-full tabular-nums"
                       >
-                        <CraftIcon assetKey="ui_gold_coin" alt="金幣" className="h-3.5 w-3.5" />
-                        <span>購買 {effectivePrice}</span>
+                        <CraftIcon assetKey="ui_gold_coin" alt="金幣" className="h-4 w-4" />
+                        <span>{affordLabel}</span>
+                        <span className="craft-text-number">{effectivePrice}</span>
                       </PaperButton>
                     </div>
                   );
                 })
               )}
             </div>
-          </div>
+          </section>
 
           {/* Owned Jokers & Slot 5 Unlock */}
-          <div className="craft-card-washi-inset p-3">
-            <div className="mb-2 flex items-center justify-between text-xs font-black text-[#75563E]">
-              <span>目前裝備法寶 ({jokers.length}/{maxJokerSlots})</span>
+          <section className="craft-card-washi-inset p-3.5" aria-label="目前裝備法寶">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="craft-text-label flex items-center gap-1.5 text-[#5C3820]">
+                <span>目前裝備法寶</span>
+                <span className="craft-text-number text-[#4A3525]">
+                  {jokers.length}/{maxJokerSlots}
+                </span>
+              </div>
               {maxJokerSlots < MAX_JOKER_SLOTS_CAP && (
                 <PaperButton
                   size="sm"
-                  variant="gold"
+                  variant={shopGold >= SLOT_UNLOCK_COST ? 'gold' : 'washi'}
                   disabled={shopGold < SLOT_UNLOCK_COST}
                   onClick={unlockFifthJokerSlot}
-                  className="min-h-[28px] px-2.5 py-0.5 tabular-nums"
+                  className="text-sm tabular-nums"
                 >
-                  ＋ 解鎖第 5 格 ({SLOT_UNLOCK_COST})
+                  <span>
+                    {shopGold >= SLOT_UNLOCK_COST ? '✓ ' : '🔒 '}解鎖第 5 格
+                  </span>
+                  <span className="craft-text-number">{SLOT_UNLOCK_COST}</span>
                 </PaperButton>
               )}
             </div>
             <div className="flex flex-wrap gap-2">
               {jokers.length === 0 ? (
-                <span className="text-xs font-bold text-[#75563E]">尚未裝備法寶</span>
+                <span className="craft-text-body text-[#75563E]">尚未裝備法寶</span>
               ) : (
                 jokers.map((jId, idx) => {
                   const jDef = JOKERS_BY_ID[jId];
                   if (!jDef) return null;
+                  const sellValue = Math.max(1, Math.floor(jDef.costGold / 2));
                   return (
                     <div
                       key={`${jId}-${idx}`}
-                      className="craft-card-washi flex items-center gap-2 px-2.5 py-1 text-xs font-bold"
+                      className="craft-card-washi flex items-center gap-2 px-3 py-1.5"
                     >
-                      <span>{jDef.name}</span>
+                      <CraftIcon assetKey={jDef.assetKey} alt={jDef.name} className="h-6 w-6" />
+                      <span className="craft-text-label text-[#4A3525]">{jDef.name}</span>
                       <button
                         type="button"
                         onClick={() => {
                           audioManager.playSfx('sfx_ui_click');
                           sellJoker(idx);
                         }}
-                        className="craft-stamp craft-stamp-vermilion cursor-pointer tabular-nums"
+                        aria-label={`賣出 ${jDef.name} 獲得 ${sellValue} 金幣`}
+                        className="craft-btn craft-btn-vermilion craft-press craft-focus-ring min-h-[44px] min-w-[44px] px-2.5 py-1 text-sm tabular-nums"
                       >
-                        賣 +{Math.max(1, Math.floor(jDef.costGold / 2))}
+                        <CraftIcon assetKey="ui_shop_sell_bag" alt="賣出" className="h-4 w-4" />
+                        <span>賣 +{sellValue}</span>
                       </button>
                     </div>
                   );
                 })
               )}
             </div>
-          </div>
+          </section>
 
           {/* Recipe Upgrades & Tactical Boosters */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="craft-card-washi space-y-2 p-3">
-              <div className="text-xs font-black text-[#75563E]">秘方進修（永久提升交單倍率）</div>
-              <div className="flex items-center justify-between gap-2 text-xs font-bold">
-                <span className="flex items-center gap-1.5">
-                  <CraftIcon assetKey="ui_recipe_tea_icon" alt="茶飲" className="h-4 w-4" />
+            {/* Recipe Upgrades */}
+            <div className="craft-card-washi space-y-2.5 p-3.5">
+              <div className="craft-text-label flex items-center gap-1.5 text-[#5C3820]">
+                <CraftIcon assetKey="ui_recipe_scroll" alt="秘方" className="h-5 w-5" />
+                <span>秘方進修（永久提升交單倍率）</span>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="craft-text-body flex items-center gap-2 text-[#4A3525]">
+                  <CraftIcon assetKey="ui_recipe_tea_icon" alt="茶飲" className="h-5 w-5" />
                   <span>茶飲秘方 Lv.{recipeLevels.tea ?? 1}</span>
                 </span>
                 <PaperButton
                   size="sm"
-                  variant="jade"
+                  variant={shopGold >= teaCost ? 'jade' : 'washi'}
                   disabled={shopGold < teaCost}
                   onClick={() => upgradeRecipe('tea')}
-                  className="min-h-[30px] px-2.5 py-0.5 tabular-nums"
+                  className="shrink-0 text-sm tabular-nums"
                 >
-                  升級 {teaCost}
+                  <span>{shopGold >= teaCost ? '✓ 升級' : '🔒 不足'}</span>
+                  <span className="craft-text-number">{teaCost}</span>
                 </PaperButton>
               </div>
-              <div className="flex items-center justify-between gap-2 text-xs font-bold">
-                <span className="flex items-center gap-1.5">
-                  <CraftIcon assetKey="ui_recipe_alchemy_icon" alt="煉丹" className="h-4 w-4" />
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="craft-text-body flex items-center gap-2 text-[#4A3525]">
+                  <CraftIcon assetKey="ui_recipe_alchemy_icon" alt="煉丹" className="h-5 w-5" />
                   <span>煉丹秘方 Lv.{recipeLevels.alchemy ?? 1}</span>
                 </span>
                 <PaperButton
                   size="sm"
-                  variant="jade"
+                  variant={shopGold >= alchemyCost ? 'jade' : 'washi'}
                   disabled={shopGold < alchemyCost}
                   onClick={() => upgradeRecipe('alchemy')}
-                  className="min-h-[30px] px-2.5 py-0.5 tabular-nums"
+                  className="shrink-0 text-sm tabular-nums"
                 >
-                  升級 {alchemyCost}
+                  <span>{shopGold >= alchemyCost ? '✓ 升級' : '🔒 不足'}</span>
+                  <span className="craft-text-number">{alchemyCost}</span>
                 </PaperButton>
               </div>
             </div>
 
-            <div className="craft-card-washi space-y-2 p-3">
-              <div className="text-xs font-black text-[#75563E]">夜市戰術補給（明日生效）</div>
+            {/* Tactical Boosters */}
+            <div className="craft-card-washi space-y-2.5 p-3.5">
+              <div className="craft-text-label flex items-center gap-1.5 text-[#5C3820]">
+                <CraftIcon assetKey="ui_fever_flame" alt="補給" className="h-5 w-5" />
+                <span>夜市戰術補給（明日生效）</span>
+              </div>
+
               {SHOP_BOOSTERS.map((b) => {
                 const owned = pendingBoosters.includes(b.id);
+                const canBuy = !owned && shopGold >= b.costGold;
                 return (
-                  <div key={b.id} className="flex items-center justify-between gap-2 text-xs font-bold">
-                    <span className="truncate">
+                  <div key={b.id} className="flex items-center justify-between gap-2">
+                    <span className="craft-text-body min-w-0 truncate text-[#4A3525]">
                       {b.name}（{b.shortEffect}）
                     </span>
                     <PaperButton
                       size="sm"
-                      variant={owned ? 'washi' : 'gold'}
-                      disabled={owned || shopGold < b.costGold}
+                      variant={owned ? 'washi' : canBuy ? 'gold' : 'washi'}
+                      disabled={owned || !canBuy}
                       onClick={() => buyShopBooster(b.id)}
-                      className="min-h-[30px] shrink-0 px-2.5 py-0.5 tabular-nums"
+                      className="shrink-0 text-sm tabular-nums"
                     >
-                      {owned ? '已購' : `${b.costGold}`}
+                      {owned ? (
+                        <span>✓ 已購</span>
+                      ) : (
+                        <>
+                          <span>{canBuy ? '✓' : '🔒'}</span>
+                          <span className="craft-text-number">{b.costGold}</span>
+                        </>
+                      )}
                     </PaperButton>
                   </div>
                 );
@@ -286,20 +443,7 @@ export function ShopModal() {
             </div>
           </div>
         </div>
-
-        {/* Hinoki Footer CTA */}
-        <div className="craft-hinoki-footer flex justify-end border-t-2 border-[#C89B6E]/60 px-4 py-3 sm:px-5">
-          <PaperButton
-            size="lg"
-            variant="jade"
-            data-testid="shop-next-day-btn"
-            onClick={() => proceedToNextDay()}
-            className="w-full sm:w-auto sm:px-8"
-          >
-            開張 Day {day + 1} →
-          </PaperButton>
-        </div>
       </div>
-    </div>
+    </ModalFrame>
   );
 }

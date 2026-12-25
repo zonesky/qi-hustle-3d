@@ -1,18 +1,30 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { DisposalRegistry } from '../core/disposalRegistry';
 import {
   clearAndDisposeGroup,
+  createCedarSlatTexture,
+  createContactShadowTexture,
   createDieCutPapercraftMesh,
+  createHorizonMistTexture,
+  createLanternPoolTexture,
+  createMiniatureFoliageTexture,
   createPapercraftCashRegister,
   createPapercraftGachaMachine,
   createPapercraftRaceBoard,
   createPapercraftTrashCan,
+  createRectContactAOTexture,
   createShopSignTexture,
   createSkyGradientTexture,
   createSoftDustTexture,
+  createSteamWispTexture,
   createStoneFlagstoneTexture,
+  createTerracottaPotTexture,
   createVignetteFloorTexture,
+  createWeatheredStoneCurbTexture,
   loadAssetTexture,
 } from '../papercraftFactory';
+import { MATERIAL_PBR_TIERS } from './lightingRig';
 
 export function setupDioramaLighting(scene: THREE.Scene): {
   lanternLight: THREE.PointLight;
@@ -71,7 +83,407 @@ export const STAGE_METRICS = {
   shopRightX: 4.65,
 } as const;
 
-export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
+interface SteamWispSeed {
+  originX: number;
+  originY: number;
+  originZ: number;
+  riseHeight: number;
+  driftAmp: number;
+  speed: number;
+  phase: number;
+  baseScale: number;
+  rotBias: number;
+}
+
+export interface StageAmbienceRig {
+  steamMesh: THREE.InstancedMesh;
+  steamMat: THREE.MeshBasicMaterial;
+  steamSeeds: SteamWispSeed[];
+  lanternGlowMeshes: THREE.Mesh[];
+  lanternLights: THREE.PointLight[];
+  lanternPoolMeshes: THREE.Mesh[];
+  scratchDummy: THREE.Object3D;
+}
+
+function mergeAndDisposeGeometries(
+  geometries: THREE.BufferGeometry[]
+): THREE.BufferGeometry | null {
+  if (geometries.length === 0) return null;
+  try {
+    return mergeGeometries(geometries, false);
+  } finally {
+    for (const g of geometries) {
+      g.dispose();
+    }
+  }
+}
+
+/**
+ * Reusable soft warm-umber Contact AO shadow decal plane for character standees' feet.
+ */
+export function createStandeeContactShadow(
+  width: number,
+  opacity = 0.68
+): THREE.Mesh {
+  const shadowTex = createContactShadowTexture();
+  const shadowGeo = new THREE.PlaneGeometry(width * 0.86, width * 0.46);
+  const shadowMat = new THREE.MeshBasicMaterial({
+    map: shadowTex,
+    transparent: true,
+    depthWrite: false,
+    opacity,
+  });
+  const shadowPlane = new THREE.Mesh(shadowGeo, shadowMat);
+  shadowPlane.rotation.x = -Math.PI / 2;
+  shadowPlane.position.set(0, 0.006, 0.02);
+  return shadowPlane;
+}
+
+/**
+ * Builds the seamless courtyard rear edge:
+ * - Weathered sandstone curb & stepped lane threshold along z ≈ -5.05..-5.32
+ * - Low handcrafted hinoki/cedar wooden lane fence flanking the tea shop left & right
+ * - Miniature glazed terracotta/stoneware planters with hand-painted matte sculpted tea-bush foliage
+ * - Merged Contact AO shadow decals & twilight mist falloff dissolving into the evening alley backdrop
+ */
+function buildSeamlessHorizonBorder(shopStageGroup: THREE.Group): void {
+  // A. Rear-edge atmospheric twilight mist strip on stone floor + low vertical alley veil
+  const mistTex = createHorizonMistTexture();
+  const floorMistMat = new THREE.MeshBasicMaterial({
+    map: mistTex,
+    transparent: true,
+    opacity: 0.74,
+    depthWrite: false,
+  });
+  const floorMistMesh = new THREE.Mesh(new THREE.PlaneGeometry(34, 4.4), floorMistMat);
+  floorMistMesh.name = 'horizon_floor_mist';
+  floorMistMesh.rotation.x = -Math.PI / 2;
+  floorMistMesh.position.set(0, 0.012, -5.55);
+  shopStageGroup.add(floorMistMesh);
+
+  const veilMistMat = new THREE.MeshBasicMaterial({
+    map: mistTex,
+    transparent: true,
+    opacity: 0.48,
+    depthWrite: false,
+    fog: false,
+  });
+  const veilMistMesh = new THREE.Mesh(new THREE.PlaneGeometry(30, 3.0), veilMistMat);
+  veilMistMesh.name = 'horizon_alley_veil';
+  veilMistMesh.rotation.z = Math.PI; // Dense mist near ground, fades smoothly upward into skyline
+  veilMistMesh.position.set(0, 1.25, -5.72);
+  shopStageGroup.add(veilMistMesh);
+
+  // B. Merged weathered sandstone edge curb & stepped lane threshold (1 draw call)
+  const curbParts: THREE.BufferGeometry[] = [];
+  const mainCurb = new THREE.BoxGeometry(24.0, 0.22, 0.46);
+  mainCurb.translate(0, 0.11, -5.12);
+  curbParts.push(mainCurb);
+
+  // Stepped low stone terrace edge slightly forward on the left & right flanks
+  for (const side of [-1, 1]) {
+    const stepBase = new THREE.BoxGeometry(7.8, 0.11, 0.56);
+    stepBase.translate(side * 7.65, 0.055, -4.86);
+    curbParts.push(stepBase);
+
+    // Corner carved stone bollards framing the tea-shop alley entrance
+    const bollard = new THREE.BoxGeometry(0.36, 0.42, 0.36);
+    bollard.translate(side * 3.88, 0.21, -4.94);
+    curbParts.push(bollard);
+
+    const bollardCap = new THREE.BoxGeometry(0.42, 0.07, 0.42);
+    bollardCap.translate(side * 3.88, 0.44, -4.94);
+    curbParts.push(bollardCap);
+  }
+
+  const mergedCurbGeo = mergeAndDisposeGeometries(curbParts);
+  if (mergedCurbGeo) {
+    const curbMat = new THREE.MeshStandardMaterial({
+      map: createWeatheredStoneCurbTexture(),
+      color: 0xe6d8c4,
+      roughness: MATERIAL_PBR_TIERS.matteStone.roughness,
+      metalness: MATERIAL_PBR_TIERS.matteStone.metalness,
+      envMapIntensity: MATERIAL_PBR_TIERS.matteStone.envMapIntensity,
+    });
+    const curbMesh = new THREE.Mesh(mergedCurbGeo, curbMat);
+    curbMesh.name = 'horizon_stone_curb_merged';
+    curbMesh.receiveShadow = true;
+    shopStageGroup.add(curbMesh);
+  }
+
+  // C. Low handcrafted cedar lane fence flanking left & right of the storefront (1 merged mesh)
+  const fenceParts: THREE.BufferGeometry[] = [];
+  const fenceZ = -5.14;
+  const wingStarts = [
+    { startX: -10.8, endX: -3.92 },
+    { startX: 3.92, endX: 10.8 },
+  ];
+
+  for (const wing of wingStarts) {
+    const span = wing.endX - wing.startX;
+    const midX = (wing.startX + wing.endX) * 0.5;
+
+    // Upper & lower horizontal cedar rails
+    const topRail = new THREE.BoxGeometry(span, 0.075, 0.09);
+    topRail.translate(midX, 0.96, fenceZ);
+    fenceParts.push(topRail);
+
+    const lowRail = new THREE.BoxGeometry(span, 0.07, 0.085);
+    lowRail.translate(midX, 0.44, fenceZ);
+    fenceParts.push(lowRail);
+
+    // Timber posts with chamfered cap blocks every ~1.35 units
+    const postCount = 6;
+    for (let p = 0; p < postCount; p++) {
+      const px = wing.startX + (p / (postCount - 1)) * span;
+      const post = new THREE.BoxGeometry(0.14, 1.06, 0.14);
+      post.translate(px, 0.62, fenceZ);
+      fenceParts.push(post);
+
+      const cap = new THREE.BoxGeometry(0.19, 0.06, 0.19);
+      cap.translate(px, 1.18, fenceZ);
+      fenceParts.push(cap);
+    }
+
+    // Vertical cedar slats with subtle handcrafted height variation
+    const slatCount = 26;
+    for (let s = 0; s < slatCount; s++) {
+      const t = (s + 0.5) / slatCount;
+      const sx = wing.startX + t * span;
+      const slatH = 0.84 + ((s * 37) % 5) * 0.018;
+      const slat = new THREE.BoxGeometry(0.135, slatH, 0.045);
+      slat.translate(sx, 0.22 + slatH * 0.5, fenceZ + 0.04);
+      fenceParts.push(slat);
+    }
+  }
+
+  const mergedFenceGeo = mergeAndDisposeGeometries(fenceParts);
+  if (mergedFenceGeo) {
+    const fenceMat = new THREE.MeshStandardMaterial({
+      map: createCedarSlatTexture(),
+      color: 0xf0dec8,
+      roughness: MATERIAL_PBR_TIERS.matteWood.roughness,
+      metalness: MATERIAL_PBR_TIERS.matteWood.metalness,
+      envMapIntensity: MATERIAL_PBR_TIERS.matteWood.envMapIntensity,
+    });
+    const fenceMesh = new THREE.Mesh(mergedFenceGeo, fenceMat);
+    fenceMesh.name = 'horizon_wooden_fence_merged';
+    fenceMesh.castShadow = true;
+    fenceMesh.receiveShadow = true;
+    shopStageGroup.add(fenceMesh);
+  }
+
+  // D. Handcrafted miniature potted tea-shop greenery / stoneware planters on left & right flanks
+  // Placed at |x| >= 4.35, z <= -4.64 so Bobo, customers, notice board, and gacha machine stay 100% clear.
+  const planterSpecs: Array<{
+    x: number;
+    z: number;
+    potR: number;
+    potH: number;
+    bushScale: number;
+    seed: number;
+  }> = [
+    { x: -4.42, z: -4.68, potR: 0.30, potH: 0.42, bushScale: 1.02, seed: 1 },
+    { x: -5.45, z: -4.80, potR: 0.36, potH: 0.50, bushScale: 1.24, seed: 2 },
+    { x: -6.78, z: -4.74, potR: 0.28, potH: 0.38, bushScale: 0.96, seed: 3 },
+    { x: -8.30, z: -4.84, potR: 0.38, potH: 0.52, bushScale: 1.28, seed: 4 },
+    { x: 4.36, z: -4.68, potR: 0.30, potH: 0.42, bushScale: 1.04, seed: 5 },
+    { x: 5.38, z: -4.80, potR: 0.36, potH: 0.48, bushScale: 1.22, seed: 6 },
+    { x: 6.72, z: -4.74, potR: 0.28, potH: 0.38, bushScale: 0.98, seed: 7 },
+    { x: 8.25, z: -4.84, potR: 0.38, potH: 0.52, bushScale: 1.26, seed: 8 },
+  ];
+
+  const potParts: THREE.BufferGeometry[] = [];
+  const foliageParts: THREE.BufferGeometry[] = [];
+  const planterAoParts: THREE.BufferGeometry[] = [];
+
+  for (const spec of planterSpecs) {
+    const r = spec.potR;
+    const h = spec.potH;
+    const baseY = 0.08; // Sits naturally on the rear stone step terrace
+
+    // Hand-thrown curved stoneware pot silhouette with rolled collar lip
+    const potProfile = [
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(r * 0.72, 0.0),
+      new THREE.Vector2(r * 0.88, h * 0.36),
+      new THREE.Vector2(r * 0.96, h * 0.76),
+      new THREE.Vector2(r * 1.06, h * 0.86),
+      new THREE.Vector2(r * 1.05, h * 1.0),
+      new THREE.Vector2(r * 0.86, h * 1.0),
+      new THREE.Vector2(r * 0.82, h * 0.85),
+      new THREE.Vector2(0.0, h * 0.85),
+    ];
+    const potGeo = new THREE.LatheGeometry(potProfile, 10);
+    potGeo.translate(spec.x, baseY, spec.z);
+    potParts.push(potGeo);
+
+    // Sculpted overlapping clay-matte foliage puffs (textured with hand-painted leaf clusters)
+    const bushBaseY = baseY + h * 0.88;
+    const s = spec.bushScale;
+    const tufts: Array<[number, number, number, number, number]> = [
+      [0.0, 0.24 * s, 0.0, 0.34 * s, 0.88],
+      [-0.20 * s, 0.16 * s, 0.10 * s, 0.24 * s, 0.86],
+      [0.21 * s, 0.18 * s, -0.06 * s, 0.25 * s, 0.90],
+      [0.04 * s, 0.44 * s, -0.04 * s, 0.23 * s, 0.94],
+      [(spec.seed % 2 === 0 ? -0.10 : 0.12) * s, 0.28 * s, 0.15 * s, 0.20 * s, 0.84],
+    ];
+    for (let tIdx = 0; tIdx < tufts.length; tIdx++) {
+      const [ox, oy, oz, rad, squashY] = tufts[tIdx];
+      const puff = new THREE.SphereGeometry(rad, 8, 6);
+      puff.scale(1.06, squashY, 0.96);
+      puff.rotateY((spec.seed * 1.1 + tIdx * 0.9) % (Math.PI * 2));
+      puff.translate(spec.x + ox, bushBaseY + oy, spec.z + oz);
+      foliageParts.push(puff);
+    }
+
+    // Soft radial Contact AO shadow under each planter pot (all 8 merged into 1 draw call!)
+    const aoGeo = new THREE.PlaneGeometry(r * 3.1, r * 2.5);
+    aoGeo.rotateX(-Math.PI / 2);
+    aoGeo.translate(spec.x, baseY + 0.008, spec.z + 0.04);
+    planterAoParts.push(aoGeo);
+  }
+
+  const mergedPotsGeo = mergeAndDisposeGeometries(potParts);
+  if (mergedPotsGeo) {
+    const potMat = new THREE.MeshStandardMaterial({
+      map: createTerracottaPotTexture(),
+      color: 0xf7eadc,
+      roughness: MATERIAL_PBR_TIERS.satinCeramic.roughness,
+      metalness: MATERIAL_PBR_TIERS.satinCeramic.metalness,
+      envMapIntensity: MATERIAL_PBR_TIERS.satinCeramic.envMapIntensity,
+    });
+    const potsMesh = new THREE.Mesh(mergedPotsGeo, potMat);
+    potsMesh.name = 'horizon_planter_pots_merged';
+    // Soft radial Contact AO decals ground every planter cleanly without doubling shadow-pass triangles
+    potsMesh.castShadow = false;
+    potsMesh.receiveShadow = true;
+    shopStageGroup.add(potsMesh);
+  }
+
+  const mergedFoliageGeo = mergeAndDisposeGeometries(foliageParts);
+  if (mergedFoliageGeo) {
+    const foliageMat = new THREE.MeshStandardMaterial({
+      map: createMiniatureFoliageTexture(),
+      color: 0xf2f0e4,
+      roughness: MATERIAL_PBR_TIERS.matteFoliage.roughness,
+      metalness: MATERIAL_PBR_TIERS.matteFoliage.metalness,
+      envMapIntensity: MATERIAL_PBR_TIERS.matteFoliage.envMapIntensity,
+    });
+    const foliageMesh = new THREE.Mesh(mergedFoliageGeo, foliageMat);
+    foliageMesh.name = 'horizon_planter_foliage_merged';
+    foliageMesh.castShadow = false;
+    foliageMesh.receiveShadow = true;
+    shopStageGroup.add(foliageMesh);
+  }
+
+  const mergedPlanterAoGeo = mergeAndDisposeGeometries(planterAoParts);
+  if (mergedPlanterAoGeo) {
+    const planterAoMat = new THREE.MeshBasicMaterial({
+      map: createContactShadowTexture(),
+      transparent: true,
+      opacity: 0.56,
+      depthWrite: false,
+    });
+    const planterAoMesh = new THREE.Mesh(mergedPlanterAoGeo, planterAoMat);
+    planterAoMesh.name = 'horizon_planter_ao_merged';
+    shopStageGroup.add(planterAoMesh);
+  }
+}
+
+/**
+ * Updates miniature world breathing ambience:
+ * - Gentle rising steam wisps from the tea cauldron / brewing kettle behind the counter
+ * - Subtle breathing lantern glow halos, warm side point lights, and golden light pools on stone pavers
+ * Respects `reducedMotion` cleanly (freezes motion into a calm warm static pose).
+ */
+export function updateStageAmbience(
+  rig: StageAmbienceRig | null | undefined,
+  _dt: number,
+  elapsed: number,
+  reducedMotion: boolean,
+  isFeverActive = false
+): void {
+  if (!rig) return;
+
+  const {
+    steamMesh,
+    steamMat,
+    steamSeeds,
+    lanternGlowMeshes,
+    lanternLights,
+    lanternPoolMeshes,
+    scratchDummy,
+  } = rig;
+
+  // 1. Rising tea-cauldron steam wisps (single InstancedMesh draw call)
+  steamMat.opacity = reducedMotion ? 0.16 : isFeverActive ? 0.40 : 0.32;
+  const speedMult = isFeverActive ? 1.25 : 1.0;
+
+  for (let i = 0; i < steamSeeds.length; i++) {
+    const seed = steamSeeds[i];
+    const t = reducedMotion
+      ? (seed.phase + 0.25) % 1
+      : (((elapsed * seed.speed * speedMult + seed.phase) % 1) + 1) % 1;
+    const envelope = Math.sin(t * Math.PI);
+    const sway = reducedMotion
+      ? 0
+      : Math.sin(elapsed * 1.25 + seed.phase * Math.PI * 2) * seed.driftAmp * t;
+
+    const scale = Math.max(
+      0.001,
+      seed.baseScale * (0.42 + 0.78 * envelope) * (isFeverActive ? 1.08 : 1.0)
+    );
+    scratchDummy.position.set(
+      seed.originX + sway,
+      seed.originY + t * seed.riseHeight,
+      seed.originZ + t * 0.08
+    );
+    scratchDummy.rotation.set(
+      -0.34,
+      0,
+      seed.rotBias + (reducedMotion ? 0 : Math.sin(elapsed * 0.7 + i) * 0.16)
+    );
+    scratchDummy.scale.set(scale * (1 + t * 0.22), scale, 1);
+    scratchDummy.updateMatrix();
+    steamMesh.setMatrixAt(i, scratchDummy.matrix);
+  }
+  steamMesh.instanceMatrix.needsUpdate = true;
+
+  // 2. Breathing lantern glow halos & side warm PointLights
+  const feverBoost = isFeverActive ? 1.22 : 1.0;
+  for (let i = 0; i < lanternGlowMeshes.length; i++) {
+    const wave = reducedMotion
+      ? 0
+      : Math.sin(elapsed * 2.1 + i * 1.9) * 0.09 + Math.sin(elapsed * 4.3 + i) * 0.03;
+    const glowMesh = lanternGlowMeshes[i];
+    const glowMat = glowMesh.material as THREE.MeshBasicMaterial;
+    glowMat.opacity = (0.40 + wave) * feverBoost;
+    const s = 1.0 + wave * 0.45;
+    glowMesh.scale.set(s, s, 1);
+
+    const ptLight = lanternLights[i];
+    if (ptLight) {
+      ptLight.intensity = (1.15 + wave * 1.35) * feverBoost;
+    }
+  }
+
+  // 3. Warm golden lantern light pools cast onto the sandstone pavers
+  for (let i = 0; i < lanternPoolMeshes.length; i++) {
+    const pool = lanternPoolMeshes[i];
+    const poolMat = pool.material as THREE.MeshBasicMaterial;
+    const baseOpacity = i === 2 ? 0.24 : 0.34;
+    const wave = reducedMotion ? 0 : Math.sin(elapsed * 2.1 + i * 1.7) * 0.05;
+    poolMat.opacity = (baseOpacity + wave) * (isFeverActive ? 1.24 : 1.0);
+    const scalePulse = 1.0 + wave * 0.35;
+    pool.scale.set(scalePulse, scalePulse, 1);
+  }
+}
+
+export function buildEnvironmentStage(
+  shopStageGroup: THREE.Group,
+  disposals?: DisposalRegistry
+): {
   boboGroup: THREE.Group;
   boboStepCrate: THREE.Group;
   boboWorldPos: THREE.Vector3;
@@ -81,16 +493,25 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
   raceBoardWorldPos: THREE.Vector3;
   lanternGroups: THREE.Group[];
   dustPoints: THREE.Points;
+  ambienceRig: StageAmbienceRig;
 } {
   // 1. Handcrafted matte sandstone flagstone courtyard floor (seamless v2 texture, muted so central hinoki board pops)
   const stoneTex = createStoneFlagstoneTexture();
   const floorGeo = new THREE.PlaneGeometry(58, 46);
   const floorMat = new THREE.MeshStandardMaterial({
     map: stoneTex,
-    roughness: 0.90,
-    metalness: 0.0,
+    roughness: MATERIAL_PBR_TIERS.matteStone.roughness,
+    metalness: MATERIAL_PBR_TIERS.matteStone.metalness,
+    envMapIntensity: MATERIAL_PBR_TIERS.matteStone.envMapIntensity,
   });
+  const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+  floorMesh.rotation.x = -Math.PI / 2;
+  floorMesh.position.set(0, 0, -2);
+  floorMesh.receiveShadow = true;
+  shopStageGroup.add(floorMesh);
+
   loadAssetTexture('tex_shop_floor', (tex) => {
+    if (floorMesh.userData.__disposed) return;
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(6.5, 5.2);
@@ -98,11 +519,6 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
     floorMat.color.setHex(0xdccbb8);
     floorMat.needsUpdate = true;
   });
-  const floorMesh = new THREE.Mesh(floorGeo, floorMat);
-  floorMesh.rotation.x = -Math.PI / 2;
-  floorMesh.position.set(0, 0, -2);
-  floorMesh.receiveShadow = true;
-  shopStageGroup.add(floorMesh);
 
   // Warm edge vignette grounding focus on center board & shop counter
   const vigTex = createVignetteFloorTexture();
@@ -124,17 +540,22 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
     map: skyTex,
     fog: false,
   });
-  loadAssetTexture('diorama_alley_skyline', (tex) => {
-    tex.colorSpace = THREE.SRGBColorSpace;
-    skyMat.map = tex;
-    skyMat.color.setHex(0xffffff);
-    skyMat.needsUpdate = true;
-  });
   const skyGeo = new THREE.PlaneGeometry(26.0, 14.5);
   const skyMesh = new THREE.Mesh(skyGeo, skyMat);
   skyMesh.position.set(0, 5.15, -6.9);
   skyMesh.rotation.x = -0.22;
   shopStageGroup.add(skyMesh);
+
+  loadAssetTexture('diorama_alley_skyline', (tex) => {
+    if (skyMesh.userData.__disposed) return;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    skyMat.map = tex;
+    skyMat.color.setHex(0xffffff);
+    skyMat.needsUpdate = true;
+  });
+
+  // 2b. Seamless courtyard rear horizon border (stone curb, cedar lane fence, stoneware planters & twilight mist)
+  buildSeamlessHorizonBorder(shopStageGroup);
 
   // 3. Museum-grade 3D Miniature Taiwanese Tea-Shop Storefront Facade (teashop_facade_v3.webp)
   // Replaces primitive geometric walls, flat roof boxes, and canvas-drawn awning stripes.
@@ -144,13 +565,9 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
     color: 0xffffff,
     transparent: true,
     alphaTest: 0.25,
-    roughness: 0.78,
-    metalness: 0.02,
-  });
-  loadAssetTexture('diorama_teashop_facade', (tex) => {
-    tex.colorSpace = THREE.SRGBColorSpace;
-    facadeMat.map = tex;
-    facadeMat.needsUpdate = true;
+    roughness: MATERIAL_PBR_TIERS.matteWood.roughness,
+    metalness: MATERIAL_PBR_TIERS.matteWood.metalness,
+    envMapIntensity: MATERIAL_PBR_TIERS.mattePaper.envMapIntensity,
   });
   const facadeMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(facadeWidth, facadeHeight),
@@ -160,9 +577,22 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
   facadeMesh.receiveShadow = true;
   shopStageGroup.add(facadeMesh);
 
+  loadAssetTexture('diorama_teashop_facade', (tex) => {
+    if (facadeMesh.userData.__disposed) return;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    facadeMat.map = tex;
+    facadeMat.needsUpdate = true;
+  });
+
   // Subtle warm lantern glow lights aligned with the facade's left & right hanging lanterns
+  // + warm golden light pools cast down onto the stone pavers
   const lanternGroups: THREE.Group[] = [];
+  const lanternGlowMeshes: THREE.Mesh[] = [];
+  const lanternLights: THREE.PointLight[] = [];
+  const lanternPoolMeshes: THREE.Mesh[] = [];
   const lanternGlowTex = createSoftDustTexture();
+  const lanternPoolTex = createLanternPoolTexture();
+
   for (const lx of [-3.35, 3.35]) {
     const lPivot = new THREE.Group();
     lPivot.position.set(lx, 2.55, -4.55);
@@ -175,46 +605,70 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
-    const glowPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), glowSpriteMat);
+    const glowPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.02, 1.02), glowSpriteMat);
     lPivot.add(glowPlane);
+    lanternGlowMeshes.push(glowPlane);
 
     const sideLanternLight = new THREE.PointLight(0xffa94d, 1.15, 6.5, 1.8);
     sideLanternLight.position.set(0, 0, 0.35);
     lPivot.add(sideLanternLight);
+    lanternLights.push(sideLanternLight);
 
     shopStageGroup.add(lPivot);
     lanternGroups.push(lPivot);
+
+    // Warm golden light pool cast onto the courtyard stone pavers beneath each hanging lantern
+    const poolMat = new THREE.MeshBasicMaterial({
+      map: lanternPoolTex,
+      color: 0xffbe6b,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const poolMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.65, 2.05), poolMat);
+    poolMesh.name = lx < 0 ? 'lantern_pool_left' : 'lantern_pool_right';
+    poolMesh.rotation.x = -Math.PI / 2;
+    poolMesh.position.set(lx * 0.94, 0.011, -4.08);
+    shopStageGroup.add(poolMesh);
+    lanternPoolMeshes.push(poolMesh);
   }
+
+  // Soft warm counter-eave spill light pool on stone pavers in front of the counter
+  const centerPoolMat = new THREE.MeshBasicMaterial({
+    map: lanternPoolTex,
+    color: 0xffc67d,
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const centerPoolMesh = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 1.9), centerPoolMat);
+  centerPoolMesh.name = 'lantern_pool_counter_spill';
+  centerPoolMesh.rotation.x = -Math.PI / 2;
+  centerPoolMesh.position.set(0, 0.011, -3.22);
+  shopStageGroup.add(centerPoolMesh);
+  lanternPoolMeshes.push(centerPoolMesh);
 
   // 4. Handcrafted Hinoki Foreground Tea Stall Counter (z = -3.92, tabletop y = 0.84)
   // Occludes Bobo's lower body cleanly behind the counter while harmonizing with the facade's hinoki timber.
   const darkTrimMat = new THREE.MeshStandardMaterial({
     color: 0x3e2a1c,
     roughness: 0.84,
+    metalness: 0.01,
+    envMapIntensity: MATERIAL_PBR_TIERS.matteWood.envMapIntensity * 0.85,
   });
   const counterBaseMat = new THREE.MeshStandardMaterial({
     color: 0x8a5230,
-    roughness: 0.72,
-  });
-  loadAssetTexture('tex_shop_counter_wood', (tex) => {
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(3.5, 1);
-    counterBaseMat.map = tex;
-    counterBaseMat.color.setHex(0xfff5e8);
-    counterBaseMat.needsUpdate = true;
+    roughness: MATERIAL_PBR_TIERS.matteWood.roughness - 0.06,
+    metalness: MATERIAL_PBR_TIERS.matteWood.metalness,
+    envMapIntensity: MATERIAL_PBR_TIERS.matteWood.envMapIntensity,
   });
   const counterTopMat = new THREE.MeshStandardMaterial({
     color: 0xebd0ae,
-    roughness: 0.62,
-  });
-  loadAssetTexture('tex_hinoki_carved_wood', (tex) => {
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(4, 1);
-    counterTopMat.map = tex;
-    counterTopMat.color.setHex(0xfff6ea);
-    counterTopMat.needsUpdate = true;
+    roughness: MATERIAL_PBR_TIERS.satinWood.roughness,
+    metalness: MATERIAL_PBR_TIERS.satinWood.metalness,
+    envMapIntensity: MATERIAL_PBR_TIERS.satinWood.envMapIntensity,
   });
 
   const counterBase = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.72, 0.84), counterBaseMat);
@@ -223,41 +677,145 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
   counterBase.receiveShadow = true;
   shopStageGroup.add(counterBase);
 
-  const counterTop = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.12, 0.76), counterTopMat);
-  counterTop.position.set(0, 0.78, -3.83);
-  counterTop.castShadow = true;
-  counterTop.receiveShadow = true;
-  shopStageGroup.add(counterTop);
+  loadAssetTexture('tex_shop_counter_wood', (tex) => {
+    if (counterBase.userData.__disposed) return;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(3.5, 1);
+    counterBaseMat.map = tex;
+    counterBaseMat.color.setHex(0xfff5e8);
+    counterBaseMat.needsUpdate = true;
+  });
 
-  const counterFrontRoll = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.062, 0.062, 6.8, 12),
-    counterTopMat
-  );
-  counterFrontRoll.rotation.z = Math.PI / 2;
-  counterFrontRoll.position.set(0, 0.78, -3.44);
-  counterFrontRoll.castShadow = true;
-  shopStageGroup.add(counterFrontRoll);
+  // Merge counter tabletop slab + rounded front bullnose roll into 1 draw call
+  const counterTopParts: THREE.BufferGeometry[] = [];
+  const topSlabGeo = new THREE.BoxGeometry(6.8, 0.12, 0.76);
+  topSlabGeo.translate(0, 0.78, -3.83);
+  counterTopParts.push(topSlabGeo);
+
+  const frontRollGeo = new THREE.CylinderGeometry(0.062, 0.062, 6.8, 12);
+  frontRollGeo.rotateZ(Math.PI / 2);
+  frontRollGeo.translate(0, 0.78, -3.44);
+  counterTopParts.push(frontRollGeo);
+
+  const mergedCounterTopGeo = mergeAndDisposeGeometries(counterTopParts);
+  if (mergedCounterTopGeo) {
+    const counterTop = new THREE.Mesh(mergedCounterTopGeo, counterTopMat);
+    counterTop.name = 'counter_top_merged';
+    counterTop.castShadow = true;
+    counterTop.receiveShadow = true;
+    shopStageGroup.add(counterTop);
+
+    loadAssetTexture('tex_hinoki_carved_wood', (tex) => {
+      if (counterTop.userData.__disposed) return;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(4, 1);
+      counterTopMat.map = tex;
+      counterTopMat.color.setHex(0xfff6ea);
+      counterTopMat.needsUpdate = true;
+    });
+  } else {
+    counterTopMat.dispose();
+  }
 
   const counterLip = new THREE.Mesh(new THREE.BoxGeometry(6.84, 0.045, 0.80), darkTrimMat);
   counterLip.position.set(0, 0.71, -3.83);
   shopStageGroup.add(counterLip);
 
+  // Soft Contact AO shadow grounding the foreground tea counter onto the stone flagstones
+  const counterAoGeo = new THREE.PlaneGeometry(7.35, 1.48);
+  const counterAoMat = new THREE.MeshBasicMaterial({
+    map: createRectContactAOTexture(),
+    transparent: true,
+    opacity: 0.56,
+    depthWrite: false,
+  });
+  const counterAoMesh = new THREE.Mesh(counterAoGeo, counterAoMat);
+  counterAoMesh.name = 'counter_contact_ao';
+  counterAoMesh.rotation.x = -Math.PI / 2;
+  counterAoMesh.position.set(0, 0.007, -3.88);
+  shopStageGroup.add(counterAoMesh);
+
+  // 4b. Gentle rising tea-cauldron / stove steam wisps behind the counter (1 InstancedMesh draw call)
+  const steamSeeds: SteamWispSeed[] = [];
+  // Primary tea cauldron brew plume (right-center behind counter)
+  for (let i = 0; i < 8; i++) {
+    steamSeeds.push({
+      originX: 0.86 + ((i % 3) - 1) * 0.10,
+      originY: 0.94,
+      originZ: -4.08 + ((i % 2) - 0.5) * 0.08,
+      riseHeight: 1.15 + (i % 3) * 0.18,
+      driftAmp: 0.14 + (i % 2) * 0.05,
+      speed: 0.22 + (i % 4) * 0.028,
+      phase: i / 8,
+      baseScale: 0.44 + (i % 3) * 0.08,
+      rotBias: (i - 3.5) * 0.12,
+    });
+  }
+  // Secondary tea kettle plume (left-center behind counter, clear of Bobo)
+  for (let i = 0; i < 6; i++) {
+    steamSeeds.push({
+      originX: -0.78 + ((i % 3) - 1) * 0.08,
+      originY: 0.96,
+      originZ: -4.16 + ((i % 2) - 0.5) * 0.06,
+      riseHeight: 0.95 + (i % 3) * 0.14,
+      driftAmp: 0.12 + (i % 2) * 0.04,
+      speed: 0.20 + (i % 3) * 0.025,
+      phase: (i + 0.35) / 6,
+      baseScale: 0.36 + (i % 3) * 0.07,
+      rotBias: (i - 2.5) * 0.14,
+    });
+  }
+
+  const steamGeo = new THREE.PlaneGeometry(0.68, 0.78);
+  const steamMat = new THREE.MeshBasicMaterial({
+    map: createSteamWispTexture(),
+    color: 0xfff6e8,
+    transparent: true,
+    opacity: 0.28,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const steamMesh = new THREE.InstancedMesh(steamGeo, steamMat, steamSeeds.length);
+  steamMesh.name = 'tea_cauldron_steam_wisps';
+  steamMesh.frustumCulled = false;
+  shopStageGroup.add(steamMesh);
+  disposals?.track(steamMesh);
+
+  const ambienceRig: StageAmbienceRig = {
+    steamMesh,
+    steamMat,
+    steamSeeds,
+    lanternGlowMeshes,
+    lanternLights,
+    lanternPoolMeshes,
+    scratchDummy: new THREE.Object3D(),
+  };
+
+  // Seed initial calm matrices so steam wisps render at proper height even before first ambience tick
+  updateStageAmbience(ambienceRig, 0, 0, true, false);
+
   // 5. Handcrafted Carved Mahogany Wood Signboard Plaque (巷口靈茶舖)
   const signFrameMat = new THREE.MeshStandardMaterial({
     color: 0x5c3620,
-    roughness: 0.74,
+    roughness: MATERIAL_PBR_TIERS.matteWood.roughness - 0.04,
+    metalness: MATERIAL_PBR_TIERS.matteWood.metalness,
+    envMapIntensity: MATERIAL_PBR_TIERS.matteWood.envMapIntensity,
   });
+  const signFrame = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.62, 0.12), signFrameMat);
+  signFrame.position.set(0, STAGE_METRICS.signboardCenterY, STAGE_METRICS.signboardZ);
+  signFrame.castShadow = true;
+  shopStageGroup.add(signFrame);
+
   loadAssetTexture('tex_joker_rack_wood', (tex) => {
+    if (signFrame.userData.__disposed) return;
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     signFrameMat.map = tex;
     signFrameMat.color.setHex(0xfff0dc);
     signFrameMat.needsUpdate = true;
   });
-  const signFrame = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.62, 0.12), signFrameMat);
-  signFrame.position.set(0, STAGE_METRICS.signboardCenterY, STAGE_METRICS.signboardZ);
-  signFrame.castShadow = true;
-  shopStageGroup.add(signFrame);
 
   const signFace = new THREE.Mesh(
     new THREE.PlaneGeometry(2.28, 0.48),
@@ -270,7 +828,12 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
   // Worldview: Bobo is petite and stands on a cedar step-crate behind the counter so customers can see her shaking tea (>=60% visible desktop, >=50% mobile)
   const boboStepCrate = new THREE.Group();
   boboStepCrate.position.set(STAGE_METRICS.boboWorldXDesktop, 0.0, STAGE_METRICS.boboWorldZ);
-  const crateMat = new THREE.MeshStandardMaterial({ color: 0x8c5a34, roughness: 0.82 });
+  const crateMat = new THREE.MeshStandardMaterial({
+    color: 0x8c5a34,
+    roughness: MATERIAL_PBR_TIERS.matteWood.roughness,
+    metalness: MATERIAL_PBR_TIERS.matteWood.metalness,
+    envMapIntensity: MATERIAL_PBR_TIERS.matteWood.envMapIntensity,
+  });
   const crateBody = new THREE.Mesh(
     new THREE.BoxGeometry(0.96, STAGE_METRICS.boboBaseY, 0.54),
     crateMat
@@ -282,6 +845,18 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
   const crateTrim = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.04, 0.58), darkTrimMat);
   crateTrim.position.y = STAGE_METRICS.boboBaseY;
   boboStepCrate.add(crateTrim);
+
+  // Contact AO shadow beneath Bobo's wooden step-crate on the courtyard flagstones
+  const crateAoMesh = createStandeeContactShadow(1.32, 0.52);
+  crateAoMesh.name = 'bobo_crate_contact_ao';
+  boboStepCrate.add(crateAoMesh);
+
+  // Soft radial Contact AO beneath Bobo's standee feet planted on top of her step-crate
+  // (attached to boboStepCrate so it stays grounded on the crate when Bobo jumps during Fever)
+  const boboFeetAo = createStandeeContactShadow(1.04, 0.54);
+  boboFeetAo.name = 'bobo_feet_contact_ao';
+  boboFeetAo.position.set(0, STAGE_METRICS.boboBaseY + 0.023, 0.01);
+  boboStepCrate.add(boboFeetAo);
   shopStageGroup.add(boboStepCrate);
 
   const boboGroup = new THREE.Group();
@@ -298,6 +873,7 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
     contactShadow: false,
   });
   boboGroup.add(boboStandee);
+
   shopStageGroup.add(boboGroup);
   const boboWorldPos = new THREE.Vector3(
     STAGE_METRICS.boboWorldXDesktop,
@@ -357,6 +933,7 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
     raceBoardWorldPos,
     lanternGroups,
     dustPoints,
+    ambienceRig,
   };
 }
 

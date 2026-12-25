@@ -5,6 +5,8 @@ import { canFulfillOrder } from './engine';
 import {
   DioramaGameController,
   type CameraFocusMode,
+  type ComboHeatState,
+  type JuiceFlyEvent,
   type LayoutDebugSnapshot,
   type SceneAnchorsSnapshot,
 } from './scene/DioramaGameController';
@@ -17,6 +19,7 @@ import { RaceWorldOverlay } from './ui/RaceWorldOverlay';
 import { WeekendCupHud } from './ui/WeekendCupHud';
 import { WeekendMarketOverlay } from './ui/WeekendMarketOverlay';
 import { WorldAnchorsOverlay } from './ui/WorldAnchorsOverlay';
+import { JuiceFlyOverlay } from './ui/world/JuiceFlyOverlay';
 import { GameModalRoot } from './ui/GameModalRoot';
 import { ModalStackProvider } from './ui/kit';
 
@@ -28,6 +31,10 @@ export function App() {
   const [hoveredJokerIndex, setHoveredJokerIndex] = useState<number | null>(null);
   const [webglFailed, setWebglFailed] = useState(false);
   const [debugDrawerOpen, setDebugDrawerOpen] = useState(false);
+  const [juiceEvents, setJuiceEvents] = useState<JuiceFlyEvent[]>([]);
+  const [comboHeat, setComboHeat] = useState<ComboHeatState | null>(null);
+  const [coinBounceSeq, setCoinBounceSeq] = useState(0);
+  const [spiritStoneBounceSeq, setSpiritStoneBounceSeq] = useState(0);
   const [theaterUiState, setTheaterUiState] = useState<GachaTheaterUiState>({
     phase: 'idle',
     subtitle: null,
@@ -63,6 +70,7 @@ export function App() {
   const orders = useGameStore((s) => s.orders);
   const jokers = useGameStore((s) => s.jokers);
   const maxJokerSlots = useGameStore((s) => s.maxJokerSlots);
+  const comboCount = useGameStore((s) => s.comboCount);
   const lastMergeFx = useGameStore((s) => s.lastMergeFx);
   const iceSpreadAnim = useGameStore((s) => s.iceSpreadAnim);
   const inspectedTarget = useGameStore((s) => s.inspectedTarget);
@@ -97,6 +105,22 @@ export function App() {
     }
     return 'default';
   }, [phase, activeEpisode, dialogueLineIndex]);
+
+  const handleJuiceFlyEvent = useCallback((ev: JuiceFlyEvent) => {
+    setJuiceEvents((prev) => [...prev.slice(-23), ev]);
+  }, []);
+
+  const handleJuiceParticleArrive = useCallback((ev: JuiceFlyEvent) => {
+    if (ev.kind === 'coin') {
+      setCoinBounceSeq((v) => v + 1);
+    } else if (ev.kind === 'spirit_stone') {
+      setSpiritStoneBounceSeq((v) => v + 1);
+    }
+  }, []);
+
+  const handleJuiceEventComplete = useCallback((eventId: string) => {
+    setJuiceEvents((prev) => prev.filter((e) => e.id !== eventId));
+  }, []);
 
   const handleAnchorsUpdate = useCallback((next: SceneAnchorsSnapshot) => {
     setAnchors(next);
@@ -169,9 +193,25 @@ export function App() {
       onSubmitOrder: (orderId, preferredCell) => {
         const s = useGameStore.getState();
         if (s.racePhase === 'racing' && s.race.activeSession) {
+          const prevScore = s.race.activeSession.stageScore;
+          const prevGold = s.race.activeSession.raceGold;
           s.raceSubmitOrder(orderId, preferredCell);
+          const afterSession = useGameStore.getState().race.activeSession;
+          controllerRef.current?.recordLastOrderReward(
+            orderId,
+            Math.max(0, (afterSession?.stageScore ?? prevScore) - prevScore),
+            Math.max(0, (afterSession?.raceGold ?? prevGold) - prevGold)
+          );
         } else {
+          const prevScore = s.stageScore;
+          const prevGold = s.shopGold;
           s.submitOrder(orderId, preferredCell);
+          const after = useGameStore.getState();
+          controllerRef.current?.recordLastOrderReward(
+            orderId,
+            Math.max(0, after.stageScore - prevScore),
+            Math.max(0, after.shopGold - prevGold)
+          );
         }
       },
       onSelectOrder: (orderId) => {
@@ -180,8 +220,14 @@ export function App() {
           if (!orderId) return;
           const ord = s.race.activeSession.orders.find((o) => o.id === orderId);
           if (ord && !ord.errand && canFulfillOrder(s.race.activeSession.board, ord).canFulfill) {
+            const prevScore = s.race.activeSession.stageScore;
+            const prevGold = s.race.activeSession.raceGold;
             s.raceSubmitOrder(orderId);
-            controllerRef.current?.triggerOrderDeliveryFx(orderId);
+            const afterSession = useGameStore.getState().race.activeSession;
+            controllerRef.current?.triggerOrderDeliveryFx(orderId, {
+              rewardAmount: Math.max(0, (afterSession?.stageScore ?? prevScore) - prevScore) || undefined,
+              bonusGold: Math.max(0, (afterSession?.raceGold ?? prevGold) - prevGold) || undefined,
+            });
           }
           return;
         }
@@ -196,8 +242,14 @@ export function App() {
         }
         if (canFulfillOrder(s.board, ord).canFulfill) {
           if (s.selectedOrderId === orderId) {
+            const prevScore = s.stageScore;
+            const prevGold = s.shopGold;
             s.submitOrder(orderId);
-            controllerRef.current?.triggerOrderDeliveryFx(orderId);
+            const after = useGameStore.getState();
+            controllerRef.current?.triggerOrderDeliveryFx(orderId, {
+              rewardAmount: Math.max(0, after.stageScore - prevScore) || undefined,
+              bonusGold: Math.max(0, after.shopGold - prevGold) || undefined,
+            });
           } else {
             s.setSelectedOrderId(orderId);
           }
@@ -215,6 +267,8 @@ export function App() {
       onOpenRace: () => useGameStore.getState().openRaceLobby(),
       onAnchorsUpdate: handleAnchorsUpdate,
       onWebGLFailed: () => setWebglFailed(true),
+      onJuiceFlyEvent: handleJuiceFlyEvent,
+      onComboHeatChange: setComboHeat,
     });
 
     controllerRef.current = controller;
@@ -223,7 +277,7 @@ export function App() {
       controller.dispose();
       controllerRef.current = null;
     };
-  }, [handleAnchorsUpdate]);
+  }, [handleAnchorsUpdate, handleJuiceFlyEvent]);
 
   // Sync game state to 3D diorama scene (automatically switches to isolated Race board when racing)
   useEffect(() => {
@@ -238,7 +292,7 @@ export function App() {
       isFeverActive: isRacing
         ? (raceActiveSession?.feverRemainingMs ?? 0) > 0
         : phase === 'FEVER_ACTIVE',
-      comboCount: isRacing ? 0 : useGameStore.getState().comboCount,
+      comboCount: isRacing ? 0 : comboCount,
       lastMergeFxId: lastMergeFx?.id ?? 0,
       lastMergeCoord: lastMergeFx ? { row: lastMergeFx.row, col: lastMergeFx.col } : null,
       inspectedCoord:
@@ -267,6 +321,7 @@ export function App() {
     isRacing,
     raceActiveSession,
     phase,
+    comboCount,
     lastMergeFx,
     iceSpreadAnim,
     inspectedTarget,
@@ -475,6 +530,18 @@ export function App() {
         <CornerHud
           isDebugEnabled={isDebugEnabled}
           onToggleDebug={() => setDebugDrawerOpen((v) => !v)}
+          coinBounceSeq={coinBounceSeq}
+          spiritStoneBounceSeq={spiritStoneBounceSeq}
+        />
+      )}
+
+      {/* World-Space Floating Popups & Parabolic Coin/Spirit-Stone HUD Flight */}
+      {!activeGachaTheater && (
+        <JuiceFlyOverlay
+          events={juiceEvents}
+          comboHeat={comboHeat}
+          onParticleArrive={handleJuiceParticleArrive}
+          onEventComplete={handleJuiceEventComplete}
         />
       )}
 

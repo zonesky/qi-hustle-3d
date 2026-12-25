@@ -66,7 +66,140 @@ export interface SceneAnchorsSnapshot {
   layoutDebug: LayoutDebugSnapshot;
 }
 
-export interface DioramaCallbacks {
+export interface WorldPoint3D {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface OrderDeliveryFlightItemVisual {
+  itemId?: string;
+  assetKey: string;
+  label?: string;
+  accentColor?: string;
+}
+
+export interface OrderDeliveryFlightEvent {
+  id: string;
+  orderId: string;
+  customerId: string;
+  customerSlot?: number;
+  sourceCoord?: GridCoord | null;
+  fromWorld: WorldPoint3D;
+  toWorld: WorldPoint3D;
+  fromScreen?: ScreenAnchor | null;
+  toScreen?: ScreenAnchor | null;
+  itemVisual: OrderDeliveryFlightItemVisual;
+  /** Flight duration in milliseconds (default ~460ms). */
+  durationMs: number;
+  createdAt: number;
+}
+
+export type ComboHeatTier = 0 | 1 | 2 | 3 | 4 | 5;
+
+export interface ComboHeatState {
+  comboCount: number;
+  tier: ComboHeatTier;
+  isFever: boolean;
+  /** Normalized heat intensity in [0, 1]. */
+  intensity: number;
+  /** Warm tea-shop palette hex color for board/HUD heat glow. */
+  borderGlowHex: string;
+}
+
+export const COMBO_HEAT_GLOW_HEX: Record<ComboHeatTier, string> = {
+  0: '#C89B6E',
+  1: '#E8A838',
+  2: '#F4C453',
+  3: '#F08A3C',
+  4: '#E25845',
+  5: '#D94B38',
+};
+
+export function computeComboHeatState(comboCount: number, isFever: boolean): ComboHeatState {
+  const safeCount = Math.max(0, Math.floor(comboCount));
+  const rawTier = isFever ? 5 : Math.min(5, safeCount >= 8 ? 5 : safeCount >= 6 ? 4 : safeCount >= 4 ? 3 : safeCount >= 2 ? 2 : safeCount >= 1 ? 1 : 0);
+  const tier = rawTier as ComboHeatTier;
+  const intensity = isFever ? 1 : Math.min(1, tier / 5);
+  return {
+    comboCount: safeCount,
+    tier,
+    isFever,
+    intensity,
+    borderGlowHex: COMBO_HEAT_GLOW_HEX[tier],
+  };
+}
+
+export type JuiceFlyKind = 'coin' | 'spirit_stone' | 'combo' | 'artifact_boost';
+
+export interface JuiceFlyEvent {
+  id: string;
+  kind: JuiceFlyKind;
+  screenX: number;
+  screenY: number;
+  targetScreenX?: number;
+  targetScreenY?: number;
+  worldPos?: WorldPoint3D;
+  amount?: number;
+  label?: string;
+  comboTier?: ComboHeatTier;
+  accentColor?: string;
+  createdAt: number;
+}
+
+export type DragTargetKind = 'none' | 'merge' | 'move' | 'blocked';
+
+export type DragMagnetTargetType = 'none' | 'cell' | 'order' | 'recycle' | 'joker';
+
+export interface DragMagnetPreview {
+  active: boolean;
+  targetType: DragMagnetTargetType;
+  sourceCoord: GridCoord | null;
+  targetCoord: GridCoord | null;
+  targetOrderId: string | null;
+  targetJokerIndex: number | null;
+  targetKind: DragTargetKind;
+  /** 0..1 magnetic pull strength as pointer nears snap target. */
+  pullStrength: number;
+  snapWorldPos?: WorldPoint3D | null;
+  screenAnchor?: ScreenAnchor | null;
+}
+
+export type DioramaPostFxQuality = 'off' | 'low' | 'medium' | 'high';
+
+export interface DioramaPostFxOptions {
+  enabled: boolean;
+  quality?: DioramaPostFxQuality;
+  /** High luminance threshold so only warm lanterns / VFX bloom (never washi). */
+  bloomLuminanceThreshold?: number;
+  bloomLuminanceSmoothing?: number;
+  bloomIntensity?: number;
+  mipmapBlur?: boolean;
+  toneMapping?: boolean;
+  vignetteDarkness?: number;
+  reducedMotion?: boolean;
+}
+
+export const DEFAULT_DIORAMA_POST_FX_OPTIONS: Required<DioramaPostFxOptions> = {
+  enabled: true,
+  quality: 'medium',
+  bloomLuminanceThreshold: 0.92,
+  bloomLuminanceSmoothing: 0.22,
+  bloomIntensity: 0.34,
+  mipmapBlur: true,
+  toneMapping: true,
+  vignetteDarkness: 0.24,
+  reducedMotion: false,
+};
+
+export interface DioramaJuiceHooks {
+  onDragMagnetPreview?: (preview: DragMagnetPreview | null) => void;
+  onOrderDeliveryFlight?: (event: OrderDeliveryFlightEvent) => void;
+  onJuiceFlyEvent?: (event: JuiceFlyEvent) => void;
+  onComboHeatChange?: (state: ComboHeatState) => void;
+}
+
+export interface DioramaCallbacks extends DioramaJuiceHooks {
   onTapCell: (row: number, col: number) => void;
   onDropCell: (fromRow: number, fromCol: number, toRow: number, toCol: number) => void;
   onRecycleCell: (row: number, col: number) => void;
@@ -93,6 +226,7 @@ export interface DioramaSyncParams {
   maxJokerSlots: number;
   isFeverActive: boolean;
   comboCount?: number;
+  comboHeat?: ComboHeatState | null;
   lastMergeFxId: number;
   lastMergeCoord?: GridCoord | null;
   inspectedCoord?: GridCoord | null;
@@ -147,8 +281,6 @@ export interface ParticleBurst {
   age: number;
   maxAge: number;
 }
-
-export type DragTargetKind = 'none' | 'merge' | 'move' | 'blocked';
 
 export const CELL_STEP = 0.94;
 export const CELL_SIZE = 0.85;

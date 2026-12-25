@@ -123,7 +123,7 @@ export class DioramaCameraRig {
     this.camera.updateProjectionMatrix();
 
     const bounds = this.computeBoardOuterBounds(rows, cols);
-    const targetBottomDvh = isPortrait ? 4.2 : 3.0;
+    const targetBottomDvh = isPortrait ? 5.4 : 3.0;
     let targetBoardVw = isPortrait
       ? 94.0
       : aspect > 1.82
@@ -132,7 +132,9 @@ export class DioramaCameraRig {
 
     let pitchDeg: number;
     if (isPortrait) {
-      pitchDeg = 42.5;
+      // Steeper portrait diorama angle compresses excess top sky/roof whitespace
+      // and expands vertical separation across Bobo, customers, order slips, and the board.
+      pitchDeg = 50.5;
     } else if (aspect <= 1.78) {
       const tAspect = THREE.MathUtils.clamp((aspect - 1.0) / (1.78 - 1.0), 0, 1);
       pitchDeg = THREE.MathUtils.lerp(38.0, 33.4, tAspect);
@@ -155,6 +157,12 @@ export class DioramaCameraRig {
 
     const projTmp = new THREE.Vector3();
     const roofCheckPt = new THREE.Vector3(0, STAGE_METRICS.roofTopY, -4.45);
+    // Top center edge of the tilted alley skyline backdrop in stageBuilder.ts (PlaneGeometry 26x14.5 at y=5.15, z=-6.9, rx=-0.22)
+    const skyTopCheckPt = new THREE.Vector3(
+      0,
+      5.15 + 7.25 * Math.cos(0.22),
+      -6.9 + 7.25 * Math.sin(0.22)
+    );
 
     const solveForPitch = (pDeg: number, boardVw: number) => {
       const pRad = THREE.MathUtils.degToRad(pDeg);
@@ -176,18 +184,18 @@ export class DioramaCameraRig {
         return { widthFrac: (maxX - minX) / 2, minY };
       };
 
-      let distLo = 6.0;
-      let distHi = 40.0;
+      let distLo = 5.5;
+      let distHi = 45.0;
       let bDist = 14.0;
       let bLookZ = -0.5;
 
-      for (let dIter = 0; dIter < 14; dIter++) {
+      for (let dIter = 0; dIter < 16; dIter++) {
         const midDist = (distLo + distHi) / 2;
-        let lzLo = -6.0;
+        let lzLo = -10.0;
         let lzHi = 4.5;
         let curLz = 0.0;
         let curM = measureBoardAt(midDist, curLz);
-        for (let zIter = 0; zIter < 12; zIter++) {
+        for (let zIter = 0; zIter < 14; zIter++) {
           curLz = (lzLo + lzHi) / 2;
           curM = measureBoardAt(midDist, curLz);
           if (curM.minY < targetBottomNdcY) {
@@ -210,12 +218,19 @@ export class DioramaCameraRig {
       this.camera.updateMatrixWorld(true);
       this.camera.matrixWorldInverse.copy(this.camera.matrixWorld).invert();
       const roofNdcY = projTmp.copy(roofCheckPt).project(this.camera).y;
-      return { bestDist: bDist, bestLookZ: bLookZ, pitchRad: pRad, roofNdcY };
+      const skyTopNdcY = projTmp.copy(skyTopCheckPt).project(this.camera).y;
+      return { bestDist: bDist, bestLookZ: bLookZ, pitchRad: pRad, roofNdcY, skyTopNdcY };
     };
 
     let solved = solveForPitch(pitchDeg, targetBoardVw);
 
-    if (!isPortrait && solved.roofNdcY > 0.96) {
+    if (isPortrait && solved.skyTopNdcY < 1.02) {
+      // Viewport stage-bounds clamp: prevent ultra-tall portrait screens from exposing empty void above the skyline backdrop.
+      for (let step = 0; step < 6 && solved.skyTopNdcY < 1.02; step++) {
+        pitchDeg = Math.min(55.5, pitchDeg + 1.2);
+        solved = solveForPitch(pitchDeg, targetBoardVw);
+      }
+    } else if (!isPortrait && solved.roofNdcY > 0.96) {
       for (let step = 0; step < 6 && solved.roofNdcY > 0.96; step++) {
         pitchDeg = Math.max(24.5, pitchDeg - 1.4);
         targetBoardVw = Math.max(58.0, targetBoardVw - 0.35);

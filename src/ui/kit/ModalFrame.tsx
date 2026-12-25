@@ -8,14 +8,18 @@ export interface ModalFrameProps {
   onClose?: () => void;
   title?: string;
   subtitle?: string;
+  headerIcon?: ReactNode;
+  headerAccessory?: ReactNode;
   maxWidthClass?: string;
   children: ReactNode;
   footer?: ReactNode;
   closeLabel?: string;
   ariaLabel?: string;
   className?: string;
+  bodyClassName?: string;
   backdropClassName?: string;
   disableBackdropClose?: boolean;
+  disableEscapeClose?: boolean;
 }
 
 const FOCUSABLE_SELECTOR =
@@ -25,6 +29,7 @@ const FOCUSABLE_SELECTOR =
  * Handcrafted Washi & Hinoki Modal Frame aligned with `docs/UI_ART_DIRECTION.md` and `game-ui-ux`:
  *  - Registered on `ModalStackProvider` (`Escape` closes topmost modal, restores prior focus)
  *  - Built-in keyboard Focus Trap (`Tab` / `Shift+Tab`)
+ *  - >= 44x44px vermilion seal close hit target & warm-gold `:focus-visible`
  *  - Respects `env(safe-area-inset-*)` and `--ui-scale`
  */
 export function ModalFrame({
@@ -33,17 +38,22 @@ export function ModalFrame({
   onClose,
   title,
   subtitle,
+  headerIcon,
+  headerAccessory,
   maxWidthClass = 'max-w-2xl',
   children,
   footer,
   closeLabel = '關閉',
   ariaLabel,
   className = '',
+  bodyClassName = '',
   backdropClassName = '',
   disableBackdropClose = false,
+  disableEscapeClose = false,
 }: ModalFrameProps) {
-  const { depth } = useModalStack(id, open, onClose);
+  const { depth } = useModalStack(id, open, disableEscapeClose ? undefined : onClose);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const titleId = title ? `${id}-title` : undefined;
 
   useEffect(() => {
     if (!open) return;
@@ -60,13 +70,20 @@ export function ModalFrame({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Tab') return;
       const items = el.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
-      if (items.length === 0) return;
+      if (items.length === 0) {
+        e.preventDefault();
+        el.focus();
+        return;
+      }
       const first = items[0];
       const last = items[items.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
+      const active = document.activeElement;
+      if (e.shiftKey) {
+        if (active === first || active === el || !el.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !el.contains(active)) {
         e.preventDefault();
         first.focus();
       }
@@ -78,6 +95,7 @@ export function ModalFrame({
   if (!open) return null;
 
   const zIndex = UI_Z_LAYERS.modalBackdrop + depth * 2;
+  const showHeader = Boolean(title || subtitle || headerIcon || headerAccessory || onClose);
 
   return (
     <div
@@ -99,35 +117,54 @@ export function ModalFrame({
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label={ariaLabel ?? title ?? id}
+        aria-label={ariaLabel ?? (titleId ? undefined : id)}
+        aria-labelledby={ariaLabel ? undefined : titleId}
         tabIndex={-1}
         className={`ui-modal-scale craft-hinoki-modal relative flex w-full flex-col overflow-hidden ${maxWidthClass} ${className}`}
+        style={{
+          maxHeight:
+            'min(calc(92dvh / var(--ui-scale)), calc(100dvh - max(24px, env(safe-area-inset-top) + env(safe-area-inset-bottom))))',
+        }}
       >
-        {(title || onClose) && (
-          <div className="craft-hinoki-header flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
-            <div className="min-w-0">
-              {title && (
-                <h2 className="truncate text-lg font-black tracking-wide text-[#FFF7E8] sm:text-xl">
-                  {title}
-                </h2>
-              )}
-              {subtitle && (
-                <p className="mt-0.5 truncate text-xs font-bold text-[#F3D9B4]">{subtitle}</p>
+        {showHeader && (
+          <div className="craft-hinoki-header flex items-center justify-between gap-3 px-4 py-2.5 sm:px-5 sm:py-3">
+            <div className="flex min-w-0 items-center gap-2.5">
+              {headerIcon && <div className="shrink-0">{headerIcon}</div>}
+              <div className="min-w-0">
+                {title && (
+                  <h2
+                    id={titleId}
+                    className="truncate text-lg font-black tracking-wide text-[#FFF7E8] sm:text-xl"
+                  >
+                    {title}
+                  </h2>
+                )}
+                {subtitle && (
+                  <p className="mt-0.5 truncate text-xs font-bold text-[#F3D9B4]">{subtitle}</p>
+                )}
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {headerAccessory}
+              {onClose && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label={closeLabel}
+                  className="craft-stamp-close craft-press craft-focus-ring inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center gap-1 px-3 py-1.5 text-sm font-black"
+                >
+                  <span aria-hidden="true">✕</span>
+                  <span>{closeLabel}</span>
+                </button>
               )}
             </div>
-            {onClose && (
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label={closeLabel}
-                className="craft-stamp-close shrink-0 cursor-pointer px-2.5 py-1 text-xs font-black"
-              >
-                ✕ {closeLabel}
-              </button>
-            )}
           </div>
         )}
-        <div className="craft-washi-surface flex-1 overflow-y-auto p-4 sm:p-5">{children}</div>
+        <div
+          className={`craft-washi-surface flex-1 overflow-y-auto p-4 sm:p-5 ${bodyClassName}`}
+        >
+          {children}
+        </div>
         {footer && (
           <div className="craft-hinoki-footer border-t-2 border-[#C89B6E]/55 px-4 py-3 sm:px-5">
             {footer}

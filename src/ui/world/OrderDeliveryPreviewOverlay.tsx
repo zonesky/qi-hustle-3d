@@ -1,8 +1,39 @@
-import { AlertTriangle, Gem } from 'lucide-react';
 import { formatCompactNumber, type OrderScoreEstimate } from '../../engine';
 import type { SceneAnchorsSnapshot } from '../../scene/DioramaGameController';
 import type { CustomerOrder, GridCoord } from '../../types/board';
 import { CraftIcon, PaperButton } from '../kit';
+
+function SpiritStoneStampGlyph({ className = 'h-3.5 w-3.5 shrink-0' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 28 28" fill="none" aria-hidden="true" className={className}>
+      <polygon
+        points="14,2 24,11 19,25 9,25 4,11"
+        fill="#2E7D5B"
+        stroke="#4A3525"
+        strokeWidth="2.4"
+        strokeLinejoin="round"
+      />
+      <polygon points="14,4 21,11 14,13 7,11" fill="#82D4B0" />
+      <polygon points="14,13 21,11 18,23 14,23" fill="#25674B" />
+    </svg>
+  );
+}
+
+function WarningInkGlyph({ className = 'h-3.5 w-3.5 shrink-0' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
+      <path
+        d="M12 3.2L21.2 19.6H2.8L12 3.2Z"
+        fill="#FFF3C4"
+        stroke="#4A3525"
+        strokeWidth="2.2"
+        strokeLinejoin="round"
+      />
+      <path d="M12 9.2V13.8" stroke="#4A3525" strokeWidth="2.4" strokeLinecap="round" />
+      <circle cx="12" cy="17" r="1.35" fill="#4A3525" />
+    </svg>
+  );
+}
 
 export interface OrderDeliveryPreviewData {
   order: CustomerOrder;
@@ -57,8 +88,9 @@ export function OrderDeliveryPreviewOverlay({
             }}
             className="pointer-events-none absolute z-25"
           >
-            <span className="craft-stamp craft-stamp-vermilion whitespace-nowrap shadow-[0_2px_0_#7B2216]">
-              ✓ 消耗
+            <span className="craft-stamp craft-stamp-vermilion inline-flex items-center gap-1 whitespace-nowrap text-[13px] font-black shadow-[0_2px_0_#7B2216]">
+              <CraftIcon assetKey="ui_stamp_deliver" alt="" className="h-3.5 w-3.5 shrink-0" />
+              <span>✓ 消耗</span>
             </span>
           </div>
         );
@@ -70,19 +102,19 @@ export function OrderDeliveryPreviewOverlay({
         style={{
           transform: 'translateX(-50%) scale(var(--ui-scale))',
           transformOrigin: 'bottom center',
-          bottom: 'max(12px, env(safe-area-inset-bottom))',
+          bottom: 'max(10px, env(safe-area-inset-bottom))',
         }}
-        className="craft-hinoki-modal pointer-events-auto fixed left-1/2 z-30 flex max-w-[calc(100vw-16px)] flex-col overflow-hidden text-xs"
+        className="craft-hinoki-modal pointer-events-auto fixed left-1/2 z-30 flex max-w-[calc(100vw-16px)] flex-col overflow-hidden text-[13px] sm:text-sm"
       >
         <div className="craft-hinoki-header flex flex-wrap items-center justify-center gap-2 px-3 py-1.5 font-black text-[#FFF7E8] tabular-nums">
-          <span>交單預覽明細</span>
-          <span className="craft-stamp craft-stamp-gold">
-            <Gem className="h-3 w-3 shrink-0 text-[#3F7D9E]" />
+          <span className="text-[13px] sm:text-sm">交單預覽明細</span>
+          <span className="craft-stamp craft-stamp-gold text-[13px] sm:text-sm">
+            <SpiritStoneStampGlyph className="h-3.5 w-3.5 shrink-0" />
             <span data-testid="order-preview-score">{scoreRangeText}</span>
           </span>
           {estimate.toppingBonusGold > 0 && (
-            <span className="craft-stamp craft-stamp-wood">
-              <CraftIcon assetKey="ui_gold_coin" alt="金幣" className="h-3.5 w-3.5" />
+            <span className="craft-stamp craft-stamp-wood text-[13px] sm:text-sm">
+              <CraftIcon assetKey="ui_gold_coin" alt="金幣" className="h-3.5 w-3.5 shrink-0" />
               <span>+{estimate.toppingBonusGold}</span>
             </span>
           )}
@@ -91,33 +123,54 @@ export function OrderDeliveryPreviewOverlay({
         <div className="craft-washi-surface flex flex-col items-center gap-2 px-3 py-2">
           <div
             data-testid="order-preview-breakdown"
-            className="flex flex-wrap items-center justify-center gap-1 text-xs font-bold tabular-nums"
+            className="flex flex-wrap items-center justify-center gap-1 text-[13px] font-black text-[#4A3525] tabular-nums sm:text-sm"
           >
-            <span className="craft-stamp craft-stamp-wood">基礎 {baseChipsTotal}</span>
-            <span className={`craft-stamp ${combinedToppingMult > 1 ? 'craft-stamp-gold' : 'craft-stamp-wood'}`}>
+            <span className="craft-stamp craft-stamp-wood text-[13px] sm:text-sm">基礎 {baseChipsTotal}</span>
+            <span
+              className={`craft-stamp text-[13px] sm:text-sm ${
+                combinedToppingMult > 1 ? 'craft-stamp-gold' : 'craft-stamp-wood'
+              }`}
+            >
               配料 ×{combinedToppingMult}
             </span>
-            <span className={`craft-stamp ${estimate.rushMult > 1 ? 'craft-stamp-vermilion' : 'craft-stamp-wood'}`}>
-              急單 ×{estimate.rushMult}
+            <span
+              className={`craft-stamp text-[13px] sm:text-sm ${
+                estimate.rushMult > 1 ? 'craft-stamp-vermilion' : 'craft-stamp-wood'
+              }`}
+            >
+              {estimate.rushMult > 1 && (
+                <CraftIcon assetKey="ui_rush_bolt" alt="" className="h-3.5 w-3.5 shrink-0" />
+              )}
+              <span>急單 ×{estimate.rushMult}</span>
             </span>
-            <span className={`craft-stamp ${estimate.effectiveComboMult > 1 ? 'craft-stamp-gold' : 'craft-stamp-wood'}`}>
+            <span
+              className={`craft-stamp text-[13px] sm:text-sm ${
+                estimate.effectiveComboMult > 1 ? 'craft-stamp-gold' : 'craft-stamp-wood'
+              }`}
+            >
               連擊 ×{estimate.effectiveComboMult}
             </span>
             {estimate.crowdedMult < 1 && (
-              <span data-testid="preview-crowded-mult" className="craft-stamp craft-stamp-vermilion">
-                <AlertTriangle className="h-3 w-3 shrink-0" />
+              <span
+                data-testid="preview-crowded-mult"
+                className="craft-stamp craft-stamp-vermilion text-[13px] sm:text-sm"
+              >
+                <WarningInkGlyph className="h-3.5 w-3.5 shrink-0" />
                 <span>盤面太擠 ×{estimate.crowdedMult}</span>
               </span>
             )}
             {estimate.quickMult < 1 && (
-              <span data-testid="preview-quick-mult" className="craft-stamp craft-stamp-vermilion">
-                快單 ×{estimate.quickMult}
+              <span
+                data-testid="preview-quick-mult"
+                className="craft-stamp craft-stamp-vermilion text-[13px] sm:text-sm"
+              >
+                <span>快單 ×{estimate.quickMult}</span>
               </span>
             )}
             {estimate.darkDeliveryMult !== 1 && (
               <span
                 data-testid="preview-dark-mult"
-                className={`craft-stamp ${
+                className={`craft-stamp text-[13px] sm:text-sm ${
                   estimate.darkDeliveryMult < 1 ? 'craft-stamp-vermilion' : 'craft-stamp-gold'
                 }`}
               >
@@ -138,7 +191,8 @@ export function OrderDeliveryPreviewOverlay({
                 }
               }}
             >
-              蓋章交單
+              <CraftIcon assetKey="ui_stamp_deliver" alt="" className="h-4 w-4 shrink-0" />
+              <span>✓ 蓋章交單</span>
             </PaperButton>
             <PaperButton
               size="sm"
