@@ -231,6 +231,49 @@ class GachaSfxEngine {
     this.playTone(260, 720, 0.3, 'sine', vol * 0.4, 0);
   }
 
+  playRatchetTick(charge: number): void {
+    audioManager.triggerHaptic(10);
+    const vol = this.getVolumeScale();
+    if (vol <= 0 || !this.canPlay()) return;
+    const base = 320 + Math.max(0, Math.min(1, charge)) * 420;
+    this.playTone(base, base * 1.18, 0.055, 'triangle', vol * 0.48, 0);
+    this.playNoise(0.035, 1600, 3400, vol * 0.25, 'highpass', 0);
+  }
+
+  playSpringBounce(): void {
+    audioManager.triggerHaptic(14);
+    const vol = this.getVolumeScale();
+    if (vol <= 0 || !this.canPlay()) return;
+    this.playTone(340, 190, 0.14, 'sine', vol * 0.42, 0);
+    this.playTone(210, 290, 0.12, 'triangle', vol * 0.3, 0.09);
+  }
+
+  playLaunchBurst(): void {
+    audioManager.playSfx('sfx_sword_whoosh');
+    audioManager.triggerHaptic(32);
+    const vol = this.getVolumeScale();
+    if (vol <= 0 || !this.canPlay()) return;
+    this.playTone(130, 56, 0.32, 'sine', vol * 0.72, 0);
+    this.playNoise(0.45, 420, 3200, vol * 0.58, 'bandpass', 0.03);
+    this.playTone(380, 980, 0.42, 'triangle', vol * 0.38, 0.04);
+  }
+
+  playCometShift(rarity: Rarity): void {
+    audioManager.triggerHaptic(rarity === 'SSR' ? 35 : 18);
+    const vol = this.getVolumeScale();
+    if (vol <= 0 || !this.canPlay()) return;
+    if (rarity === 'SSR') {
+      this.playTone(523.25, 1046.5, 0.55, 'triangle', vol * 0.55, 0);
+      this.playTone(659.25, 1318.5, 0.55, 'sine', vol * 0.45, 0.04);
+      this.playTone(783.99, 1567.98, 0.65, 'sine', vol * 0.45, 0.09);
+    } else if (rarity === 'SR') {
+      this.playTone(440, 880, 0.42, 'triangle', vol * 0.45, 0);
+      this.playTone(554.37, 1108.73, 0.45, 'sine', vol * 0.38, 0.06);
+    } else {
+      this.playTone(392, 587.33, 0.3, 'sine', vol * 0.32, 0);
+    }
+  }
+
   playCardFlip(rarity: Rarity): void {
     const vol = this.getVolumeScale();
     if (vol <= 0 || !this.canPlay()) return;

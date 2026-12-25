@@ -45,6 +45,10 @@ export function App() {
     subtitle: null,
     smash: null,
     flashOpacity: 0,
+    charge: 0,
+    isPulling: false,
+    chargeHint: null,
+    cameoCutIn: null,
     skipped: false,
   });
   const [showLayoutOverlay, setShowLayoutOverlay] = useState(() => {
@@ -352,6 +356,10 @@ export function App() {
         subtitle: null,
         smash: null,
         flashOpacity: 0,
+        charge: 0,
+        isPulling: false,
+        chargeHint: null,
+        cameoCutIn: null,
         skipped: false,
       });
       return;
@@ -365,6 +373,10 @@ export function App() {
       subtitle: null,
       smash: null,
       flashOpacity: 0,
+      charge: 0,
+      isPulling: false,
+      chargeHint: null,
+      cameoCutIn: null,
       skipped: Boolean(activeGachaTheater.startSettled),
     });
 
@@ -379,6 +391,10 @@ export function App() {
           setTheaterUiState((prev) => ({ ...prev, smash })),
         onFlashChange: (flashOpacity) =>
           setTheaterUiState((prev) => ({ ...prev, flashOpacity })),
+        onChargeChange: ({ charge, isPulling, hint }) =>
+          setTheaterUiState((prev) => ({ ...prev, charge, isPulling, chargeHint: hint })),
+        onCameoCutIn: (cameoCutIn) =>
+          setTheaterUiState((prev) => ({ ...prev, cameoCutIn })),
         onSettled: ({ skipped }) =>
           setTheaterUiState((prev) => ({ ...prev, phase: 'settled', skipped })),
       },
@@ -454,6 +470,9 @@ export function App() {
       {/* Fullscreen 3D Gacha Theater Overlay */}
       <GachaTheaterOverlay
         uiState={theaterUiState}
+        onBeginPull={(clientY) => controllerRef.current?.beginGachaPull(clientY)}
+        onUpdatePull={(clientY) => controllerRef.current?.updateGachaPull(clientY)}
+        onReleasePull={() => controllerRef.current?.releaseGachaPull()}
         onTriggerCrank={() => controllerRef.current?.triggerGachaCrank()}
         onSkip={() => controllerRef.current?.skipGachaTheater()}
       />

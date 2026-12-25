@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { SkipForward, Sparkles } from 'lucide-react';
+import { ChevronDown, SkipForward, Sparkles } from 'lucide-react';
 import { gachaSfx } from '../audio';
 import { CHARACTER_RIGS, COSMETIC_ITEMS_BY_ID } from '../data/gacha';
-import type { GachaTheaterPhase } from '../scene/gachaTheater/GachaTheaterController';
+import type {
+  GachaCameoCutIn,
+  GachaTheaterPhase,
+} from '../scene/gachaTheater/GachaTheaterController';
 import { RARITY_VISUALS } from '../scene/gachaTheater/stageAssets';
 import { useGameStore } from '../store/useGameStore';
 import type { CosmeticItem, CosmeticSlot, GachaPullRecord, Rarity } from '../types/cosmetics';
@@ -12,11 +15,18 @@ export interface GachaTheaterUiState {
   subtitle: { speaker: string | null; text: string } | null;
   smash: { headline: string; seal: string } | null;
   flashOpacity: number;
+  charge: number;
+  isPulling: boolean;
+  chargeHint: string | null;
+  cameoCutIn: GachaCameoCutIn | null;
   skipped: boolean;
 }
 
 interface GachaTheaterOverlayProps {
   uiState: GachaTheaterUiState;
+  onBeginPull: (clientY: number) => void;
+  onUpdatePull: (clientY: number) => void;
+  onReleasePull: () => void;
   onTriggerCrank: () => void;
   onSkip: () => void;
 }
@@ -72,6 +82,9 @@ function resolveWardrobeTarget(
 
 export function GachaTheaterOverlay({
   uiState,
+  onBeginPull,
+  onUpdatePull,
+  onReleasePull,
   onTriggerCrank,
   onSkip,
 }: GachaTheaterOverlayProps) {
@@ -208,47 +221,139 @@ export function GachaTheaterOverlay({
         </div>
       )}
 
-      {/* Phase 0 Idle Crank Prompt */}
-      {uiState.phase === 'idle' && (
-        <div className="pointer-events-none relative z-20 mb-8 flex justify-center px-4">
+      {/* Phase 0 Tactile Drag-to-Pull / Hold-and-Release Brass Lever */}
+      {(uiState.phase === 'idle' || uiState.phase === 'charging') && (
+        <div className="pointer-events-none relative z-20 mb-6 flex flex-col items-center gap-2.5 px-4">
+          {/* Charge progress gauge */}
+          <div className="w-64 overflow-hidden rounded-full border-2 border-[#4A3525] bg-[#2A170D]/85 p-1 shadow-[0_4px_16px_rgba(42,23,13,0.55)]">
+            <div
+              className="h-3 rounded-full transition-[width] duration-75"
+              style={{
+                width: `${Math.round(uiState.charge * 100)}%`,
+                background:
+                  uiState.charge >= 0.55
+                    ? 'linear-gradient(90deg, #F4B942, #FFE48F, #E85D4A)'
+                    : 'linear-gradient(90deg, #C89B6E, #F4B942)',
+                boxShadow:
+                  uiState.charge >= 0.55 ? '0 0 14px rgba(244, 185, 66, 0.95)' : 'none',
+              }}
+            />
+          </div>
+
           <button
             type="button"
             data-testid="gacha-crank-btn"
-            onClick={onTriggerCrank}
-            className="pointer-events-auto min-h-[48px] cursor-pointer rounded-2xl border-[3px] border-[#4A3525] bg-[#FFF8EE] px-6 py-3 text-base font-black text-[#4A3525] shadow-[0_6px_0_#4A3525] transition-transform hover:bg-[#FFF1BE] active:translate-y-1"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              (e.currentTarget as HTMLButtonElement).setPointerCapture?.(e.pointerId);
+              onBeginPull(e.clientY);
+            }}
+            onPointerMove={(e) => {
+              if (uiState.isPulling) {
+                onUpdatePull(e.clientY);
+              }
+            }}
+            onPointerUp={(e) => {
+              e.preventDefault();
+              onReleasePull();
+            }}
+            onPointerCancel={() => {
+              onReleasePull();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onTriggerCrank();
+              }
+            }}
+            style={{
+              transform: `translateY(${Math.round(uiState.charge * 18)}px) scale(${
+                uiState.isPulling ? 0.98 : 1
+              })`,
+            }}
+            className={`pointer-events-auto inline-flex min-h-[56px] cursor-grab select-none touch-none items-center gap-2.5 rounded-2xl border-[3px] border-[#4A3525] px-6 py-3 text-base font-black shadow-[0_6px_0_#4A3525] transition-colors active:cursor-grabbing ${
+              uiState.charge >= 0.55
+                ? 'bg-[#F4B942] text-[#4A3525] ring-4 ring-[#FFF1BE]/65'
+                : 'bg-[#FFF8EE] text-[#4A3525] hover:bg-[#FFF1BE]'
+            }`}
           >
-            點擊機台或拉轉把手開啟機緣！
+            <ChevronDown
+              className={`h-5 w-5 shrink-0 transition-transform ${
+                uiState.isPulling ? 'translate-y-1 text-[#E85D4A]' : 'text-[#8C5E35]'
+              }`}
+              aria-hidden="true"
+            />
+            <span>
+              {uiState.charge >= 0.55
+                ? '靈氣滿格！放開拉桿發射！'
+                : uiState.isPulling
+                  ? `蓄力 ${Math.round(uiState.charge * 100)}%… 繼續往下拉！`
+                  : '按住往下拉蓄力，放開開啟機緣！'}
+            </span>
           </button>
+
+          {uiState.chargeHint && (
+            <div className="rounded-xl border-2 border-[#4A3525] bg-[#FFF1BE]/95 px-3 py-1 text-xs font-black text-[#E85D4A] shadow-[0_3px_0_#4A3525]">
+              {uiState.chargeHint}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Anime-Style Diagonal Cameo Cut-In Banner (SSR Fakeout Slow-Mo Buildup!) */}
+      {uiState.cameoCutIn && uiState.phase !== 'settled' && (
+        <div
+          data-testid="gacha-cameo-cutin"
+          className="gacha-cutin-banner pointer-events-none fixed inset-x-0 bottom-24 z-30 flex items-center justify-center px-3 sm:bottom-28"
+        >
+          <div className="flex w-full max-w-2xl items-center gap-3 overflow-hidden rounded-2xl border-[3px] border-[#F4B942] bg-gradient-to-r from-[#2A170D]/95 via-[#4A2516]/95 to-[#2A170D]/90 px-4 py-2.5 text-[#FFF8EE] shadow-[0_8px_28px_rgba(244,185,66,0.45)]">
+            <img
+              src={uiState.cameoCutIn.standeeAsset}
+              alt={uiState.cameoCutIn.speakerName}
+              className="h-16 w-16 shrink-0 rounded-xl border-2 border-[#F4B942] bg-[#FFF8EE] object-contain p-0.5 sm:h-20 sm:w-20"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="inline-block rounded-md bg-[#E85D4A] px-2.5 py-0.5 text-xs font-black tracking-wider text-[#FFF8EE]">
+                {uiState.cameoCutIn.speakerName} 緊急插播！
+              </div>
+              <p className="mt-1 text-base font-black tracking-wide text-[#FFF1BE] sm:text-lg">
+                「{uiState.cameoCutIn.line}」
+              </p>
+            </div>
+          </div>
         </div>
       )}
 
       {/* SSR Calligraphy Smash Stamp */}
       {uiState.smash && uiState.phase !== 'settled' && (
-        <div className="pointer-events-none fixed inset-x-0 top-1/4 z-30 flex flex-col items-center justify-center px-4 text-center">
+        <div className="gacha-smash-pop pointer-events-none fixed inset-x-0 top-1/4 z-30 flex flex-col items-center justify-center px-4 text-center">
           <div
-            className="rounded-2xl border-[3px] border-[#4A3525] bg-[#F4B942] px-6 py-2 text-3xl font-black tracking-wider text-[#4A3525] shadow-[0_6px_0_#4A3525] sm:text-4xl"
+            className="rounded-2xl border-[3px] border-[#4A3525] bg-gradient-to-b from-[#FFE48F] to-[#F4B942] px-8 py-3 text-4xl font-black tracking-widest text-[#4A3525] shadow-[0_8px_0_#4A3525,0_0_40px_rgba(244,185,66,0.85)] sm:text-5xl"
           >
             {uiState.smash.headline}
           </div>
-          <div className="mt-2 rounded-lg border-2 border-[#4A3525] bg-[#E85D4A] px-3 py-1 text-xs font-black text-[#FFF8EE] shadow-[0_3px_0_#4A3525]">
+          <div className="mt-2.5 -rotate-3 rounded-lg border-2 border-[#FFF1BE] bg-[#E85D4A] px-4 py-1 text-sm font-black tracking-wider text-[#FFF8EE] shadow-[0_4px_14px_rgba(232,93,74,0.7)]">
             {uiState.smash.seal}
           </div>
         </div>
       )}
 
       {/* Non-shaking Bottom Subtitle Pill */}
-      {uiState.subtitle && uiState.phase !== 'settled' && uiState.phase !== 'idle' && (
-        <div className="pointer-events-none relative z-20 mb-6 flex justify-center px-4">
-          <div className="flex max-w-lg items-center gap-2 rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-4 py-2.5 text-sm font-black text-[#4A3525] shadow-[0_4px_0_#4A3525] sm:text-base">
-            {uiState.subtitle.speaker && (
-              <span className="shrink-0 rounded-lg border border-[#4A3525] bg-[#F4B942] px-2 py-0.5 text-xs font-black text-[#4A3525]">
-                {uiState.subtitle.speaker}
-              </span>
-            )}
-            <span>{uiState.subtitle.text}</span>
+      {uiState.subtitle &&
+        uiState.phase !== 'settled' &&
+        uiState.phase !== 'idle' &&
+        uiState.phase !== 'charging' && (
+          <div className="pointer-events-none relative z-20 mb-6 flex justify-center px-4">
+            <div className="flex max-w-lg items-center gap-2 rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-4 py-2.5 text-sm font-black text-[#4A3525] shadow-[0_4px_0_#4A3525] sm:text-base">
+              {uiState.subtitle.speaker && (
+                <span className="shrink-0 rounded-lg border border-[#4A3525] bg-[#F4B942] px-2 py-0.5 text-xs font-black text-[#4A3525]">
+                  {uiState.subtitle.speaker}
+                </span>
+              )}
+              <span>{uiState.subtitle.text}</span>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
       {/* ==================== SETTLEMENT OVERLAY ==================== */}
       {uiState.phase === 'settled' && (
