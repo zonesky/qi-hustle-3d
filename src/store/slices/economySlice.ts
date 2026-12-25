@@ -1,4 +1,5 @@
 import {
+  COSMETIC_ITEMS,
   COSMETIC_ITEMS_BY_ID,
   GACHA_POOLS,
   ITEMS_BY_ID,
@@ -101,6 +102,10 @@ export type EconomySlice = Pick<
   | 'exchangeCosmeticWithShards'
   | 'equipCosmetic'
   | 'upgradeRenovation'
+  | 'openGachaTheater'
+  | 'startGachaTheaterPreview'
+  | 'closeGachaTheater'
+  | 'clearGachaWardrobeFocus'
 >;
 
 export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => ({
@@ -1102,5 +1107,103 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
     if (state.phase === 'IDLE') {
       writeAtomicSnapshot(get());
     }
+  },
+
+  openGachaTheater: (session) => {
+    set({ activeGachaTheater: session });
+  },
+
+  startGachaTheaterPreview: (preset) => {
+    const state = get();
+    const ssrItems = COSMETIC_ITEMS.filter((i) => i.rarity === 'SSR');
+    const srItems = COSMETIC_ITEMS.filter((i) => i.rarity === 'SR');
+    const rItems = COSMETIC_ITEMS.filter((i) => i.rarity === 'R');
+    const nItems = COSMETIC_ITEMS.filter((i) => i.rarity === 'N');
+
+    const pick = <T,>(arr: T[], idx: number, fallback: T): T =>
+      arr.length > 0 ? arr[idx % arr.length] : fallback;
+
+    const makeRec = (
+      idx: number,
+      item: (typeof COSMETIC_ITEMS)[number],
+      rarity: 'N' | 'R' | 'SR' | 'SSR',
+    ) => ({
+      pullId: `preview_${preset}_${idx}`,
+      batchPullId: `preview_batch_${preset}`,
+      seasonId: state.season.seasonId,
+      band: state.season.band ?? 'normal',
+      poolId: 'standard',
+      itemId: item.id,
+      rarity,
+      isDuplicate: false,
+      shardsGained: 0,
+      pityTriggered: 'none' as const,
+      at: new Date().toISOString(),
+    });
+
+    const fallbackItem = COSMETIC_ITEMS[0];
+    let records = [];
+    let forceFakeout: boolean | 'auto' = 'auto';
+    let previewLabel = '';
+
+    if (preset === 'single_ssr_fakeout') {
+      const ssr = pick(ssrItems, 0, fallbackItem);
+      records = [makeRec(0, ssr, 'SSR')];
+      forceFakeout = true;
+      previewLabel = '單抽 SSR 反轉';
+    } else if (preset === 'ten_ssr_double') {
+      previewLabel = '十連 SSR 雙黃';
+      forceFakeout = 'auto';
+      records = Array.from({ length: 10 }, (_, idx) => {
+        if (idx === 2) return makeRec(idx, pick(ssrItems, 0, fallbackItem), 'SSR');
+        if (idx === 7) return makeRec(idx, pick(ssrItems, 1, fallbackItem), 'SSR');
+        if (idx === 4) return makeRec(idx, pick(srItems, 0, fallbackItem), 'SR');
+        if (idx % 2 === 0) return makeRec(idx, pick(rItems, idx, fallbackItem), 'R');
+        return makeRec(idx, pick(nItems, idx, fallbackItem), 'N');
+      });
+    } else if (preset === 'ten_sr') {
+      previewLabel = '十連 SR 紫暮';
+      forceFakeout = false;
+      records = Array.from({ length: 10 }, (_, idx) => {
+        if (idx === 3 || idx === 8) return makeRec(idx, pick(srItems, idx, fallbackItem), 'SR');
+        if (idx % 2 === 0) return makeRec(idx, pick(rItems, idx, fallbackItem), 'R');
+        return makeRec(idx, pick(nItems, idx, fallbackItem), 'N');
+      });
+    } else {
+      previewLabel = '十連全凡';
+      forceFakeout = false;
+      records = Array.from({ length: 10 }, (_, idx) => {
+        if (idx % 3 === 0) return makeRec(idx, pick(rItems, idx, fallbackItem), 'R');
+        return makeRec(idx, pick(nItems, idx, fallbackItem), 'N');
+      });
+    }
+
+    set({
+      activeGachaTheater: {
+        records,
+        poolId: 'standard',
+        poolName: '巷口常駐池',
+        isPreview: true,
+        forceFakeout,
+        previewLabel,
+      },
+    });
+  },
+
+  closeGachaTheater: (options) => {
+    if (options?.goToWardrobe) {
+      set({
+        activeGachaTheater: null,
+        showGachaDressing: true,
+        gachaDefaultTab: 'wardrobe',
+        gachaWardrobeFocus: options.goToWardrobe,
+      });
+    } else {
+      set({ activeGachaTheater: null });
+    }
+  },
+
+  clearGachaWardrobeFocus: () => {
+    set({ gachaWardrobeFocus: null });
   },
 });

@@ -43,7 +43,7 @@ import {
 } from '../../engine';
 import { isMidDayInProgress } from '../../store/storeHelpers';
 import { useGameStore } from '../../store/useGameStore';
-import type { CosmeticItem, CosmeticSlot, GachaPullRecord, Rarity } from '../../types/cosmetics';
+import type { CosmeticItem, CosmeticSlot, Rarity } from '../../types/cosmetics';
 
 type ModalTab = 'gacha' | 'wardrobe' | 'codex' | 'reno' | 'tier';
 
@@ -52,13 +52,6 @@ const RARITY_BADGE_STYLE: Record<Rarity, string> = {
   R: 'bg-[#A8D8EA] text-[#4A3525]',
   SR: 'bg-[#EFE3F7] text-[#4A3525]',
   SSR: 'bg-[#F4B942] text-[#4A3525]',
-};
-
-const RARITY_CARD_BG: Record<Rarity, string> = {
-  N: 'bg-[#F8EFE2]',
-  R: 'bg-[#EAF6FC]',
-  SR: 'bg-[#F5ECFB]',
-  SSR: 'bg-[#FFF1BE] ring-2 ring-[#E85D4A]',
 };
 
 const SLOT_PREVIEW_Z: Record<CosmeticSlot, number> = {
@@ -246,6 +239,10 @@ export function GachaDressingModal() {
 
   const setShowGachaDressing = useGameStore((s) => s.setShowGachaDressing);
   const pullGacha = useGameStore((s) => s.pullGacha);
+  const activeGachaTheater = useGameStore((s) => s.activeGachaTheater);
+  const gachaWardrobeFocus = useGameStore((s) => s.gachaWardrobeFocus);
+  const openGachaTheater = useGameStore((s) => s.openGachaTheater);
+  const clearGachaWardrobeFocus = useGameStore((s) => s.clearGachaWardrobeFocus);
   const exchangeCosmeticWithShards = useGameStore((s) => s.exchangeCosmeticWithShards);
   const equipCosmetic = useGameStore((s) => s.equipCosmetic);
   const upgradeRenovation = useGameStore((s) => s.upgradeRenovation);
@@ -255,8 +252,6 @@ export function GachaDressingModal() {
   const [selectedPoolId, setSelectedPoolId] = useState<string>('standard');
   const [showDisclosure, setShowDisclosure] = useState(false);
   const [showShardExchange, setShowShardExchange] = useState(false);
-  const [resultRecords, setResultRecords] = useState<GachaPullRecord[] | null>(null);
-  const [animatingCapsule, setAnimatingCapsule] = useState(false);
 
   // Wardrobe state
   const [wardrobeCharId, setWardrobeCharId] = useState<string>('bobo');
@@ -272,17 +267,17 @@ export function GachaDressingModal() {
         setSelectedPoolId(gachaInitialPoolId);
       }
       setShowDisclosure(false);
-      setResultRecords(null);
-      setAnimatingCapsule(false);
     }
   }, [showGachaDressing, gachaDefaultTab, gachaInitialPoolId]);
 
-  // Brief capsule reveal animation timer (skippable, never affects settled state)
   useEffect(() => {
-    if (!animatingCapsule) return;
-    const t = window.setTimeout(() => setAnimatingCapsule(false), 320);
-    return () => window.clearTimeout(t);
-  }, [animatingCapsule]);
+    if (showGachaDressing && gachaWardrobeFocus) {
+      setTab('wardrobe');
+      setWardrobeCharId(gachaWardrobeFocus.charId);
+      setWardrobeSlot(gachaWardrobeFocus.slot);
+      clearGachaWardrobeFocus();
+    }
+  }, [showGachaDressing, gachaWardrobeFocus, clearGachaWardrobeFocus]);
 
   const activeBand = season.band;
   const selectedPool = useMemo(() => getGachaPoolById(selectedPoolId), [selectedPoolId]);
@@ -295,7 +290,7 @@ export function GachaDressingModal() {
     [season.seasonId]
   );
 
-  if (!showGachaDressing) return null;
+  if (!showGachaDressing || activeGachaTheater) return null;
 
   const bandCfg = activeBand ? getDifficultyBandConfig(activeBand) : null;
   const activeTokens = activeBand ? gacha.tokensByBand[activeBand] ?? 0 : 0;
@@ -323,8 +318,12 @@ export function GachaDressingModal() {
   const handlePull = (count: 1 | 10) => {
     const res = pullGacha({ poolId: selectedPool.id, count });
     if (res.ok && res.results.length > 0) {
-      setResultRecords(res.results);
-      setAnimatingCapsule(true);
+      openGachaTheater({
+        records: res.results,
+        poolId: selectedPool.id,
+        poolName: selectedPool.name,
+        isPreview: false,
+      });
     }
   };
 
@@ -607,7 +606,7 @@ export function GachaDressingModal() {
               )}
 
               {/* Last pull quick summary strip (when result modal closed) */}
-              {lastGachaPullBatch && lastGachaPullBatch.length > 0 && !resultRecords && (
+              {lastGachaPullBatch && lastGachaPullBatch.length > 0 && (
                 <div className="flex items-center justify-between gap-2 rounded-xl border border-[#4A3525]/40 bg-[#EFE3F7] px-3 py-1.5 text-xs font-bold">
                   <span>
                     上次抽取：{lastGachaPullBatch.length} 件（
@@ -616,7 +615,15 @@ export function GachaDressingModal() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => setResultRecords(lastGachaPullBatch)}
+                    onClick={() =>
+                      openGachaTheater({
+                        records: lastGachaPullBatch,
+                        poolId: selectedPool.id,
+                        poolName: selectedPool.name,
+                        isPreview: false,
+                        startSettled: true,
+                      })
+                    }
                     className="cursor-pointer rounded-lg border border-[#4A3525] bg-[#FFF8EE] px-2 py-0.5 text-xs font-black"
                   >
                     查看結果
@@ -1193,126 +1200,6 @@ export function GachaDressingModal() {
                   </div>
                 </div>
               </div>
-            </div>
-          </div>
-        )}
-
-        {/* ==================== PULL RESULT / TEN-PULL OVERLAY (§7.1, §9-4) ==================== */}
-        {resultRecords && resultRecords.length > 0 && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#362519]/70 p-2 sm:p-4">
-            <div
-              data-testid="gacha-result-overlay"
-              className="flex max-h-[96dvh] w-full max-w-3xl flex-col rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-3 text-[#4A3525] shadow-[0_10px_0_#4A3525] sm:p-5"
-            >
-              <div className="flex items-center justify-between gap-2 border-b-2 border-[#4A3525]/20 pb-2">
-                <div>
-                  <h3 className="flex items-center gap-1.5 text-base font-black sm:text-lg">
-                    <Sparkles className="h-4 w-4 text-[#C84B31]" />
-                    <span>機緣開箱（{resultRecords.length === 10 ? '十連結果' : '單抽結果'}）</span>
-                  </h3>
-                  <p className="text-xs font-bold text-[#8C5E35] tabular-nums">
-                    {bandCfg ? bandCfg.shortName : ''} · 剩餘機緣券 {activeTokens} 張 · 碎片{' '}
-                    {activeShards}
-                  </p>
-                </div>
-                {animatingCapsule ? (
-                  <button
-                    type="button"
-                    data-testid="gacha-skip-anim"
-                    onClick={() => setAnimatingCapsule(false)}
-                    className="cursor-pointer rounded-xl border-2 border-[#4A3525] bg-[#F4B942] px-3 py-1 text-xs font-black"
-                  >
-                    跳過演出
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    data-testid="gacha-result-close"
-                    onClick={() => setResultRecords(null)}
-                    className="cursor-pointer rounded-xl border-2 border-[#4A3525] bg-[#F4B942] px-3 py-1 text-xs font-black"
-                  >
-                    收下造型 ✓
-                  </button>
-                )}
-              </div>
-
-              {animatingCapsule ? (
-                <div className="flex flex-col items-center justify-center gap-3 py-10">
-                  <div className="h-16 w-16 animate-bounce rounded-full border-4 border-[#4A3525] bg-gradient-to-b from-[#E85D4A] via-[#E85D4A] to-[#FFF8EE] shadow-[0_6px_0_#4A3525]" />
-                  <p className="text-sm font-black">扭蛋殼滾出中……</p>
-                </div>
-              ) : (
-                <div className="mt-2.5 flex-1">
-                  {/* SSR Quote Highlight Banner (<= 35 chars, §7.1) */}
-                  {(() => {
-                    const ssrRec = resultRecords.find((r) => r.rarity === 'SSR');
-                    const ssrItem = ssrRec ? COSMETIC_ITEMS_BY_ID[ssrRec.itemId] : null;
-                    if (!ssrItem?.ssrQuote) return null;
-                    return (
-                      <div className="mb-2 flex items-center gap-1.5 rounded-2xl border-2 border-[#4A3525] bg-[#FFF1BE] px-3 py-1.5 text-xs font-black text-[#4A3525]">
-                        <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#C84B31]" />
-                        <span>SSR「{ssrItem.name}」：「{ssrItem.ssrQuote}」</span>
-                      </div>
-                    );
-                  })()}
-
-                  {/* 10-card single-screen grid: 2x5 compact on mobile 390x844 (zero clipping!), 5x2 on desktop */}
-                  <div
-                    data-testid="gacha-result-grid"
-                    className={
-                      resultRecords.length > 1
-                        ? 'grid grid-cols-2 gap-1.5 sm:grid-cols-5 sm:gap-2.5'
-                        : 'mx-auto max-w-xs'
-                    }
-                  >
-                    {resultRecords.map((rec, idx) => {
-                      const item = COSMETIC_ITEMS_BY_ID[rec.itemId];
-                      return (
-                        <div
-                          key={`${rec.pullId}-${idx}`}
-                          data-testid={`gacha-result-card-${idx}`}
-                          className={`flex items-center gap-1.5 rounded-xl border-2 border-[#4A3525] p-1.5 sm:flex-col sm:p-2.5 sm:text-center ${RARITY_CARD_BG[rec.rarity]}`}
-                        >
-                          <img
-                            src={item?.assetPath}
-                            alt={item?.name ?? rec.itemId}
-                            className="h-10 w-10 shrink-0 rounded-lg border border-[#4A3525]/25 bg-[#FFF8EE] object-contain p-0.5 sm:h-14 sm:w-14"
-                          />
-                          <div className="min-w-0 flex-1 sm:w-full">
-                            <div className="flex items-center gap-1 sm:justify-center">
-                              <span
-                                className={`rounded px-1 text-xs font-black ${RARITY_BADGE_STYLE[rec.rarity]}`}
-                              >
-                                {rec.rarity}
-                              </span>
-                              {rec.pityTriggered !== 'none' && (
-                                <span className="rounded bg-[#E85D4A] px-1 text-xs font-black text-[#FFF8EE]">
-                                  保底
-                                </span>
-                              )}
-                            </div>
-                            <div className="mt-0.5 truncate text-xs font-black">
-                              {item?.name ?? rec.itemId}
-                            </div>
-                            <div className="text-xs font-bold tabular-nums">
-                              {rec.isDuplicate ? (
-                                <span
-                                  data-testid={`gacha-dup-badge-${idx}`}
-                                  className="text-[#C84B31]"
-                                >
-                                  重複 +{rec.shardsGained} 碎
-                                </span>
-                              ) : (
-                                <span className="text-[#4B7F52]">NEW!</span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
             </div>
           </div>
         )}

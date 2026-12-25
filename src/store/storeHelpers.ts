@@ -356,6 +356,22 @@ export function extractBoardItemIds(board: BoardCell[][]): string[] {
   return ids;
 }
 
+export type GachaTheaterPreviewPreset =
+  | 'single_ssr_fakeout'
+  | 'ten_ssr_double'
+  | 'ten_sr'
+  | 'ten_common';
+
+export interface GachaTheaterSession {
+  records: GachaPullRecord[];
+  poolId: string;
+  poolName: string;
+  isPreview: boolean;
+  forceFakeout?: boolean | 'auto';
+  previewLabel?: string;
+  startSettled?: boolean;
+}
+
 export interface InspectTarget {
   row: number;
   col: number;
@@ -476,6 +492,8 @@ export interface GameStoreState {
   showGachaDressing: boolean;
   gachaDefaultTab: 'gacha' | 'wardrobe' | 'codex' | 'reno' | 'tier';
   lastGachaPullBatch: GachaPullRecord[] | null;
+  activeGachaTheater: GachaTheaterSession | null;
+  gachaWardrobeFocus: { charId: string; slot: CosmeticSlot } | null;
   feverRemainingMs: number;
   feverFreeSpawnsLeft: number;
   stepTickCount: number;
@@ -566,6 +584,12 @@ export interface GameStoreState {
     open: boolean,
     defaultTab?: 'gacha' | 'wardrobe' | 'codex' | 'reno' | 'tier'
   ) => void;
+  openGachaTheater: (session: GachaTheaterSession) => void;
+  startGachaTheaterPreview: (preset: GachaTheaterPreviewPreset) => void;
+  closeGachaTheater: (options?: {
+    goToWardrobe?: { charId: string; slot: CosmeticSlot };
+  }) => void;
+  clearGachaWardrobeFocus: () => void;
   dismissDayGuide: () => void;
   advanceCoachEvent: (eventType: CoachEventType) => void;
   dismissCoach: () => void;
