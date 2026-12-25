@@ -531,22 +531,35 @@ export function WorldAnchorsOverlay({
           const mobileLaneWidth = isMobileViewport
             ? Math.floor((vw - 12) / mobileLaneCount)
             : 0;
-          // On portrait mobile, anchor order slips cleanly below Bobo's waist (+5px) so Bobo's head/face/waist
-          // remain 100% unobstructed even when slips expand with ready stamps, rush badges, or 2-item orders.
+          // On portrait mobile:
+          // - Lane under Bobo stays top-anchored below Bobo's waist (+3px) so Bobo's head/face/waist stay 100% clear.
+          // - Lanes right of Bobo (Customer 2 & 3) bottom-anchor above customer hat tops so taller 3-row
+          //   `活動限定`/ready slips grow upward into the open counter space instead of covering customer heads/torsos.
           const boboWaistY = anchors.layoutDebug?.anchors.boboWaist?.y;
+          const boboHeadX = anchors.layoutDebug?.anchors.boboHead?.x ?? vw * 0.24;
+          const mobileSlipBottomOffset = vw <= 375 ? 45 : 48;
 
           return sortedVisible.map(({ order, pos }, laneIdx) => {
             const clampedX = isMobileViewport
               ? Math.round(6 + mobileLaneWidth * (laneIdx + 0.5))
               : Math.max(58, Math.min(vw - 58, pos.x));
+            const isUnderBobo = isMobileViewport && Math.abs(clampedX - boboHeadX) < 72;
             const anchorStyle = isMobileViewport
-              ? {
-                  left: `${clampedX}px`,
-                  top: `${boboWaistY !== undefined ? Math.round(boboWaistY + 5) : Math.max(88, Math.round(pos.y - 54))}px`,
-                  transform: 'translate(-50%, 0) scale(var(--ui-scale))',
-                  transformOrigin: 'top center',
-                  maxWidth: `${Math.max(96, mobileLaneWidth - 6)}px`,
-                }
+              ? isUnderBobo
+                ? {
+                    left: `${clampedX}px`,
+                    top: `${boboWaistY !== undefined ? Math.round(boboWaistY + 3) : Math.max(88, Math.round(pos.y - 54))}px`,
+                    transform: 'translate(-50%, 0) scale(var(--ui-scale))',
+                    transformOrigin: 'top center',
+                    maxWidth: `${Math.max(96, mobileLaneWidth - 6)}px`,
+                  }
+                : {
+                    left: `${clampedX}px`,
+                    top: `${boboWaistY !== undefined ? Math.round(boboWaistY + mobileSlipBottomOffset) : Math.max(134, Math.round(pos.y - 8))}px`,
+                    transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
+                    transformOrigin: 'bottom center',
+                    maxWidth: `${Math.max(96, mobileLaneWidth - 6)}px`,
+                  }
               : {
                   left: `${clampedX}px`,
                   top: `${pos.y}px`,
@@ -703,21 +716,29 @@ export function WorldAnchorsOverlay({
                 >
                   <div className="flex flex-col items-start gap-0.5 2xl:flex-row 2xl:flex-wrap 2xl:items-center 2xl:justify-center 2xl:gap-1.5">
                     {order.limitedOrder && (
-                      <div className="flex w-full flex-wrap items-center justify-center gap-1 pb-0.5">
+                      <div className="flex w-full flex-wrap items-center justify-center gap-0.5 sm:gap-1">
                         <span
                           data-testid="limited-order-badge"
                           className="rounded-full border border-[#4A3525] bg-[#F7A072] px-1.5 py-0.5 text-xs leading-none font-black text-[#4A3525]"
                         >
-                          活動限定
+                          {isMobileViewport ? '限定' : '活動限定'}
                         </span>
                         {order.limitedOrder.blackMarketBoosted && (
                           <span className="rounded-full border border-[#4A3525] bg-[#E5D4F0] px-1.5 py-0.5 text-xs leading-none font-black text-[#4A3525]">
-                            黑市 ×2
+                            黑市×2
                           </span>
                         )}
                         {isMobileViewport && wishTopping && (
-                          <span className="rounded-full border border-[#7A4E2D]/50 bg-[#EFE2CF] px-1 py-0.5 text-xs leading-none text-[#4A3525]">
-                            {wishTopping.emoji}
+                          <span
+                            title={wishTopping.shortLabel}
+                            className="inline-flex items-center gap-0.5 rounded-full border border-[#7A4E2D]/60 bg-[#EFE2CF] px-1 py-0.5 text-xs leading-none font-black text-[#4A3525]"
+                          >
+                            <span
+                              className="h-2 w-2 shrink-0 rounded-full border border-[#4A3525]/70"
+                              style={{ backgroundColor: wishTopping.colorHex }}
+                              aria-hidden="true"
+                            />
+                            <span>{wishTopping.name}</span>
                           </span>
                         )}
                       </div>
@@ -762,8 +783,16 @@ export function WorldAnchorsOverlay({
                     orderRefreshesLeft > 0) && (
                     <div className="flex flex-wrap items-center justify-center gap-0.5 text-xs font-black sm:gap-1 sm:text-[13px]">
                       {wishTopping && !(isMobileViewport && order.limitedOrder) && (
-                        <span className="rounded-full border border-[#7A4E2D]/50 bg-[#EFE2CF] px-1.5 py-0.5 text-xs text-[#4A3525]">
-                          {wishTopping.emoji}
+                        <span
+                          title={wishTopping.shortLabel}
+                          className="inline-flex items-center gap-1 rounded-full border border-[#7A4E2D]/60 bg-[#EFE2CF] px-1.5 py-0.5 text-xs leading-none font-black text-[#4A3525]"
+                        >
+                          <span
+                            className="h-2 w-2 shrink-0 rounded-full border border-[#4A3525]/70"
+                            style={{ backgroundColor: wishTopping.colorHex }}
+                            aria-hidden="true"
+                          />
+                          <span>+{wishTopping.name}</span>
                         </span>
                       )}
                       {order.rushStepsLeft !== undefined && (
@@ -957,14 +986,24 @@ export function WorldAnchorsOverlay({
                 }}
                 className="absolute flex items-center gap-0.5"
               >
-                {cell.toppings?.map((tId, idx) => (
-                  <span
-                    key={`${tId}-${idx}`}
-                    className="rounded-full border border-[#4A3525] bg-[#FFF8EE] px-1 text-xs leading-tight shadow-[0_1px_0_#4A3525]"
-                  >
-                    {TOPPINGS_BY_ID[tId]?.emoji}
-                  </span>
-                ))}
+                {cell.toppings?.map((tId, idx) => {
+                  const topping = TOPPINGS_BY_ID[tId];
+                  if (!topping) return null;
+                  return (
+                    <span
+                      key={`${tId}-${idx}`}
+                      title={topping.shortLabel}
+                      className="inline-flex items-center gap-0.5 rounded-full border border-[#4A3525] bg-[#FFF8EE] px-1.5 py-0.5 text-xs leading-none font-black text-[#4A3525] shadow-[0_1px_0_#4A3525]"
+                    >
+                      <span
+                        className="h-1.5 w-1.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: topping.colorHex }}
+                        aria-hidden="true"
+                      />
+                      <span>{topping.name}</span>
+                    </span>
+                  );
+                })}
                 {hasCooldown && (
                   <span className="rounded-full border border-[#4A3525] bg-[#E8D5BE] px-1.5 text-xs font-bold tabular-nums text-[#4A3525]">
                     {cell.terrainCooldown}
@@ -1186,14 +1225,19 @@ export function WorldAnchorsOverlay({
               className="pointer-events-auto absolute z-30 flex max-w-[240px] flex-col gap-1 rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE] p-2.5 text-xs text-[#4A3525] shadow-[0_4px_0_#4A3525]"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="font-black">
-                  {itemDef
-                    ? `${itemDef.emoji} ${itemDef.name} (Lv.${itemDef.level})`
-                    : obsGuide
-                    ? `${obsGuide.icon} ${obsGuide.title}`
-                    : terrainGuide
-                    ? `${terrainGuide.icon} ${terrainGuide.title}`
-                    : '格子資訊'}
+                <span className="inline-flex items-center gap-1.5 font-black">
+                  {itemDef && (
+                    <AssetIcon assetKey={itemDef.assetKey} alt={itemDef.name} className="h-5 w-5 shrink-0 object-contain" />
+                  )}
+                  <span>
+                    {itemDef
+                      ? `${itemDef.name} (Lv.${itemDef.level})`
+                      : obsGuide
+                      ? obsGuide.title
+                      : terrainGuide
+                      ? terrainGuide.title
+                      : '格子資訊'}
+                  </span>
                 </span>
                 <button
                   type="button"
@@ -1222,9 +1266,10 @@ export function WorldAnchorsOverlay({
                 <button
                   type="button"
                   onClick={() => drinkSpecialBrew(inspectedTarget.row, inspectedTarget.col)}
-                  className="mt-1 rounded-xl border border-[#4A3525] bg-[#C7A4E0] px-2.5 py-1 text-xs font-black text-[#4A3525]"
+                  className="mt-1 inline-flex items-center justify-center gap-1 rounded-xl border border-[#4A3525] bg-[#C7A4E0] px-2.5 py-1 text-xs font-black text-[#4A3525]"
                 >
-                  🍹 喝掉發動：{darkRecipe.skillLabel}
+                  <CraftIcon assetKey="ui_recipe_tea_icon" alt="" className="h-3.5 w-3.5 shrink-0" />
+                  <span>喝掉發動：{darkRecipe.skillLabel}</span>
                 </button>
               )}
             </div>

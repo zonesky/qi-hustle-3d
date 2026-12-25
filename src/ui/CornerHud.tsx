@@ -181,18 +181,18 @@ export function CornerHud({
     >
       <div
         data-testid="top-hud-bar"
-        className="flex items-start justify-between gap-1.5 md:gap-3"
+        className="flex items-start justify-between gap-1 md:gap-3"
       >
         {/* Top-Left Handcrafted Hinoki & Washi Shop Plaque */}
         <div
-          className="pointer-events-auto flex min-w-0 shrink items-center gap-1.5"
+          className="pointer-events-auto flex min-w-0 shrink items-center gap-1"
           style={{ transform: 'scale(var(--ui-scale))', transformOrigin: 'top left' }}
         >
           <div
             data-testid="hud-wooden-plaque"
-            className="craft-wood-plaque flex min-h-[44px] flex-col justify-center px-1.5 py-0.5 text-sm md:min-h-[48px] md:px-2 md:py-1 xl:px-2.5 2xl:px-3.5 2xl:py-2"
+            className="craft-wood-plaque flex min-h-[44px] flex-col justify-center px-1 py-0.5 text-xs sm:px-1.5 sm:text-sm md:min-h-[48px] md:px-2 md:py-1 xl:px-2.5 2xl:px-3.5 2xl:py-2"
           >
-            <div className="flex flex-nowrap items-center gap-1 xl:gap-1.5 2xl:gap-2">
+            <div className="flex flex-nowrap items-center gap-1 sm:gap-1.5 2xl:gap-2">
               {/* Day Stamp */}
               <span className="shrink-0 rounded bg-[#7A4E2D] px-1 py-0.5 text-xs font-black tracking-tight text-[#FFF7E8] tabular-nums xl:rounded-md xl:px-1.5 xl:text-sm 2xl:text-base">
                 <span className="xl:hidden">D{day}</span>
@@ -203,7 +203,7 @@ export function CornerHud({
 
               {/* Steps */}
               <span
-                className="flex shrink-0 items-center gap-0.5 text-sm font-black text-[#4A3525] tabular-nums md:text-base xl:text-[18px] xl:leading-none 2xl:text-xl"
+                className="flex shrink-0 items-center gap-0.5 text-xs font-black text-[#4A3525] tabular-nums sm:text-sm md:text-base xl:text-[18px] xl:leading-none 2xl:text-xl"
                 data-testid="hud-steps"
                 title="剩餘步數"
               >
@@ -211,13 +211,13 @@ export function CornerHud({
                 <span>{stepsLeft}</span>
               </span>
 
-              <span className="h-3 w-px shrink-0 bg-[#7A4E2D]/30 md:h-3.5 2xl:h-4" aria-hidden="true" />
+              <span className="hidden h-3 w-px shrink-0 bg-[#7A4E2D]/30 sm:block md:h-3.5 2xl:h-4" aria-hidden="true" />
 
               {/* Gold (JuiceFlyOverlay coin target) */}
               <span
                 data-hud-target="coin"
                 data-testid="hud-gold"
-                className={`flex shrink-0 items-center gap-0.5 rounded px-0.5 text-sm font-black text-[#4A3525] tabular-nums transition-transform duration-200 md:text-base xl:text-[18px] xl:leading-none 2xl:text-xl ${
+                className={`flex shrink-0 items-center gap-0.5 rounded px-0.5 text-xs font-black text-[#4A3525] tabular-nums transition-transform duration-200 sm:text-sm md:text-base xl:text-[18px] xl:leading-none 2xl:text-xl ${
                   coinPopping ? 'scale-110 bg-[#F4C453]/35' : 'scale-100'
                 }`}
                 style={{ transitionTimingFunction: 'var(--ease-overshoot)' }}
@@ -227,13 +227,13 @@ export function CornerHud({
                 <span>{displayedGold}</span>
               </span>
 
-              <span className="h-3 w-px shrink-0 bg-[#7A4E2D]/30 md:h-3.5 2xl:h-4" aria-hidden="true" />
+              <span className="hidden h-3 w-px shrink-0 bg-[#7A4E2D]/30 sm:block md:h-3.5 2xl:h-4" aria-hidden="true" />
 
               {/* Spirit Stone Progress (JuiceFlyOverlay spirit_stone target) */}
               <div
                 data-hud-target="spirit_stone"
                 data-testid="hud-spirit-stone"
-                className={`flex min-w-[44px] flex-col justify-center gap-0.5 rounded px-0.5 transition-transform duration-200 xl:min-w-[68px] 2xl:min-w-[84px] ${
+                className={`flex min-w-0 flex-col justify-center gap-0.5 rounded px-0.5 transition-transform duration-200 sm:min-w-[44px] xl:min-w-[68px] 2xl:min-w-[84px] ${
                   spiritPopping ? 'scale-105 bg-[#5FA88F]/25' : 'scale-100'
                 }`}
                 style={{ transitionTimingFunction: 'var(--ease-overshoot)' }}
@@ -242,7 +242,7 @@ export function CornerHud({
                 <div className="flex items-center justify-between gap-0.5 text-xs leading-none font-black text-[#4A3525] tabular-nums 2xl:text-sm">
                   <span className="flex items-center gap-0.5">
                     <SpiritStoneHudIcon className="h-3.5 w-3.5 shrink-0 2xl:h-4 2xl:w-4" />
-                    <span className="text-sm leading-none md:text-base xl:text-[18px] 2xl:text-xl">
+                    <span className="text-xs leading-none sm:text-sm md:text-base xl:text-[18px] 2xl:text-xl">
                       {formatCompactNumber(displayedScore)}
                     </span>
                   </span>
@@ -258,21 +258,21 @@ export function CornerHud({
                 </div>
               </div>
 
-              <span className="h-3 w-px shrink-0 bg-[#7A4E2D]/30 md:h-3.5 2xl:h-4" aria-hidden="true" />
+              <span className="hidden h-3 w-px shrink-0 bg-[#7A4E2D]/30 sm:block md:h-3.5 2xl:h-4" aria-hidden="true" />
 
-              {/* Fever Shaker Meter */}
+              {/* Fever Shaker Meter (44px touch target when ready; compact readout while charging so 360px HUD never collides) */}
               <button
                 type="button"
                 onClick={() => {
                   if (feverReady) activateFever();
                 }}
                 disabled={!feverReady}
-                className={`craft-focus-ring flex min-h-[36px] min-w-[44px] shrink-0 items-center justify-center gap-0.5 rounded-lg px-1 py-0.5 text-xs font-black tabular-nums transition-transform xl:text-sm 2xl:px-1.5 2xl:text-base ${
+                className={`craft-focus-ring flex shrink-0 items-center justify-center gap-0.5 rounded-lg text-xs font-black tabular-nums transition-transform xl:text-sm 2xl:px-1.5 2xl:text-base ${
                   isFeverActive
-                    ? 'animate-pulse bg-[#D94B38] text-[#FFF8EE]'
+                    ? 'animate-pulse bg-[#D94B38] px-1 py-0.5 text-[#FFF8EE]'
                     : feverReady
-                    ? 'craft-press cursor-pointer bg-[#F4C453] text-[#4A3525] shadow-[0_1.5px_0_#6E4526]'
-                    : 'cursor-default text-[#5C3820]'
+                    ? 'craft-press min-h-[40px] min-w-[44px] cursor-pointer bg-[#F4C453] px-1.5 py-0.5 text-[#4A3525] shadow-[0_1.5px_0_#6E4526]'
+                    : 'cursor-default px-0.5 py-0.5 text-[#5C3820] sm:px-1'
                 }`}
                 title={feverReady ? '點擊開啟狂熱搖搖杯！' : '狂熱雪克條'}
               >
