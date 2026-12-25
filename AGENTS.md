@@ -16,6 +16,9 @@
    - **生圖協作策略（分級使用，禁依賴免費層 429 MCP）**：
      - **少量關鍵場景／主視覺（1–3 張）**：優先採「**網頁版 Gemini ＋ `Downloads` 自動接手流**」——Agent 提供可直接複製的 Prompt、比例與風格參考圖，使用者於網頁版 Gemini 生圖下載至 `C:\Users\User\Downloads\`，Agent 自 `/mnt/c/Users/User/Downloads/` 讀取、目視品檢並轉 `.webp` 接進 `public/assets/`。
      - **多張批次素材（4 張以上）**：改採內建 **`image-generator`（Nano Banana）單張序列生圖**（嚴禁同時併發多支生圖子代理以免觸發 `503`），逐張目視驗收後再放入 `public/assets/`。
+   - **電影級音效／配樂生成規範（ElevenLabs MCP 免費共享佇列限制）**：
+     - 遊戲高潮音效與配樂優先透過已連接的 **`elevenlabs` MCP**（`eleven_text_to_sound_v3`／`eleven_music_v2_5`）生成並轉碼存入 `public/audio/`，禁止回退為乾癟的純 Web Audio 蜂鳴器合成音。
+     - **免費共享佇列（`free_shared`）硬性紀律**：一律指定 `generations_count: 1`、**嚴格單條序列生成（每次只跑 1 條）**，必須等 `creative_get_flow_run_status` 回傳 `all_completed: true` 才啟動下一條；嚴禁併發多條或使用預設 4 takes；若遇 `free_shared` 暫時忙碌，絕不在同回合連撞，間隔 `>= 15s` 再續跑。
 
 ## 主架構
 - 完整世界觀與系統藍圖見 `docs/ARCHITECTURE.md`（母文件：GitHub Issue #9）。
