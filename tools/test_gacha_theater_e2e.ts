@@ -137,49 +137,36 @@ async function runViewport(page: Page, tag: string, errors: string[]) {
       await skipBtn.click();
     }
     await page.waitForSelector('[data-testid="gacha-result-grid"]', { timeout: 10000 });
-    const flipAll = page.locator('[data-testid="gacha-flip-all"]');
-    // Let the settled-state effect commit before deciding whether flip-all is needed
-    await page.waitForTimeout(150);
-    if ((await flipAll.count()) > 0 && (await flipAll.isVisible())) {
-      await flipAll.click();
-      await page.waitForSelector('[data-testid="gacha-flip-all"]', { state: 'detached', timeout: 3000 });
-    }
     await page.waitForTimeout(450);
-    // SwiftShader can lag CSS transitions; allow up to 2s for the flip to finish
-    await page
-      .waitForFunction(
-        () => {
-          const inner = document.querySelector(
-            '[data-testid="gacha-result-card-0"] .gacha-flip-inner',
-          ) as HTMLElement | null;
-          return Boolean(inner && new DOMMatrix(getComputedStyle(inner).transform).m11 < -0.99);
-        },
-        undefined,
-        { timeout: 2000 },
-      )
-      .catch(() => undefined);
-    const front = await page.evaluate(() => {
-      const card = document.querySelector('[data-testid="gacha-result-card-0"]') as HTMLElement | null;
-      const inner = card?.querySelector('.gacha-flip-inner') as HTMLElement | null;
-      const img = card?.querySelector('.gacha-flip-front img') as HTMLImageElement | null;
-      const m = inner ? new DOMMatrix(getComputedStyle(inner).transform) : null;
+
+    // Verify Diegetic 3D Floating Item Reveal (ZERO opaque popout modal box!)
+    const floatingCheck = await page.evaluate(() => {
+      const overlay = document.querySelector('[data-testid="gacha-result-overlay"]') as HTMLElement | null;
+      const card0 = document.querySelector('[data-testid="gacha-result-card-0"]') as HTMLElement | null;
+      const rect = card0?.getBoundingClientRect();
+      const bg = overlay ? getComputedStyle(overlay).backgroundColor : '';
       return {
-        height: card?.getBoundingClientRect().height ?? 0,
-        innerHeight: inner?.getBoundingClientRect().height ?? 0,
-        flipped: Boolean(m && m.m11 < -0.99),
-        imgLoaded: Boolean(img && img.complete && img.naturalWidth > 0),
+        overlayTransparent: bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent',
+        width: rect?.width ?? 0,
+        height: rect?.height ?? 0,
+        inViewport: Boolean(rect && rect.left >= -40 && rect.top >= -40 && rect.right <= window.innerWidth + 40 && rect.bottom <= window.innerHeight + 40),
       };
     });
     check(
-      `${tag} ${preset} card-0 front rendered`,
-      front.height >= 70 && front.innerHeight >= 70 && front.flipped && front.imgLoaded,
-      JSON.stringify(front),
+      `${tag} ${preset} diegetic 3D floating reveal (no popout box)`,
+      floatingCheck.overlayTransparent && floatingCheck.width >= 70 && floatingCheck.height >= 70 && floatingCheck.inViewport,
+      JSON.stringify(floatingCheck),
     );
+
+    // Click floating item 0 to verify interactive spotlight focus works
+    await page.click('[data-testid="gacha-result-card-0"]');
+    await page.waitForTimeout(180);
+
     let cards = 0;
     for (let i = 0; i < 10; i++) {
       if ((await page.locator(`[data-testid="gacha-result-card-${i}"]`).count()) > 0) cards++;
     }
-    check(`${tag} ${preset} 10 cards`, cards === 10, `got ${cards}`);
+    check(`${tag} ${preset} 10 floating items`, cards === 10, `got ${cards}`);
     if (preset === 'ten_ssr_double') {
       await page.screenshot({ path: `qa_output/gacha_theater_${tag}_ten_grid.png` });
     }

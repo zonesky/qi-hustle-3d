@@ -6,9 +6,57 @@ interface ActiveAudioNode {
   stop: () => void;
 }
 
+/**
+ * Cinema Studio SFX Stems (ElevenLabs Sound Effects v2 / Foley drops).
+ * Drop generated .mp3/.webm files into `public/audio/sfx/gacha/` and add the filename here
+ * for automatic zero-code studio mastering playback through the Cinema Mix Bus.
+ */
+export type CinemaStemId =
+  | 'ratchet'
+  | 'launch_boom'
+  | 'comet_whoosh'
+  | 'pond_impact'
+  | 'tension_riser'
+  | 'thunder_smash'
+  | 'ssr_fanfare'
+  | 'orb_crack';
+
+const STUDIO_STEM_FILES: Partial<Record<CinemaStemId, string>> = {
+  // Populate as ElevenLabs Sound Effects v2 stems are added to public/audio/sfx/gacha/
+  // e.g. ratchet: '/audio/sfx/gacha/gacha_ratchet.mp3',
+};
+
+/**
+ * Existing real recorded project SFX samples layered through our Cinema Reverb + Compressor bus
+ * so the theater NEVER sounds like dry raw oscillators even before custom studio stems are added.
+ */
+const BUILTIN_SAMPLE_PATHS = {
+  crank: '/audio/sfx/sfx_gacha_crank.mp3',
+  whoosh: '/audio/sfx/sfx_sword_whoosh.mp3',
+  crack: '/audio/sfx/sfx_ice_crack.mp3',
+  thunder: '/audio/sfx/sfx_thunder_zap.mp3',
+  ssr: '/audio/sfx/sfx_gacha_ssr.mp3',
+  coins: '/audio/sfx/sfx_coin_cascade.mp3',
+  chime: '/audio/sfx/sfx_store_chime.mp3',
+  gasp: '/audio/sfx/sfx_char_gasp.mp3',
+  joker: '/audio/sfx/sfx_joker_trigger.mp3',
+  shaker: '/audio/sfx/sfx_shaker_shake.mp3',
+} as const;
+
+type BuiltinSampleKey = keyof typeof BUILTIN_SAMPLE_PATHS;
+
 class GachaSfxEngine {
   private activeNodes = new Set<ActiveAudioNode>();
   private activeTimers = new Set<number>();
+
+  // Master Cinema Bus (Compressor + Stereo Hall Reverb Send)
+  private busCtx: AudioContext | null = null;
+  private dryBus: GainNode | null = null;
+  private wetBus: GainNode | null = null;
+
+  // Decoded AudioBuffer cache for real recorded samples & studio stems
+  private sampleCache = new Map<string, AudioBuffer>();
+  private loadingUrls = new Set<string>();
 
   private canPlay(): boolean {
     const s = audioManager.getSettings();
@@ -18,29 +66,86 @@ class GachaSfxEngine {
   }
 
   private getVolumeScale(): number {
-    return Math.max(0, Math.min(1, audioManager.getSettings().sfxVolume)) * 0.35;
+    return Math.max(0, Math.min(1, audioManager.getSettings().sfxVolume)) * 0.65;
   }
 
-  private trackOsc(osc: OscillatorNode, gain: GainNode, stopAt: number): void {
-    const handle: ActiveAudioNode = {
-      stop: () => {
-        try {
-          gain.gain.cancelScheduledValues(0);
-          gain.gain.setValueAtTime(0.0001, gain.context.currentTime);
-          osc.stop();
-        } catch {
-          // Already stopped
-        }
-      },
-    };
-    this.activeNodes.add(handle);
-    osc.onended = () => {
-      this.activeNodes.delete(handle);
-    };
-    osc.stop(stopAt);
+  /**
+   * Builds a lush stereo concert-hall impulse response + DynamicsCompressor glue bus.
+   */
+  private ensureCinemaBus(ctx: AudioContext): { dry: GainNode; wet: GainNode } {
+    if (this.busCtx === ctx && this.dryBus && this.wetBus) {
+      return { dry: this.dryBus, wet: this.wetBus };
+    }
+
+    const compressor = ctx.createDynamicsCompressor();
+    compressor.threshold.setValueAtTime(-14, ctx.currentTime);
+    compressor.knee.setValueAtTime(18, ctx.currentTime);
+    compressor.ratio.setValueAtTime(4.5, ctx.currentTime);
+    compressor.attack.setValueAtTime(0.006, ctx.currentTime);
+    compressor.release.setValueAtTime(0.18, ctx.currentTime);
+    compressor.connect(ctx.destination);
+
+    const dry = ctx.createGain();
+    dry.gain.value = 0.92;
+    dry.connect(compressor);
+
+    const wet = ctx.createGain();
+    wet.gain.value = 0.42;
+
+    // Procedural stereo hall reverb IR (1.85s warm tail, low-pass damped for cinematic depth)
+    const irLen = Math.floor(ctx.sampleRate * 1.85);
+    const irBuf = ctx.createBuffer(2, irLen, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = irBuf.getChannelData(ch);
+      let lp = 0;
+      for (let i = 0; i < irLen; i++) {
+        const decay = Math.pow(1 - i / irLen, 2.75);
+        const raw = (Math.random() * 2 - 1) * decay;
+        lp = lp * 0.72 + raw * 0.28;
+        data[i] = lp;
+      }
+    }
+    const convolver = ctx.createConvolver();
+    convolver.buffer = irBuf;
+    wet.connect(convolver);
+    convolver.connect(compressor);
+
+    this.busCtx = ctx;
+    this.dryBus = dry;
+    this.wetBus = wet;
+    return { dry, wet };
   }
 
-  private trackBuffer(src: AudioBufferSourceNode, gain: GainNode): void {
+  private async preloadUrl(url: string): Promise<void> {
+    if (this.sampleCache.has(url) || this.loadingUrls.has(url)) return;
+    if (typeof fetch === 'undefined') return;
+    const ctx = getOrCreateAudioContext();
+    if (!ctx) return;
+
+    this.loadingUrls.add(url);
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const arr = await res.arrayBuffer();
+      const decoded = await ctx.decodeAudioData(arr.slice(0));
+      this.sampleCache.set(url, decoded);
+    } catch {
+      // Graceful fallback to layered synthesis
+    } finally {
+      this.loadingUrls.delete(url);
+    }
+  }
+
+  private preloadAllSamples(): void {
+    for (const url of Object.values(BUILTIN_SAMPLE_PATHS)) {
+      void this.preloadUrl(url);
+    }
+    for (const url of Object.values(STUDIO_STEM_FILES)) {
+      if (url) void this.preloadUrl(url);
+    }
+  }
+
+  private trackSource(src: AudioScheduledSourceNode, gain: GainNode): void {
     const handle: ActiveAudioNode = {
       stop: () => {
         try {
@@ -58,54 +163,140 @@ class GachaSfxEngine {
     };
   }
 
-  private playTone(
+  private playDecodedSample(
+    url: string,
+    opts: {
+      gain?: number;
+      rate?: number;
+      delay?: number;
+      wetSend?: number;
+      lowpassHz?: number;
+    } = {},
+  ): boolean {
+    if (!this.canPlay()) return false;
+    const ctx = getOrCreateAudioContext();
+    if (!ctx || ctx.state !== 'running') return false;
+    const buf = this.sampleCache.get(url);
+    if (!buf) return false;
+
+    const bus = this.ensureCinemaBus(ctx);
+    const now = ctx.currentTime + (opts.delay ?? 0);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.setValueAtTime(opts.rate ?? 1.0, now);
+
+    const gainNode = ctx.createGain();
+    const peak = (opts.gain ?? 0.85) * this.getVolumeScale();
+    gainNode.gain.setValueAtTime(Math.max(0.0001, peak), now);
+
+    let chainEnd: AudioNode = src;
+    if (opts.lowpassHz) {
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(opts.lowpassHz, now);
+      chainEnd.connect(lp);
+      chainEnd = lp;
+    }
+    chainEnd.connect(gainNode);
+    gainNode.connect(bus.dry);
+
+    if ((opts.wetSend ?? 0.45) > 0.01) {
+      const send = ctx.createGain();
+      send.gain.value = opts.wetSend ?? 0.45;
+      gainNode.connect(send);
+      send.connect(bus.wet);
+    }
+
+    this.trackSource(src, gainNode);
+    src.start(now);
+    return true;
+  }
+
+  private playStudioStem(stem: CinemaStemId, gain = 1.0, rate = 1.0, delay = 0): boolean {
+    const url = STUDIO_STEM_FILES[stem];
+    if (!url) return false;
+    return this.playDecodedSample(url, { gain, rate, delay, wetSend: 0.3 });
+  }
+
+  private playBuiltin(
+    key: BuiltinSampleKey,
+    opts: { gain?: number; rate?: number; delay?: number; wetSend?: number; lowpassHz?: number } = {},
+  ): boolean {
+    return this.playDecodedSample(BUILTIN_SAMPLE_PATHS[key], opts);
+  }
+
+  /**
+   * Sculpted Sub-Bass Cinema Impact / Resonance (routed through Cinema Reverb & Compressor).
+   */
+  private playCinemaTone(
     freqStart: number,
     freqEnd: number,
     duration: number,
     type: OscillatorType,
     gainPeak: number,
     delay = 0,
+    wetSend = 0.5,
   ): void {
     if (!this.canPlay()) return;
     const ctx = getOrCreateAudioContext();
     if (!ctx || ctx.state !== 'running') return;
+    const bus = this.ensureCinemaBus(ctx);
 
     const now = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(Math.max(320, freqStart * 3.2), now);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(180, freqEnd * 1.4), now + duration);
 
+    const gain = ctx.createGain();
     osc.type = type;
-    osc.frequency.setValueAtTime(Math.max(20, freqStart), now);
-    osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + duration);
+    osc.frequency.setValueAtTime(Math.max(24, freqStart), now);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(24, freqEnd), now + duration);
 
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(gainPeak, now + 0.015);
+    gain.gain.linearRampToValueAtTime(Math.max(0.0001, gainPeak), now + 0.018);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
-    osc.connect(gain);
-    gain.connect(ctx.destination);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(bus.dry);
+    if (wetSend > 0.01) {
+      const send = ctx.createGain();
+      send.gain.value = wetSend;
+      gain.connect(send);
+      send.connect(bus.wet);
+    }
+
+    this.trackSource(osc, gain);
     osc.start(now);
-    this.trackOsc(osc, gain, now + duration + 0.03);
+    osc.stop(now + duration + 0.04);
   }
 
-  private playNoise(
+  /**
+   * Filtered Atmospheric Whoosh / Shimmer Noise routed through Cinema Reverb.
+   */
+  private playCinemaNoise(
     duration: number,
-    filterFreqStart: number,
-    filterFreqEnd: number,
+    freqStart: number,
+    freqEnd: number,
     gainPeak: number,
     filterType: BiquadFilterType = 'bandpass',
     delay = 0,
+    wetSend = 0.55,
   ): void {
     if (!this.canPlay()) return;
     const ctx = getOrCreateAudioContext();
     if (!ctx || ctx.state !== 'running') return;
+    const bus = this.ensureCinemaBus(ctx);
 
     const sampleRate = ctx.sampleRate;
     const length = Math.max(1, Math.floor(sampleRate * duration));
     const buffer = ctx.createBuffer(1, length, sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < length; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (length * 0.55));
+      const env = Math.sin((i / length) * Math.PI);
+      data[i] = (Math.random() * 2 - 1) * env;
     }
 
     const now = ctx.currentTime + delay;
@@ -114,22 +305,31 @@ class GachaSfxEngine {
 
     const filter = ctx.createBiquadFilter();
     filter.type = filterType;
-    filter.frequency.setValueAtTime(filterFreqStart, now);
-    filter.frequency.exponentialRampToValueAtTime(Math.max(40, filterFreqEnd), now + duration);
+    filter.Q.value = 1.8;
+    filter.frequency.setValueAtTime(freqStart, now);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + duration);
 
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(gainPeak, now);
+    gain.gain.setValueAtTime(Math.max(0.0001, gainPeak), now);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
-    this.trackBuffer(src, gain);
+    gain.connect(bus.dry);
+    if (wetSend > 0.01) {
+      const send = ctx.createGain();
+      send.gain.value = wetSend;
+      gain.connect(send);
+      send.connect(bus.wet);
+    }
+
+    this.trackSource(src, gain);
     src.start(now);
   }
 
   beginTheater(): void {
     void resumeAudioContext();
+    this.preloadAllSamples();
     audioManager.duckBgm(true);
   }
 
@@ -138,156 +338,191 @@ class GachaSfxEngine {
     audioManager.duckBgm(false);
   }
 
-  playCrank(): void {
-    audioManager.playSfx('sfx_gacha_crank');
-    audioManager.triggerHaptic(22);
-  }
-
-  playChase(count: number): void {
-    const vol = this.getVolumeScale();
-    if (vol <= 0 || !this.canPlay()) return;
-    // Wind whoosh down the alley
-    this.playNoise(count > 1 ? 1.15 : 0.75, 420, 1450, vol * 0.45, 'bandpass', 0);
-    // Rhythmic wooden footstep taps
-    const steps = count > 1 ? 7 : 5;
-    for (let i = 0; i < steps; i++) {
-      this.playTone(175 + (i % 2) * 35, 95, 0.06, 'triangle', vol * 0.35, i * 0.14);
-    }
-  }
-
-  playPondSplash(): void {
-    const vol = this.getVolumeScale();
-    if (vol <= 0 || !this.canPlay()) return;
-    this.playNoise(0.32, 1100, 320, vol * 0.55, 'lowpass', 0);
-    this.playTone(320, 140, 0.18, 'sine', vol * 0.4, 0.02);
-  }
-
-  playPillarPop(rarity: Rarity, index: number): void {
-    const vol = this.getVolumeScale();
-    if (vol <= 0 || !this.canPlay()) return;
-    const baseFreq =
-      rarity === 'SSR' ? 660 : rarity === 'SR' ? 540 : rarity === 'R' ? 440 : 350;
-    const pitch = baseFreq + index * 24;
-    this.playTone(pitch, pitch * 1.45, 0.16, 'sine', vol * 0.55, 0);
-    if (rarity === 'SR' || rarity === 'SSR') {
-      this.playTone(pitch * 1.5, pitch * 2.0, 0.22, 'triangle', vol * 0.35, 0.04);
-    }
-  }
-
-  playCameoGasp(): void {
-    audioManager.playSfx('sfx_char_gasp');
-  }
-
-  playTensionRiser(): void {
-    const vol = this.getVolumeScale();
-    if (vol <= 0 || !this.canPlay()) return;
-    this.playTone(110, 440, 0.65, 'sawtooth', vol * 0.25, 0);
-    this.playNoise(0.65, 300, 2200, vol * 0.3, 'bandpass', 0);
-  }
-
-  playHitstopVacuum(): void {
-    const vol = this.getVolumeScale();
-    if (vol <= 0 || !this.canPlay()) return;
-    this.playTone(1680, 980, 0.12, 'sine', vol * 0.4, 0);
-  }
-
-  playThunderFakeoutSmash(): void {
-    audioManager.playSfx('sfx_thunder_zap');
-    audioManager.playSfx('sfx_gacha_ssr');
-    audioManager.triggerHaptic(55);
-    const vol = this.getVolumeScale();
-    if (vol <= 0 || !this.canPlay()) return;
-    // Sub-bass impact + temple bell resonance
-    this.playTone(92, 36, 0.45, 'sine', vol * 0.85, 0);
-    this.playTone(587.3, 587.3, 0.75, 'triangle', vol * 0.45, 0.05);
-    this.playTone(1174.6, 1174.6, 0.65, 'sine', vol * 0.3, 0.06);
-  }
-
-  playDirectSsrFanfare(): void {
-    audioManager.playSfx('sfx_gacha_ssr');
-    audioManager.playSfx('sfx_coin_cascade');
-    audioManager.triggerHaptic(40);
-  }
-
-  playSrChord(): void {
-    const vol = this.getVolumeScale();
-    if (vol <= 0 || !this.canPlay()) return;
-    this.playTone(440, 440, 0.35, 'triangle', vol * 0.45, 0);
-    this.playTone(554.37, 554.37, 0.35, 'triangle', vol * 0.4, 0.05);
-    this.playTone(659.25, 659.25, 0.45, 'sine', vol * 0.45, 0.1);
-  }
-
-  playCommonChime(): void {
-    const vol = this.getVolumeScale();
-    if (vol <= 0 || !this.canPlay()) return;
-    this.playTone(523.25, 659.25, 0.18, 'triangle', vol * 0.45, 0);
-    this.playTone(783.99, 783.99, 0.25, 'sine', vol * 0.4, 0.09);
-  }
-
-  playSwarmRush(): void {
-    const vol = this.getVolumeScale();
-    if (vol <= 0 || !this.canPlay()) return;
-    this.playNoise(0.36, 500, 2600, vol * 0.5, 'bandpass', 0);
-    this.playTone(260, 720, 0.3, 'sine', vol * 0.4, 0);
-  }
-
   playRatchetTick(charge: number): void {
     audioManager.triggerHaptic(10);
+    const c = Math.max(0, Math.min(1, charge));
+    if (this.playStudioStem('ratchet', 0.85, 0.9 + c * 0.35)) return;
+    // Layer real mechanical crank click pitched upward with tension + metallic resonance
+    this.playBuiltin('crank', { gain: 0.42 + c * 0.25, rate: 1.25 + c * 0.55, wetSend: 0.25 });
     const vol = this.getVolumeScale();
-    if (vol <= 0 || !this.canPlay()) return;
-    const base = 320 + Math.max(0, Math.min(1, charge)) * 420;
-    this.playTone(base, base * 1.18, 0.055, 'triangle', vol * 0.48, 0);
-    this.playNoise(0.035, 1600, 3400, vol * 0.25, 'highpass', 0);
+    this.playCinemaTone(110 + c * 110, 72 + c * 60, 0.11, 'sine', vol * 0.32, 0, 0.2);
   }
 
   playSpringBounce(): void {
     audioManager.triggerHaptic(14);
+    this.playBuiltin('shaker', { gain: 0.45, rate: 0.82, wetSend: 0.3 });
     const vol = this.getVolumeScale();
-    if (vol <= 0 || !this.canPlay()) return;
-    this.playTone(340, 190, 0.14, 'sine', vol * 0.42, 0);
-    this.playTone(210, 290, 0.12, 'triangle', vol * 0.3, 0.09);
+    this.playCinemaTone(240, 130, 0.18, 'triangle', vol * 0.28, 0, 0.25);
+  }
+
+  playCrank(): void {
+    audioManager.triggerHaptic(24);
+    if (!this.playBuiltin('crank', { gain: 0.95, rate: 0.92, wetSend: 0.35 })) {
+      audioManager.playSfx('sfx_gacha_crank');
+    }
   }
 
   playLaunchBurst(): void {
-    audioManager.playSfx('sfx_sword_whoosh');
-    audioManager.triggerHaptic(32);
+    audioManager.triggerHaptic(36);
+    if (this.playStudioStem('launch_boom', 1.0)) return;
+    // Layered sword whoosh + deep sub-bass cinema cannon drop + ascending air rush
+    this.playBuiltin('whoosh', { gain: 0.95, rate: 0.82, wetSend: 0.65 });
+    this.playBuiltin('whoosh', { gain: 0.55, rate: 1.35, delay: 0.06, wetSend: 0.75 });
     const vol = this.getVolumeScale();
-    if (vol <= 0 || !this.canPlay()) return;
-    this.playTone(130, 56, 0.32, 'sine', vol * 0.72, 0);
-    this.playNoise(0.45, 420, 3200, vol * 0.58, 'bandpass', 0.03);
-    this.playTone(380, 980, 0.42, 'triangle', vol * 0.38, 0.04);
+    this.playCinemaTone(115, 38, 0.48, 'sine', vol * 0.78, 0, 0.35);
+    this.playCinemaNoise(0.65, 320, 2600, vol * 0.42, 'bandpass', 0.03, 0.7);
+  }
+
+  playChase(count: number): void {
+    if (this.playStudioStem('comet_whoosh', 0.92)) return;
+    // Celestial night-sky wind sweep + layered shimmer whooshes
+    this.playBuiltin('whoosh', { gain: 0.72, rate: 0.68, delay: 0.05, wetSend: 0.8 });
+    if (count > 1) {
+      this.playBuiltin('whoosh', { gain: 0.52, rate: 0.95, delay: 0.32, wetSend: 0.85 });
+      this.playBuiltin('chime', { gain: 0.38, rate: 1.15, delay: 0.55, wetSend: 0.9 });
+    }
+    const vol = this.getVolumeScale();
+    this.playCinemaNoise(count > 1 ? 1.5 : 1.1, 280, 1850, vol * 0.32, 'bandpass', 0, 0.85);
   }
 
   playCometShift(rarity: Rarity): void {
-    audioManager.triggerHaptic(rarity === 'SSR' ? 35 : 18);
+    audioManager.triggerHaptic(rarity === 'SSR' ? 38 : 20);
     const vol = this.getVolumeScale();
-    if (vol <= 0 || !this.canPlay()) return;
     if (rarity === 'SSR') {
-      this.playTone(523.25, 1046.5, 0.55, 'triangle', vol * 0.55, 0);
-      this.playTone(659.25, 1318.5, 0.55, 'sine', vol * 0.45, 0.04);
-      this.playTone(783.99, 1567.98, 0.65, 'sine', vol * 0.45, 0.09);
+      this.playBuiltin('joker', { gain: 0.82, rate: 1.05, wetSend: 0.85 });
+      this.playBuiltin('chime', { gain: 0.75, rate: 1.18, delay: 0.06, wetSend: 0.95 });
+      // Lush D-major pentatonic cinema shimmer chord
+      [293.66, 440, 587.33, 739.99, 880].forEach((f, idx) => {
+        this.playCinemaTone(f, f * 1.005, 0.95, 'triangle', vol * 0.24, idx * 0.035, 0.9);
+      });
     } else if (rarity === 'SR') {
-      this.playTone(440, 880, 0.42, 'triangle', vol * 0.45, 0);
-      this.playTone(554.37, 1108.73, 0.45, 'sine', vol * 0.38, 0.06);
+      this.playBuiltin('chime', { gain: 0.65, rate: 0.96, wetSend: 0.85 });
+      [329.63, 493.88, 659.25].forEach((f, idx) => {
+        this.playCinemaTone(f, f, 0.65, 'triangle', vol * 0.2, idx * 0.04, 0.8);
+      });
     } else {
-      this.playTone(392, 587.33, 0.3, 'sine', vol * 0.32, 0);
+      this.playBuiltin('chime', { gain: 0.42, rate: 0.88, wetSend: 0.7 });
+    }
+  }
+
+  playPondSplash(): void {
+    if (this.playStudioStem('pond_impact', 0.95)) return;
+    // Deep water impact boom + crystalline water scatter
+    this.playBuiltin('whoosh', { gain: 0.68, rate: 0.52, lowpassHz: 900, wetSend: 0.75 });
+    const vol = this.getVolumeScale();
+    this.playCinemaTone(98, 42, 0.42, 'sine', vol * 0.68, 0, 0.45);
+    this.playCinemaNoise(0.55, 1400, 260, vol * 0.46, 'lowpass', 0.02, 0.8);
+  }
+
+  playPillarPop(rarity: Rarity, index: number): void {
+    const pentatonicRates = [0.84, 0.94, 1.0, 1.12, 1.26, 1.33, 1.49, 1.68, 1.78, 2.0];
+    const rate = pentatonicRates[index % pentatonicRates.length];
+    if (rarity === 'SSR') {
+      this.playBuiltin('chime', { gain: 0.72, rate: rate * 1.06, wetSend: 0.9 });
+      this.playBuiltin('coins', { gain: 0.48, rate: 1.1, delay: 0.03, wetSend: 0.8 });
+    } else if (rarity === 'SR') {
+      this.playBuiltin('chime', { gain: 0.58, rate, wetSend: 0.85 });
+    } else {
+      this.playBuiltin('chime', { gain: 0.34, rate: rate * 0.85, lowpassHz: 2400, wetSend: 0.7 });
+    }
+  }
+
+  playCameoGasp(): void {
+    if (!this.playBuiltin('gasp', { gain: 0.9, rate: 1.0, wetSend: 0.3 })) {
+      audioManager.playSfx('sfx_char_gasp');
+    }
+  }
+
+  playTensionRiser(): void {
+    if (this.playStudioStem('tension_riser', 1.0)) return;
+    // Cinematic slow-mo heartbeat sub-drop + ice-cracking tension + rising filtered swell
+    this.playBuiltin('crack', { gain: 0.68, rate: 0.78, delay: 0.25, wetSend: 0.8 });
+    this.playBuiltin('crack', { gain: 0.82, rate: 1.08, delay: 0.82, wetSend: 0.85 });
+    const vol = this.getVolumeScale();
+    this.playCinemaTone(64, 52, 0.32, 'sine', vol * 0.65, 0.05, 0.4);
+    this.playCinemaTone(68, 54, 0.32, 'sine', vol * 0.72, 0.58, 0.4);
+    this.playCinemaTone(76, 320, 1.35, 'sawtooth', vol * 0.16, 0.12, 0.85);
+    this.playCinemaNoise(1.35, 220, 2800, vol * 0.36, 'bandpass', 0.15, 0.9);
+  }
+
+  playHitstopVacuum(): void {
+    // Crisp high-tension silence-suck right before thunder strike
+    this.playBuiltin('crack', { gain: 0.95, rate: 1.45, wetSend: 0.2 });
+    const vol = this.getVolumeScale();
+    this.playCinemaTone(1850, 420, 0.15, 'sine', vol * 0.32, 0, 0.15);
+  }
+
+  playThunderFakeoutSmash(): void {
+    audioManager.triggerHaptic(60);
+    if (this.playStudioStem('thunder_smash', 1.0)) {
+      this.playStudioStem('ssr_fanfare', 0.95, 1.0, 0.18);
+      return;
+    }
+    // Massive layered cinema impact: thunder + SSR fanfare + coin shimmer + deep 36Hz sub-bass drop + temple bell
+    if (!this.playBuiltin('thunder', { gain: 1.0, rate: 0.88, wetSend: 0.8 })) {
+      audioManager.playSfx('sfx_thunder_zap');
+    }
+    if (!this.playBuiltin('ssr', { gain: 1.0, rate: 1.0, delay: 0.08, wetSend: 0.85 })) {
+      audioManager.playSfx('sfx_gacha_ssr');
+    }
+    this.playBuiltin('coins', { gain: 0.62, rate: 1.0, delay: 0.22, wetSend: 0.9 });
+    const vol = this.getVolumeScale();
+    this.playCinemaTone(96, 34, 0.75, 'sine', vol * 0.95, 0, 0.45);
+    this.playCinemaTone(587.33, 587.33, 1.35, 'triangle', vol * 0.35, 0.06, 0.95);
+    this.playCinemaTone(880.0, 880.0, 1.25, 'sine', vol * 0.26, 0.09, 0.95);
+  }
+
+  playDirectSsrFanfare(): void {
+    audioManager.triggerHaptic(45);
+    if (this.playStudioStem('ssr_fanfare', 1.0)) return;
+    if (!this.playBuiltin('ssr', { gain: 1.0, rate: 1.0, wetSend: 0.85 })) {
+      audioManager.playSfx('sfx_gacha_ssr');
+    }
+    this.playBuiltin('coins', { gain: 0.68, rate: 1.04, delay: 0.15, wetSend: 0.85 });
+    const vol = this.getVolumeScale();
+    this.playCinemaTone(110, 44, 0.55, 'sine', vol * 0.72, 0, 0.4);
+  }
+
+  playSrChord(): void {
+    this.playBuiltin('joker', { gain: 0.78, rate: 1.0, wetSend: 0.85 });
+    this.playBuiltin('chime', { gain: 0.72, rate: 1.05, delay: 0.06, wetSend: 0.9 });
+    const vol = this.getVolumeScale();
+    [329.63, 440, 554.37, 659.25].forEach((f, idx) => {
+      this.playCinemaTone(f, f, 0.75, 'triangle', vol * 0.22, idx * 0.04, 0.85);
+    });
+  }
+
+  playCommonChime(): void {
+    this.playBuiltin('chime', { gain: 0.65, rate: 0.96, wetSend: 0.75 });
+  }
+
+  playSwarmRush(): void {
+    this.playBuiltin('whoosh', { gain: 0.85, rate: 1.25, wetSend: 0.7 });
+    const vol = this.getVolumeScale();
+    this.playCinemaNoise(0.42, 460, 3200, vol * 0.42, 'bandpass', 0, 0.75);
+  }
+
+  /** Plays when a floating 3D gacha orb shatters open in midair to reveal the floating cosmetic item! */
+  playOrbCrack(rarity: Rarity): void {
+    audioManager.triggerHaptic(rarity === 'SSR' ? 35 : 14);
+    if (this.playStudioStem('orb_crack', rarity === 'SSR' ? 1.0 : 0.78)) return;
+    this.playBuiltin('crack', { gain: 0.72, rate: rarity === 'SSR' ? 0.92 : 1.15, wetSend: 0.65 });
+    if (rarity === 'SSR') {
+      this.playBuiltin('chime', { gain: 0.82, rate: 1.12, delay: 0.04, wetSend: 0.95 });
+      this.playBuiltin('coins', { gain: 0.55, rate: 1.05, delay: 0.1, wetSend: 0.85 });
+    } else if (rarity === 'SR') {
+      this.playBuiltin('chime', { gain: 0.62, rate: 1.0, delay: 0.04, wetSend: 0.85 });
+    } else {
+      this.playBuiltin('chime', { gain: 0.42, rate: 0.9, delay: 0.03, wetSend: 0.7 });
     }
   }
 
   playCardFlip(rarity: Rarity): void {
-    const vol = this.getVolumeScale();
-    if (vol <= 0 || !this.canPlay()) return;
-    // Crisp paper flick
-    this.playNoise(0.08, 1800, 3200, vol * 0.4, 'highpass', 0);
-    if (rarity === 'SSR') {
-      this.playTone(659.25, 1318.5, 0.28, 'triangle', vol * 0.6, 0.02);
-    } else if (rarity === 'SR') {
-      this.playTone(523.25, 880, 0.2, 'triangle', vol * 0.45, 0.02);
-    } else if (rarity === 'R') {
-      this.playTone(440, 659.25, 0.15, 'sine', vol * 0.38, 0.02);
-    } else {
-      this.playTone(349.23, 440, 0.12, 'sine', vol * 0.3, 0.02);
-    }
+    this.playBuiltin('chime', {
+      gain: rarity === 'SSR' ? 0.68 : 0.44,
+      rate: rarity === 'SSR' ? 1.22 : rarity === 'SR' ? 1.08 : 0.94,
+      wetSend: 0.75,
+    });
   }
 
   stopAll(): void {

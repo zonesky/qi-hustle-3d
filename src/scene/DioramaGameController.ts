@@ -971,6 +971,10 @@ export class DioramaGameController {
     this.gachaTheater?.skip();
   }
 
+  public focusGachaShowcaseSlot(index: number | null): void {
+    this.gachaTheater?.focusShowcaseSlot(index);
+  }
+
   public isGachaTheaterActive(): boolean {
     return this.gachaTheater !== null;
   }
