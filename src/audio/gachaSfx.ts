@@ -21,9 +21,15 @@ export type CinemaStemId =
   | 'ssr_fanfare'
   | 'orb_crack';
 
-const STUDIO_STEM_FILES: Partial<Record<CinemaStemId, string>> = {
-  // Populate as ElevenLabs Sound Effects v2 stems are added to public/audio/sfx/gacha/
-  // e.g. ratchet: '/audio/sfx/gacha/gacha_ratchet.mp3',
+const STUDIO_STEM_FILES: Record<CinemaStemId, string> = {
+  ratchet: '/audio/sfx/gacha/gacha_ratchet.mp3',
+  launch_boom: '/audio/sfx/gacha/gacha_launch_boom.mp3',
+  comet_whoosh: '/audio/sfx/gacha/gacha_comet_whoosh.mp3',
+  pond_impact: '/audio/sfx/gacha/gacha_pond_impact.mp3',
+  tension_riser: '/audio/sfx/gacha/gacha_tension_riser.mp3',
+  thunder_smash: '/audio/sfx/gacha/gacha_thunder_smash.mp3',
+  ssr_fanfare: '/audio/sfx/gacha/gacha_ssr_fanfare.mp3',
+  orb_crack: '/audio/sfx/gacha/gacha_orb_crack.mp3',
 };
 
 /**
@@ -171,6 +177,8 @@ class GachaSfxEngine {
       delay?: number;
       wetSend?: number;
       lowpassHz?: number;
+      offset?: number;
+      duration?: number;
     } = {},
   ): boolean {
     if (!this.canPlay()) return false;
@@ -186,8 +194,12 @@ class GachaSfxEngine {
     src.playbackRate.setValueAtTime(opts.rate ?? 1.0, now);
 
     const gainNode = ctx.createGain();
-    const peak = (opts.gain ?? 0.85) * this.getVolumeScale();
-    gainNode.gain.setValueAtTime(Math.max(0.0001, peak), now);
+    const peak = Math.max(0.0001, (opts.gain ?? 0.95) * this.getVolumeScale());
+    gainNode.gain.setValueAtTime(peak, now);
+    if (opts.duration && opts.duration > 0.05) {
+      gainNode.gain.setValueAtTime(peak, now + opts.duration * 0.72);
+      gainNode.gain.exponentialRampToValueAtTime(0.0001, now + opts.duration);
+    }
 
     let chainEnd: AudioNode = src;
     if (opts.lowpassHz) {
@@ -200,22 +212,41 @@ class GachaSfxEngine {
     chainEnd.connect(gainNode);
     gainNode.connect(bus.dry);
 
-    if ((opts.wetSend ?? 0.45) > 0.01) {
+    if ((opts.wetSend ?? 0.32) > 0.01) {
       const send = ctx.createGain();
-      send.gain.value = opts.wetSend ?? 0.45;
+      send.gain.value = opts.wetSend ?? 0.32;
       gainNode.connect(send);
       send.connect(bus.wet);
     }
 
     this.trackSource(src, gainNode);
-    src.start(now);
+    if (opts.offset !== undefined || opts.duration !== undefined) {
+      const safeOffset = Math.max(0, Math.min(buf.duration - 0.05, opts.offset ?? 0));
+      const safeDur = opts.duration ? Math.min(opts.duration, buf.duration - safeOffset) : undefined;
+      src.start(now, safeOffset, safeDur);
+    } else {
+      src.start(now);
+    }
     return true;
   }
 
-  private playStudioStem(stem: CinemaStemId, gain = 1.0, rate = 1.0, delay = 0): boolean {
+  private playStudioStem(
+    stem: CinemaStemId,
+    gain = 1.15,
+    rate = 1.0,
+    delay = 0,
+    slice?: { offset?: number; duration?: number },
+  ): boolean {
     const url = STUDIO_STEM_FILES[stem];
     if (!url) return false;
-    return this.playDecodedSample(url, { gain, rate, delay, wetSend: 0.3 });
+    return this.playDecodedSample(url, {
+      gain,
+      rate,
+      delay,
+      wetSend: 0.22,
+      offset: slice?.offset,
+      duration: slice?.duration,
+    });
   }
 
   private playBuiltin(
@@ -341,8 +372,11 @@ class GachaSfxEngine {
   playRatchetTick(charge: number): void {
     audioManager.triggerHaptic(10);
     const c = Math.max(0, Math.min(1, charge));
-    if (this.playStudioStem('ratchet', 0.85, 0.9 + c * 0.35)) return;
-    // Layer real mechanical crank click pitched upward with tension + metallic resonance
+    // Crisp mechanical brass ratchet tooth slice advancing with lever pull tension
+    if (this.playStudioStem('ratchet', 1.05, 0.92 + c * 0.28, 0, { offset: c * 0.55, duration: 0.28 })) {
+      return;
+    }
+    // Fallback: layer real mechanical crank click pitched upward with tension
     this.playBuiltin('crank', { gain: 0.42 + c * 0.25, rate: 1.25 + c * 0.55, wetSend: 0.25 });
     const vol = this.getVolumeScale();
     this.playCinemaTone(110 + c * 110, 72 + c * 60, 0.11, 'sine', vol * 0.32, 0, 0.2);
@@ -357,6 +391,7 @@ class GachaSfxEngine {
 
   playCrank(): void {
     audioManager.triggerHaptic(24);
+    if (this.playStudioStem('ratchet', 1.1, 1.05, 0, { offset: 0.35, duration: 0.55 })) return;
     if (!this.playBuiltin('crank', { gain: 0.95, rate: 0.92, wetSend: 0.35 })) {
       audioManager.playSfx('sfx_gacha_crank');
     }
@@ -505,7 +540,15 @@ class GachaSfxEngine {
   /** Plays when a floating 3D gacha orb shatters open in midair to reveal the floating cosmetic item! */
   playOrbCrack(rarity: Rarity): void {
     audioManager.triggerHaptic(rarity === 'SSR' ? 35 : 14);
-    if (this.playStudioStem('orb_crack', rarity === 'SSR' ? 1.0 : 0.78)) return;
+    if (
+      this.playStudioStem(
+        'orb_crack',
+        rarity === 'SSR' ? 1.2 : rarity === 'SR' ? 1.0 : 0.82,
+        rarity === 'SSR' ? 0.96 : rarity === 'SR' ? 1.06 : 1.14,
+      )
+    ) {
+      return;
+    }
     this.playBuiltin('crack', { gain: 0.72, rate: rarity === 'SSR' ? 0.92 : 1.15, wetSend: 0.65 });
     if (rarity === 'SSR') {
       this.playBuiltin('chime', { gain: 0.82, rate: 1.12, delay: 0.04, wetSend: 0.95 });
