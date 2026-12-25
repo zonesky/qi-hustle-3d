@@ -1,4 +1,3 @@
-import { Award, CheckCircle2, Crown, Gift, ScrollText, Sparkles } from 'lucide-react';
 import { audioManager } from '../../audio';
 import {
   COSMETIC_ITEMS_BY_ID,
@@ -9,12 +8,13 @@ import {
 } from '../../data';
 import { computeDisplayRankStats, formatSeasonLabel } from '../../engine';
 import { useGameStore } from '../../store/useGameStore';
+import { CraftIcon, ModalFrame, PaperButton, StampBadge } from '../kit';
 
-const REWARD_KIND_LABELS = {
-  title: '稱號牌',
-  frame: '榜單邊框',
-  cosmetic: '衣櫃部件',
-  slip: '紀念紙籤',
+const REWARD_KIND_META = {
+  title: { symbol: '★', label: '稱號牌', assetKey: 'ui_day_plaque' },
+  frame: { symbol: '▣', label: '榜單邊框', assetKey: 'ui_recipe_scroll' },
+  cosmetic: { symbol: '❖', label: '衣櫃部件', assetKey: 'ui_btn_wardrobe' },
+  slip: { symbol: '◆', label: '紀念紙籤', assetKey: 'ui_stamp_deliver' },
 } as const;
 
 export function LeaderboardSettleModal() {
@@ -35,158 +35,177 @@ export function LeaderboardSettleModal() {
   const displayStats = computeDisplayRankStats(claim.finalRank, claim.totalPlayers);
 
   return (
-    <div
-      data-testid="leaderboard-settle-modal"
-      className="fixed inset-0 z-45 flex items-center justify-center bg-[#362519]/60 p-3 backdrop-blur-[2px] sm:p-5"
-    >
-      <div
-        style={{ maxHeight: 'calc(90dvh / var(--ui-scale))' }}
-        className="ui-modal-scale craft-hinoki-modal craft-washi-surface flex w-full max-w-md flex-col overflow-y-auto p-4 sm:p-6"
-      >
-        {/* Header Badge (Honest Local Notice: 街坊榜結算) */}
-        <div className="flex flex-col items-center border-b-2 border-dashed border-[#4A3525]/30 pb-3 text-center">
-          <span className="inline-flex items-center gap-1 rounded-full border-2 border-[#4A3525] bg-[#FFE0B5] px-3 py-0.5 text-xs font-black">
-            <Crown className="h-3.5 w-3.5 text-[#B86A1E]" />
-            <span>
-              {formatSeasonLabel(claim.seasonId)} · {LEADERBOARD_WORLDVIEW_COPY.monthlySettleBadge}
-            </span>
-          </span>
-          <h2 className="mt-1.5 flex items-center gap-1.5 text-lg font-black sm:text-xl">
-            <ScrollText className="h-5 w-5 text-[#8C522B]" />
-            <span>{LEADERBOARD_WORLDVIEW_COPY.monthlySettleTitle}</span>
-          </h2>
-          <p className="mt-0.5 text-xs font-bold text-[#6E4C32]">
-            {bandPlaque.plaqueName}（{bandPlaque.tierHint}）· 以台北時間結算
-          </p>
+    <ModalFrame
+      id="leaderboard-settle-modal"
+      open={showModal && Boolean(claim)}
+      onClose={dismissLeaderboardSettleModal}
+      closeLabel="收好"
+      title={LEADERBOARD_WORLDVIEW_COPY.monthlySettleTitle}
+      subtitle={`${bandPlaque.plaqueName}（${bandPlaque.tierHint}）· 以台北時間結算`}
+      maxWidthClass="max-w-md"
+      bodyClassName="flex min-h-0 flex-col !overflow-hidden !p-0"
+      headerIcon={
+        <div className="flex h-11 w-11 items-center justify-center rounded-xl border-2 border-[#F3D9B4]/80 bg-[#FFF7E8] p-1 shadow-[0_2px_0_#3A200F]">
+          <CraftIcon assetKey="ui_recipe_scroll" alt="街坊榜結算" className="h-9 w-9" />
         </div>
-
-        {/* Rank & Points Summary */}
-        <div className="mt-3 grid grid-cols-2 gap-2 tabular-nums">
-          <div className="rounded-2xl border-2 border-[#4A3525] bg-[#F5E6D3] p-2.5 text-center">
-            <div className="text-xs font-bold text-[#8C5E35]">街坊榜最終名次</div>
-            <div data-testid="lb-settle-rank" className="mt-0.5 text-xl font-black text-[#4A3525]">
-              第 {claim.finalRank ?? '—'} 名
-            </div>
-            {displayStats !== null && (
-              <div data-testid="lb-settle-beaten" className="text-xs font-bold text-[#6E4C32]">
-                勝過 {displayStats.beatenPercent}% 街坊（前 {displayStats.topPercent}%）
-              </div>
-            )}
-          </div>
-          <div className="rounded-2xl border-2 border-[#4A3525] bg-[#F5E6D3] p-2.5 text-center">
-            <div className="text-xs font-bold text-[#8C5E35]">達成級距</div>
-            <div data-testid="lb-settle-tier" className="mt-0.5 text-xl font-black text-[#B86A1E]">
-              {tierConfig ? tierConfig.label : '再接再厲'}
-            </div>
-            <div className="text-xs font-bold text-[#6E4C32]">
-              {claim.totalPoints.toLocaleString('en-US')} 分 · {claim.runsPlayed} 局
-            </div>
-          </div>
-        </div>
-
-        {/* Reward Tier Explanation & Physical Preview Cards */}
-        <div className="mt-3 rounded-2xl border-2 border-[#4A3525]/35 bg-[#FFF3C4]/65 p-3">
-          <div className="mb-2 flex items-center justify-between text-xs font-black text-[#8C522B]">
-            <span className="flex items-center gap-1">
-              <Gift className="h-4 w-4 shrink-0" />
-              <span>本月零戰力榮譽獎勵</span>
-            </span>
-            {tierConfig && (
-              <span className="rounded-md border border-[#4A3525]/35 bg-[#FFF8EE] px-1.5 py-0.5 text-xs font-bold">
-                條件：{tierConfig.conditionText}
-              </span>
-            )}
-          </div>
-
-          {claim.rewardIds.length > 0 ? (
-            <div className="space-y-2">
-              {claim.rewardIds.map((rid) => {
-                const def = LEADERBOARD_REWARDS_BY_ID[rid];
-                if (!def) return null;
-                const cos = def.cosmeticItemId ? COSMETIC_ITEMS_BY_ID[def.cosmeticItemId] : null;
-                return (
-                  <div
-                    key={rid}
-                    data-testid={`lb-settle-reward-${rid}`}
-                    style={{ borderColor: def.accentHex, backgroundColor: def.bgHex }}
-                    className="flex items-center gap-2.5 rounded-xl border-2 p-2 shadow-[0_2px_0_rgba(74,53,37,0.3)]"
-                  >
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 border-[#4A3525] bg-[#FFF8EE]">
-                      {cos ? (
-                        <img src={cos.assetPath} alt={def.name} className="h-9 w-9 object-contain" />
-                      ) : def.kind === 'title' ? (
-                        <Award className="h-5 w-5 text-[#B86A1E]" />
-                      ) : def.kind === 'frame' ? (
-                        <span
-                          className="h-6 w-6 rounded-md border-[3px]"
-                          style={{ borderColor: def.accentHex, backgroundColor: def.bgHex }}
-                        />
-                      ) : (
-                        <Sparkles className="h-5 w-5 text-[#8C522B]" />
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate text-sm font-black text-[#4A3525]">
-                          {def.name}
-                        </span>
-                        <span className="shrink-0 rounded-md border border-[#4A3525]/35 bg-[#FFF8EE] px-1.5 py-0.5 text-xs font-bold text-[#6E4C32]">
-                          {REWARD_KIND_LABELS[def.kind]}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 text-xs font-bold leading-snug text-[#6E4C32]">
-                        {def.description}
-                      </p>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <p className="text-xs font-bold text-[#6E4C32]">
-              上季完成局數未滿 3 局，新賽季多開張幾局就能拿紀念紙籤喔！
-            </p>
-          )}
-        </div>
-
-        {/* Action Buttons */}
-        <div className="mt-4 flex flex-col gap-2">
+      }
+      footer={
+        <div className="flex flex-col gap-2">
           {claim.rewardIds.length > 0 && !isClaimed ? (
-            <button
-              type="button"
+            <PaperButton
+              size="lg"
+              variant="gold"
+              silent
               data-testid="lb-claim-reward-btn"
               onClick={() => {
                 audioManager.playSfx('sfx_coin_cascade');
                 claimLeaderboardReward(claim.seasonId);
               }}
-              className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-2xl border-2 border-[#4A3525] bg-[#F4B942] py-3 text-base font-black text-[#4A3525] shadow-[0_4px_0_#4A3525] transition-transform hover:scale-[1.01] active:translate-y-0.5"
+              className="w-full"
             >
-              <Gift className="h-5 w-5" />
-              <span>收進衣櫃與榮譽牆</span>
-            </button>
+              <CraftIcon assetKey="ui_btn_wardrobe" alt="領取獎勵" className="h-5 w-5" />
+              <span>★ 收進衣櫃與榮譽牆</span>
+            </PaperButton>
           ) : (
             <div
               data-testid="lb-claimed-badge"
-              className="flex items-center justify-center gap-1.5 rounded-2xl border-2 border-[#4E8A56] bg-[#E9F5E3] py-2 text-sm font-black text-[#3B6E41]"
+              className="craft-text-label flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border-2 border-[#366C59] bg-[#DCEEE6] px-3 py-2 text-[#2F6150]"
             >
-              <CheckCircle2 className="h-4 w-4" />
+              <span aria-hidden="true">✓</span>
               <span>已妥善收進衣櫃與榮譽牆</span>
             </div>
           )}
 
-          <button
-            type="button"
+          <PaperButton
+            size="md"
+            variant="washi"
             data-testid="lb-settle-close-btn"
-            onClick={() => {
-              audioManager.playSfx('sfx_ui_click');
-              dismissLeaderboardSettleModal();
-            }}
-            className="w-full cursor-pointer rounded-2xl border-2 border-[#4A3525] bg-[#F5E6D3] py-2.5 text-sm font-black text-[#4A3525] shadow-[0_3px_0_#4A3525] transition-transform hover:scale-[1.01] active:translate-y-0.5"
+            onClick={() => dismissLeaderboardSettleModal()}
+            className="w-full"
           >
             收好結算紙籤
-          </button>
+          </PaperButton>
+        </div>
+      }
+    >
+      <div
+        data-testid="leaderboard-settle-modal"
+        className="flex min-h-0 flex-1 flex-col overflow-hidden"
+      >
+        <div className="flex-1 space-y-3.5 overflow-y-auto p-4 sm:p-5">
+          {/* Season Settlement Notice Stamp */}
+          <div className="flex justify-center">
+            <StampBadge tone="gold" className="px-3 py-1 text-sm tabular-nums">
+              <CraftIcon assetKey="ui_day_plaque" alt="街坊榜" className="h-4 w-4" />
+              <span>
+                ★ {formatSeasonLabel(claim.seasonId)} ·{' '}
+                {LEADERBOARD_WORLDVIEW_COPY.monthlySettleBadge}
+              </span>
+            </StampBadge>
+          </div>
+
+          {/* Rank & Points Wooden Plaques */}
+          <div className="grid grid-cols-2 gap-2.5 tabular-nums">
+            <div className="craft-card-washi p-3 text-center">
+              <div className="craft-text-body text-[#75563E]">街坊榜最終名次</div>
+              <div
+                data-testid="lb-settle-rank"
+                className="craft-text-number-lg mt-1 text-[#4A3525]"
+              >
+                第 {claim.finalRank ?? '—'} 名
+              </div>
+              {displayStats !== null && (
+                <div data-testid="lb-settle-beaten" className="craft-text-caption mt-1 text-[#5C3820]">
+                  勝過 {displayStats.beatenPercent}% 街坊（前 {displayStats.topPercent}%）
+                </div>
+              )}
+            </div>
+            <div className="craft-card-washi p-3 text-center">
+              <div className="craft-text-body text-[#75563E]">達成級距</div>
+              <div
+                data-testid="lb-settle-tier"
+                className="craft-text-number-lg mt-1 text-[#8C522B]"
+              >
+                {tierConfig ? tierConfig.label : '再接再厲'}
+              </div>
+              <div className="craft-text-caption mt-1 text-[#5C3820]">
+                <span className="craft-text-number text-[#4A3525]">
+                  {claim.totalPoints.toLocaleString('en-US')}
+                </span>{' '}
+                分 · {claim.runsPlayed} 局
+              </div>
+            </div>
+          </div>
+
+          {/* Reward Tier Explanation & Physical Preview Cards */}
+          <div className="craft-card-washi-inset bg-[#FFF3C4]/70 p-3.5">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <span className="craft-text-label flex items-center gap-1.5 text-[#5C3820]">
+                <CraftIcon assetKey="ui_btn_wardrobe" alt="榮譽獎勵" className="h-5 w-5" />
+                <span>本月零戰力榮譽獎勵</span>
+              </span>
+              {tierConfig && (
+                <StampBadge tone="wood">條件：{tierConfig.conditionText}</StampBadge>
+              )}
+            </div>
+
+            {claim.rewardIds.length > 0 ? (
+              <div className="space-y-2">
+                {claim.rewardIds.map((rid) => {
+                  const def = LEADERBOARD_REWARDS_BY_ID[rid];
+                  if (!def) return null;
+                  const cos = def.cosmeticItemId ? COSMETIC_ITEMS_BY_ID[def.cosmeticItemId] : null;
+                  const kindMeta = REWARD_KIND_META[def.kind];
+                  return (
+                    <div
+                      key={rid}
+                      data-testid={`lb-settle-reward-${rid}`}
+                      style={{ borderColor: def.accentHex, backgroundColor: def.bgHex }}
+                      className="flex items-center gap-3 rounded-xl border-2 p-2.5 shadow-[0_2px_0_rgba(74,53,37,0.3)]"
+                    >
+                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border-2 border-[#5C3820] bg-[#FFF8EE] p-1">
+                        {cos ? (
+                          <img
+                            src={cos.assetPath}
+                            alt={def.name}
+                            className="h-10 w-10 object-contain"
+                          />
+                        ) : def.kind === 'frame' ? (
+                          <span
+                            className="h-7 w-7 rounded-md border-[3px]"
+                            style={{ borderColor: def.accentHex, backgroundColor: def.bgHex }}
+                          />
+                        ) : (
+                          <CraftIcon
+                            assetKey={kindMeta.assetKey}
+                            alt={def.name}
+                            className="h-8 w-8"
+                          />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="truncate text-base font-black text-[#4A3525]">
+                            {def.name}
+                          </span>
+                          <StampBadge tone="wood" className="shrink-0">
+                            {kindMeta.symbol} {kindMeta.label}
+                          </StampBadge>
+                        </div>
+                        <p className="craft-text-body mt-0.5 text-[#5C3820]">{def.description}</p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="craft-text-body text-[#5C3820]">
+                上季完成局數未滿 3 局，新賽季多開張幾局就能拿紀念紙籤喔！
+              </p>
+            )}
+          </div>
         </div>
       </div>
-    </div>
+    </ModalFrame>
   );
 }
