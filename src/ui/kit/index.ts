@@ -6,6 +6,11 @@ export {
   PaperButton,
   StampBadge,
   WoodPlaque,
+  type CraftIconProps,
+  type OrderSlipCardProps,
   type PaperButtonProps,
+  type PaperButtonSize,
   type PaperButtonVariant,
+  type StampBadgeProps,
+  type WoodPlaqueProps,
 } from './CraftPrimitives';
