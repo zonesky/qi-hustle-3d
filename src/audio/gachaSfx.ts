@@ -72,7 +72,7 @@ class GachaSfxEngine {
   }
 
   private getVolumeScale(): number {
-    return Math.max(0, Math.min(1, audioManager.getSettings().sfxVolume)) * 0.65;
+    return Math.max(0, Math.min(1, audioManager.getSettings().sfxVolume)) * 1.15;
   }
 
   /**
@@ -183,7 +183,10 @@ class GachaSfxEngine {
   ): boolean {
     if (!this.canPlay()) return false;
     const ctx = getOrCreateAudioContext();
-    if (!ctx || ctx.state !== 'running') return false;
+    if (!ctx) return false;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
     const buf = this.sampleCache.get(url);
     if (!buf) return false;
 
@@ -398,67 +401,90 @@ class GachaSfxEngine {
   }
 
   playLaunchBurst(): void {
-    audioManager.triggerHaptic(36);
-    if (this.playStudioStem('launch_boom', 1.0)) return;
+    audioManager.triggerHaptic(40);
+    const vol = this.getVolumeScale();
+    if (this.playStudioStem('launch_boom', 1.32)) {
+      // Sub-bass chest punch underneath the studio cannon & rocket thrust
+      this.playCinemaTone(92, 34, 0.52, 'sine', vol * 0.42, 0, 0.25);
+      return;
+    }
     // Layered sword whoosh + deep sub-bass cinema cannon drop + ascending air rush
     this.playBuiltin('whoosh', { gain: 0.95, rate: 0.82, wetSend: 0.65 });
     this.playBuiltin('whoosh', { gain: 0.55, rate: 1.35, delay: 0.06, wetSend: 0.75 });
-    const vol = this.getVolumeScale();
     this.playCinemaTone(115, 38, 0.48, 'sine', vol * 0.78, 0, 0.35);
     this.playCinemaNoise(0.65, 320, 2600, vol * 0.42, 'bandpass', 0.03, 0.7);
   }
 
   playChase(count: number): void {
-    if (this.playStudioStem('comet_whoosh', 0.92)) return;
+    const vol = this.getVolumeScale();
+    if (this.playStudioStem('comet_whoosh', 1.35, count > 1 ? 0.96 : 1.0)) {
+      // Deep atmospheric cosmic sub-rumble reinforcing the roaring starfall sweep
+      this.playCinemaTone(76, 44, 1.65, 'sine', vol * 0.34, 0.04, 0.45);
+      if (count > 1) {
+        this.playStudioStem('comet_whoosh', 0.78, 1.12, 0.45, { offset: 0.2, duration: 1.4 });
+      }
+      return;
+    }
     // Celestial night-sky wind sweep + layered shimmer whooshes
     this.playBuiltin('whoosh', { gain: 0.72, rate: 0.68, delay: 0.05, wetSend: 0.8 });
     if (count > 1) {
       this.playBuiltin('whoosh', { gain: 0.52, rate: 0.95, delay: 0.32, wetSend: 0.85 });
       this.playBuiltin('chime', { gain: 0.38, rate: 1.15, delay: 0.55, wetSend: 0.9 });
     }
-    const vol = this.getVolumeScale();
     this.playCinemaNoise(count > 1 ? 1.5 : 1.1, 280, 1850, vol * 0.32, 'bandpass', 0, 0.85);
   }
 
   playCometShift(rarity: Rarity): void {
-    audioManager.triggerHaptic(rarity === 'SSR' ? 38 : 20);
+    audioManager.triggerHaptic(rarity === 'SSR' ? 42 : 22);
     const vol = this.getVolumeScale();
     if (rarity === 'SSR') {
-      this.playBuiltin('joker', { gain: 0.82, rate: 1.05, wetSend: 0.85 });
-      this.playBuiltin('chime', { gain: 0.75, rate: 1.18, delay: 0.06, wetSend: 0.95 });
-      // Lush D-major pentatonic cinema shimmer chord
-      [293.66, 440, 587.33, 739.99, 880].forEach((f, idx) => {
-        this.playCinemaTone(f, f * 1.005, 0.95, 'triangle', vol * 0.24, idx * 0.035, 0.9);
+      // Deep cosmic boom + warm golden orchestral bloom (not thin high pings)
+      this.playStudioStem('launch_boom', 0.72, 1.18, 0, { offset: 0.05, duration: 0.95 });
+      this.playCinemaTone(146.83, 73.42, 0.75, 'sine', vol * 0.46, 0, 0.55);
+      this.playBuiltin('joker', { gain: 0.58, rate: 0.94, wetSend: 0.85 });
+      [146.83, 220.0, 293.66, 440.0].forEach((f, idx) => {
+        this.playCinemaTone(f, f * 1.004, 0.95, 'triangle', vol * 0.16, idx * 0.035, 0.85);
       });
     } else if (rarity === 'SR') {
-      this.playBuiltin('chime', { gain: 0.65, rate: 0.96, wetSend: 0.85 });
-      [329.63, 493.88, 659.25].forEach((f, idx) => {
-        this.playCinemaTone(f, f, 0.65, 'triangle', vol * 0.2, idx * 0.04, 0.8);
+      this.playCinemaTone(164.81, 82.41, 0.55, 'sine', vol * 0.38, 0, 0.5);
+      this.playBuiltin('chime', { gain: 0.42, rate: 0.88, wetSend: 0.85 });
+      [164.81, 246.94, 329.63].forEach((f, idx) => {
+        this.playCinemaTone(f, f, 0.65, 'triangle', vol * 0.14, idx * 0.04, 0.8);
       });
     } else {
-      this.playBuiltin('chime', { gain: 0.42, rate: 0.88, wetSend: 0.7 });
+      this.playCinemaTone(130.81, 78.0, 0.36, 'sine', vol * 0.24, 0, 0.45);
+      this.playBuiltin('chime', { gain: 0.26, rate: 0.82, wetSend: 0.7 });
     }
   }
 
   playPondSplash(): void {
-    if (this.playStudioStem('pond_impact', 0.95)) return;
+    audioManager.triggerHaptic(32);
+    const vol = this.getVolumeScale();
+    if (this.playStudioStem('pond_impact', 1.38)) {
+      // Heavy aquatic sub-bass plunge impact underneath the geyser eruption
+      this.playCinemaTone(88, 32, 0.62, 'sine', vol * 0.52, 0, 0.4);
+      return;
+    }
     // Deep water impact boom + crystalline water scatter
     this.playBuiltin('whoosh', { gain: 0.68, rate: 0.52, lowpassHz: 900, wetSend: 0.75 });
-    const vol = this.getVolumeScale();
     this.playCinemaTone(98, 42, 0.42, 'sine', vol * 0.68, 0, 0.45);
     this.playCinemaNoise(0.55, 1400, 260, vol * 0.46, 'lowpass', 0.02, 0.8);
   }
 
   playPillarPop(rarity: Rarity, index: number): void {
-    const pentatonicRates = [0.84, 0.94, 1.0, 1.12, 1.26, 1.33, 1.49, 1.68, 1.78, 2.0];
+    const pentatonicRates = [0.78, 0.84, 0.92, 1.0, 1.08, 1.14, 1.22, 1.32, 1.4, 1.5];
     const rate = pentatonicRates[index % pentatonicRates.length];
+    const vol = this.getVolumeScale();
     if (rarity === 'SSR') {
-      this.playBuiltin('chime', { gain: 0.72, rate: rate * 1.06, wetSend: 0.9 });
-      this.playBuiltin('coins', { gain: 0.48, rate: 1.1, delay: 0.03, wetSend: 0.8 });
+      this.playCinemaTone(110, 55, 0.32, 'sine', vol * 0.32, 0, 0.5);
+      this.playBuiltin('chime', { gain: 0.48, rate, lowpassHz: 2800, wetSend: 0.85 });
+      this.playBuiltin('coins', { gain: 0.36, rate: 1.0, delay: 0.03, wetSend: 0.8 });
     } else if (rarity === 'SR') {
-      this.playBuiltin('chime', { gain: 0.58, rate, wetSend: 0.85 });
+      this.playCinemaTone(124, 62, 0.26, 'sine', vol * 0.24, 0, 0.45);
+      this.playBuiltin('chime', { gain: 0.36, rate: rate * 0.92, lowpassHz: 2400, wetSend: 0.8 });
     } else {
-      this.playBuiltin('chime', { gain: 0.34, rate: rate * 0.85, lowpassHz: 2400, wetSend: 0.7 });
+      this.playCinemaTone(96, 58, 0.18, 'sine', vol * 0.16, 0, 0.35);
+      this.playBuiltin('chime', { gain: 0.2, rate: rate * 0.8, lowpassHz: 1800, wetSend: 0.65 });
     }
   }
 
@@ -468,12 +494,17 @@ class GachaSfxEngine {
     }
   }
 
-  playTensionRiser(): void {
-    if (this.playStudioStem('tension_riser', 1.0)) return;
+  playTensionRiser(durationSec?: number): void {
+    const vol = this.getVolumeScale();
+    const slice = durationSec ? { offset: 0, duration: durationSec } : undefined;
+    if (this.playStudioStem('tension_riser', 1.36, 1.0, 0, slice)) {
+      // Deep seismic floor tremor underneath the trembling orb energy rattle
+      this.playCinemaTone(58, 118, durationSec ?? 1.8, 'sine', vol * 0.38, 0.04, 0.45);
+      return;
+    }
     // Cinematic slow-mo heartbeat sub-drop + ice-cracking tension + rising filtered swell
     this.playBuiltin('crack', { gain: 0.68, rate: 0.78, delay: 0.25, wetSend: 0.8 });
     this.playBuiltin('crack', { gain: 0.82, rate: 1.08, delay: 0.82, wetSend: 0.85 });
-    const vol = this.getVolumeScale();
     this.playCinemaTone(64, 52, 0.32, 'sine', vol * 0.65, 0.05, 0.4);
     this.playCinemaTone(68, 54, 0.32, 'sine', vol * 0.72, 0.58, 0.4);
     this.playCinemaTone(76, 320, 1.35, 'sawtooth', vol * 0.16, 0.12, 0.85);
@@ -488,9 +519,11 @@ class GachaSfxEngine {
   }
 
   playThunderFakeoutSmash(): void {
-    audioManager.triggerHaptic(60);
-    if (this.playStudioStem('thunder_smash', 1.0)) {
-      this.playStudioStem('ssr_fanfare', 0.95, 1.0, 0.18);
+    audioManager.triggerHaptic(65);
+    const vol = this.getVolumeScale();
+    if (this.playStudioStem('thunder_smash', 1.38)) {
+      this.playCinemaTone(86, 28, 0.82, 'sine', vol * 0.55, 0, 0.4);
+      this.playStudioStem('ssr_fanfare', 1.18, 1.0, 0.22);
       return;
     }
     // Massive layered cinema impact: thunder + SSR fanfare + coin shimmer + deep 36Hz sub-bass drop + temple bell
@@ -501,20 +534,23 @@ class GachaSfxEngine {
       audioManager.playSfx('sfx_gacha_ssr');
     }
     this.playBuiltin('coins', { gain: 0.62, rate: 1.0, delay: 0.22, wetSend: 0.9 });
-    const vol = this.getVolumeScale();
     this.playCinemaTone(96, 34, 0.75, 'sine', vol * 0.95, 0, 0.45);
     this.playCinemaTone(587.33, 587.33, 1.35, 'triangle', vol * 0.35, 0.06, 0.95);
     this.playCinemaTone(880.0, 880.0, 1.25, 'sine', vol * 0.26, 0.09, 0.95);
   }
 
   playDirectSsrFanfare(): void {
-    audioManager.triggerHaptic(45);
-    if (this.playStudioStem('ssr_fanfare', 1.0)) return;
+    audioManager.triggerHaptic(50);
+    const vol = this.getVolumeScale();
+    if (this.playStudioStem('ssr_fanfare', 1.26)) {
+      this.playStudioStem('thunder_smash', 0.78, 1.08, 0, { offset: 0, duration: 1.2 });
+      this.playCinemaTone(96, 34, 0.65, 'sine', vol * 0.45, 0, 0.4);
+      return;
+    }
     if (!this.playBuiltin('ssr', { gain: 1.0, rate: 1.0, wetSend: 0.85 })) {
       audioManager.playSfx('sfx_gacha_ssr');
     }
     this.playBuiltin('coins', { gain: 0.68, rate: 1.04, delay: 0.15, wetSend: 0.85 });
-    const vol = this.getVolumeScale();
     this.playCinemaTone(110, 44, 0.55, 'sine', vol * 0.72, 0, 0.4);
   }
 
