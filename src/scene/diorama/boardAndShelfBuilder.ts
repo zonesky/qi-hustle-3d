@@ -182,12 +182,12 @@ export function rebuildBoardFrame(params: {
 
       const slotMat = new THREE.MeshStandardMaterial({
         color: colors.slot,
-        roughness: 0.85,
+        roughness: 0.78,
         metalness: 0.02,
       });
       loadAssetTexture(cellSkinKey, (tex) => {
         slotMat.map = tex;
-        slotMat.color.setHex(0xffffff);
+        slotMat.color.setHex(0xfff8ee);
         slotMat.needsUpdate = true;
       });
 

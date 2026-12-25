@@ -83,20 +83,20 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
   lanternGroups: THREE.Group[];
   dustPoints: THREE.Points;
 } {
-  // 1. Warm matte-vinyl clay cobblestone courtyard floor (Live-3D texture mapped seamlessly)
+  // 1. Handcrafted matte sandstone flagstone courtyard floor (seamless v2 texture, muted so central hinoki board pops)
   const stoneTex = createStoneFlagstoneTexture();
   const floorGeo = new THREE.PlaneGeometry(58, 46);
   const floorMat = new THREE.MeshStandardMaterial({
     map: stoneTex,
-    roughness: 0.86,
-    metalness: 0.02,
+    roughness: 0.90,
+    metalness: 0.0,
   });
   loadAssetTexture('tex_shop_floor', (tex) => {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(7.5, 6);
+    tex.repeat.set(6.5, 5.2);
     floorMat.map = tex;
-    floorMat.color.setHex(0xf3e8da);
+    floorMat.color.setHex(0xdccbb8);
     floorMat.needsUpdate = true;
   });
   const floorMesh = new THREE.Mesh(floorGeo, floorMat);
@@ -105,95 +105,65 @@ export function buildEnvironmentStage(shopStageGroup: THREE.Group): {
   floorMesh.receiveShadow = true;
   shopStageGroup.add(floorMesh);
 
-  // Subtle warm vignette around edges
+  // Warm edge vignette grounding focus on center board & shop counter
   const vigTex = createVignetteFloorTexture();
-  const vigGeo = new THREE.PlaneGeometry(24, 18);
+  const vigGeo = new THREE.PlaneGeometry(26, 20);
   const vigMat = new THREE.MeshBasicMaterial({
     map: vigTex,
     transparent: true,
-    opacity: 0.45,
+    opacity: 0.58,
     depthWrite: false,
   });
   const vigMesh = new THREE.Mesh(vigGeo, vigMat);
   vigMesh.rotation.x = -Math.PI / 2;
-  vigMesh.position.set(0, 0.004, -0.5);
+  vigMesh.position.set(0, 0.004, -0.4);
   shopStageGroup.add(vigMesh);
 
-  // 2. Pure 3D Twilight-Afternoon Sky Gradient Backdrop (zero 2D old bitmap!)
+  // 2. Twilight Taiwanese Xianxia Alley Skyline Backdrop (replaces untextured far boxes & fixes mobile upper-40% roof void)
   const skyTex = createSkyGradientTexture();
-  const skyGeo = new THREE.PlaneGeometry(46, 18);
   const skyMat = new THREE.MeshBasicMaterial({
     map: skyTex,
     fog: false,
   });
+  loadAssetTexture('diorama_alley_skyline', (tex) => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    skyMat.map = tex;
+    skyMat.color.setHex(0xffffff);
+    skyMat.needsUpdate = true;
+  });
+  const skyGeo = new THREE.PlaneGeometry(26.0, 14.5);
   const skyMesh = new THREE.Mesh(skyGeo, skyMat);
-  skyMesh.position.set(0, 6.2, -13.5);
+  skyMesh.position.set(0, 5.15, -6.9);
+  skyMesh.rotation.x = -0.22;
   shopStageGroup.add(skyMesh);
 
-  // Shared papercraft architectural materials
+  // Subtle dark-timber flanking alley pillars framing the shopfront edges into the twilight backdrop
   const darkTrimMat = new THREE.MeshStandardMaterial({
     color: 0x4a3525,
-    roughness: 0.85,
+    roughness: 0.84,
   });
   const creamPlasterMat = new THREE.MeshStandardMaterial({
-    color: 0xf4e6d2,
-    roughness: 0.88,
-  });
-  const alleyWallMat = new THREE.MeshStandardMaterial({
-    color: 0xd9c2a8,
-    roughness: 0.9,
+    color: 0xf1e1cb,
+    roughness: 0.90,
   });
   const roofTileMat = new THREE.MeshStandardMaterial({
-    color: 0x524542,
-    roughness: 0.82,
+    color: 0x4c3d38,
+    roughness: 0.84,
   });
   const terracottaTileMat = new THREE.MeshStandardMaterial({
-    color: 0x9c4b39,
-    roughness: 0.8,
+    color: 0x9b4534,
+    roughness: 0.78,
   });
   const warmWindowGlowMat = new THREE.MeshStandardMaterial({
     color: 0xffe4a8,
-    emissive: 0xffb84d,
-    emissiveIntensity: 0.55,
-    roughness: 0.6,
+    emissive: 0xffb140,
+    emissiveIntensity: 0.72,
+    roughness: 0.55,
   });
 
-  // 3. Distant 3D Papercraft Alley Courtyard Walls & Tiled Roof Silhouettes
-  for (const side of [-1, 1]) {
-    const wingWall = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.6, 0.55), alleyWallMat);
-    wingWall.position.set(side * 7.8, 1.8, -5.4);
-    wingWall.receiveShadow = true;
-    wingWall.castShadow = true;
-    shopStageGroup.add(wingWall);
-
-    const wingCap = new THREE.Mesh(new THREE.BoxGeometry(6.7, 0.22, 0.85), roofTileMat);
-    wingCap.position.set(side * 7.8, 3.68, -5.4);
-    wingCap.castShadow = true;
-    shopStageGroup.add(wingCap);
-
-    // Distant background courtyard buildings
-    const bgHouse = new THREE.Mesh(new THREE.BoxGeometry(7.2, 5.4, 1.2), alleyWallMat);
-    bgHouse.position.set(side * 7.2, 2.7, -9.2);
-    shopStageGroup.add(bgHouse);
-
-    const bgRoof = new THREE.Mesh(new THREE.BoxGeometry(7.8, 0.45, 2.2), roofTileMat);
-    bgRoof.position.set(side * 7.2, 5.5, -9.0);
-    bgRoof.rotation.x = 0.22;
-    shopStageGroup.add(bgRoof);
-  }
-
-  // Distant center-back alley ridge wall
-  const farWall = new THREE.Mesh(new THREE.BoxGeometry(10.5, 4.6, 0.6), alleyWallMat);
-  farWall.position.set(0, 2.3, -9.8);
-  shopStageGroup.add(farWall);
-  const farRoof = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.42, 2.0), terracottaTileMat);
-  farRoof.position.set(0, 4.75, -9.5);
-  farRoof.rotation.x = 0.2;
-  shopStageGroup.add(farRoof);
-
-  // 4. 3D Tea Shop Back Wall behind Bobo & Counter (z = -5.45)
-  const backWall = new THREE.Mesh(new THREE.BoxGeometry(9.6, 4.0, 0.28), creamPlasterMat);
-  backWall.position.set(0, 2.0, -5.45);
+  // 4. 3D Tea Shop Back Wall behind Bobo & Counter (kept strictly below roofTopY 3.42 so no cream strip peeks above roof on portrait mobile!)
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(9.5, 3.22, 0.28), creamPlasterMat);
+  backWall.position.set(0, 1.61, -5.45);
   backWall.receiveShadow = true;
   shopStageGroup.add(backWall);
 

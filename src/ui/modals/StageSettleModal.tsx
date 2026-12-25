@@ -29,7 +29,7 @@ export function StageSettleModal() {
       <div
         data-testid="stage-settle-modal"
         style={{ maxHeight: 'calc(90dvh / var(--ui-scale))' }}
-        className="ui-modal-scale flex w-full max-w-md flex-col items-center overflow-y-auto rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-5 text-[#4A3525] shadow-[0_10px_0_#4A3525] sm:p-6"
+        className="ui-modal-scale craft-hinoki-modal craft-washi-surface flex w-full max-w-md flex-col items-center overflow-y-auto p-5 sm:p-6"
       >
         <div className="mb-2 flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border-2 border-[#4A3525] bg-[#F5E6D3]">
           {shouldRenderRealAsset(iconEntry) ? (

@@ -431,14 +431,14 @@ export function WorldAnchorsOverlay({
                       setSelectedOrderId(null);
                     }
                   }}
-                  className={`pointer-events-auto flex max-w-full flex-col items-center gap-0.5 rounded-2xl border-2 border-[#4A3525] px-1.5 py-1 text-xs text-[#4A3525] transition-transform sm:px-2.5 sm:py-1.5 2xl:px-3 2xl:py-2 2xl:text-sm ${
+                  className={`craft-order-slip pointer-events-auto relative flex max-w-full flex-col items-center gap-0.5 px-1.5 py-1 text-xs transition-transform sm:px-2.5 sm:py-1.5 2xl:px-3 2xl:py-2 2xl:text-sm ${
                     isPreviewSelected
-                      ? 'scale-105 cursor-pointer bg-[#FFE8B6] shadow-[0_4px_0_#4A3525] ring-2 ring-[#E85D4A]'
+                      ? 'craft-order-slip-ready scale-105 cursor-pointer bg-[#FFEAC2]'
                       : ready
-                      ? 'animate-bounce cursor-pointer bg-[#FFF3C4] shadow-[0_4px_0_#4A3525] ring-2 ring-[#E85D4A]'
+                      ? 'craft-order-slip-ready animate-bounce cursor-pointer bg-[#FFF5D4]'
                       : isDragHover
-                      ? 'scale-105 bg-[#FFF8EE] shadow-[0_4px_0_#4A3525] ring-2 ring-[#F4B942]'
-                      : 'cursor-default bg-[#FFF8EE]/95 shadow-[0_3px_0_#4A3525]'
+                      ? 'scale-105 ring-2 ring-[#E8A838]'
+                      : 'cursor-default'
                   }`}
                 >
                   <div className="flex flex-col items-start gap-0.5 2xl:flex-row 2xl:flex-wrap 2xl:items-center 2xl:justify-center 2xl:gap-1.5">
@@ -620,7 +620,7 @@ export function WorldAnchorsOverlay({
                 transform: 'translate(-50%, 2px) scale(var(--ui-scale))',
                 transformOrigin: 'top center',
               }}
-              className="absolute flex items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-2.5 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525] xl:px-3 xl:py-1 xl:text-sm"
+              className="craft-wood-tag absolute flex items-center gap-1 whitespace-nowrap px-2.5 py-0.5 text-xs font-black tabular-nums xl:px-3 xl:py-1 xl:text-sm"
             >
               <span>回收 +{recycleGoldLabel}</span>
               <Coins className="h-3 w-3 text-[#C27832] xl:h-4 xl:w-4" />
@@ -1030,7 +1030,7 @@ export function WorldAnchorsOverlay({
       {(lastActionToast || softlockWarning) && (
         <div
           style={{ transform: 'translateX(-50%) scale(var(--ui-scale))', transformOrigin: 'bottom center' }}
-          className={`pointer-events-none fixed left-1/2 z-30 rounded-full border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-4 py-1.5 text-xs font-black text-[#4A3525] shadow-[0_3px_0_#4A3525] sm:text-sm ${
+          className={`craft-wood-signpost pointer-events-none fixed left-1/2 z-30 px-4 py-1.5 text-xs font-black sm:text-sm ${
             previewInfo ? 'bottom-32' : 'bottom-5'
           }`}
         >

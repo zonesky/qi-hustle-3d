@@ -220,6 +220,101 @@ body,
   .craft-btn-jade:active:not(:disabled) {
     box-shadow: 0 1px 0 #2f6150;
   }
+
+  /* Carved dark-cedar hanging wooden signboard (replaces floating white SaaS pills over awning) */
+  .craft-wood-signpost {
+    border: 2px solid #3f2412;
+    border-radius: 8px;
+    background: linear-gradient(180deg, #7f5130 0%, #5b361d 100%);
+    color: #fff6e5;
+    box-shadow:
+      0 2px 0 #3a200f,
+      0 4px 10px rgba(36, 20, 10, 0.35),
+      inset 0 1px 0 rgba(255, 224, 178, 0.32);
+    text-shadow: 0 1px 1px rgba(42, 22, 10, 0.65);
+    transition: transform 0.12s ease, filter 0.12s ease;
+  }
+
+  .craft-wood-signpost:hover {
+    filter: brightness(1.08);
+    transform: translateY(-1px);
+  }
+
+  .craft-wood-signpost-gold {
+    border: 2px solid #593516;
+    border-radius: 8px;
+    background: linear-gradient(180deg, #e7a93c 0%, #c47f1e 100%);
+    color: #3d2412;
+    box-shadow:
+      0 2px 0 #593516,
+      0 4px 10px rgba(36, 20, 10, 0.3),
+      inset 0 1px 0 rgba(255, 245, 210, 0.55);
+    transition: transform 0.12s ease, filter 0.12s ease;
+  }
+
+  .craft-wood-signpost-gold:hover {
+    filter: brightness(1.06);
+    transform: translateY(-1px);
+  }
+
+  .craft-wood-subtag {
+    border: 1.5px solid #5c3820;
+    border-radius: 6px;
+    background: linear-gradient(180deg, #f3e4cc 0%, #e4cfa9 100%);
+    color: #5c3820;
+    box-shadow:
+      0 1.5px 0 #4a2c18,
+      0 3px 6px rgba(36, 20, 10, 0.22);
+  }
+
+  .craft-wood-tag {
+    border: 1.5px solid #3f2412;
+    border-radius: 7px;
+    background: linear-gradient(180deg, #6f4628 0%, #523019 100%);
+    color: #fff6e5;
+    box-shadow:
+      0 2px 0 #3a200f,
+      0 4px 8px rgba(36, 20, 10, 0.32),
+      inset 0 1px 0 rgba(255, 224, 178, 0.25);
+  }
+
+  /* Tactile circular wooden-rimmed seal medallion for top-right HUD buttons */
+  .craft-seal-btn {
+    border: 2.5px solid #5c3820;
+    border-radius: 9999px;
+    background: radial-gradient(circle at 32% 28%, #fff9ed 0%, #eedbc0 72%, #dfc39c 100%);
+    box-shadow:
+      0 3px 0 #4a2c18,
+      0 6px 12px rgba(38, 22, 12, 0.32),
+      inset 0 1.5px 0 rgba(255, 252, 245, 0.9);
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+  }
+
+  .craft-seal-btn:hover {
+    transform: translateY(-1px) scale(1.04);
+  }
+
+  .craft-seal-btn:active {
+    transform: translateY(2px) scale(0.98);
+    box-shadow: 0 1px 0 #4a2c18;
+  }
+
+  /* Handcrafted Washi inner card (replaces generic Tailwind flat sub-cards) */
+  .craft-card-washi {
+    border: 2px solid #7a4e2d;
+    border-radius: 14px;
+    background: linear-gradient(180deg, #fbf4e6 0%, #efe1c9 100%);
+    box-shadow:
+      0 3px 0 #6a4224,
+      inset 0 1px 0 rgba(255, 252, 244, 0.88);
+    color: #4a3525;
+  }
+
+  .craft-card-washi-inset {
+    border: 1.5px dashed rgba(122, 78, 45, 0.42);
+    border-radius: 10px;
+    background-color: rgba(255, 250, 240, 0.76);
+  }
 }
 
 .gacha-impact-negative {

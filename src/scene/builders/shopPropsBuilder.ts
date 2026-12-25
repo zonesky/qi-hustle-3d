@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createDieCutPapercraftMesh } from './dieCutStandeeBuilder';
+import { loadAssetTexture } from '../textures/textureCache';
 
 export function createWoodenStandBase(width: number, depth: number): THREE.Mesh {
   const geo = new THREE.CylinderGeometry(width * 0.45, width * 0.5, 0.07, 16);
@@ -17,8 +18,8 @@ export function createWoodenStandBase(width: number, depth: number): THREE.Mesh 
 }
 
 /**
- * Unified Live-3D Matte-Vinyl miniature recycle bucket (`ui_recycle_tray.webp`)
- * mounted on a warm wooden stand with animated hover-tilt pivot & golden floor glow ring.
+ * Handcrafted Taiwanese Vermilion-Lacquer Cedar Tea-Dregs Basin with antique brass hoops.
+ * Replaces the glossy bright-red plastic bucket so every 3D prop aligns with the wooden tea-shop craft bible.
  */
 export function createPapercraftTrashCan(): {
   group: THREE.Group;
@@ -30,26 +31,93 @@ export function createPapercraftTrashCan(): {
   const lidPivot = new THREE.Group();
   lidPivot.position.set(0, 0.0, 0);
 
-  const bucketStandee = createDieCutPapercraftMesh({
-    assetKey: 'ui_recycle_tray',
-    width: 1.12,
-    height: 1.12,
-    tiltX: -0.22,
-    label: '回收盆',
-    contactShadow: true,
+  const lacquerWoodMat = new THREE.MeshStandardMaterial({
+    color: 0xd4523b,
+    roughness: 0.62,
+    metalness: 0.04,
   });
-  lidPivot.add(bucketStandee);
+  loadAssetTexture('tex_shop_counter_wood', (tex) => {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 1);
+    lacquerWoodMat.map = tex;
+    lacquerWoodMat.color.setHex(0xf2765b);
+    lacquerWoodMat.needsUpdate = true;
+  });
+
+  const cedarRimMat = new THREE.MeshStandardMaterial({
+    color: 0x99653c,
+    roughness: 0.72,
+    metalness: 0.04,
+  });
+  const innerDarkMat = new THREE.MeshStandardMaterial({
+    color: 0x3b2618,
+    roughness: 0.94,
+    metalness: 0.0,
+  });
+  const brassHoopMat = new THREE.MeshStandardMaterial({
+    color: 0xf4c453,
+    roughness: 0.34,
+    metalness: 0.58,
+  });
+
+  // Tapered wooden stave tub body
+  const body = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.42, 0.34, 0.74, 20),
+    lacquerWoodMat
+  );
+  body.position.y = 0.37;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  lidPivot.add(body);
+
+  // Dark recessed interior tea-dregs well
+  const innerWell = new THREE.Mesh(new THREE.CircleGeometry(0.365, 20), innerDarkMat);
+  innerWell.rotation.x = -Math.PI / 2;
+  innerWell.position.y = 0.742;
+  lidPivot.add(innerWell);
+
+  // Thick carved cedar top lip ring
+  const topRim = new THREE.Mesh(new THREE.TorusGeometry(0.415, 0.038, 10, 24), cedarRimMat);
+  topRim.rotation.x = Math.PI / 2;
+  topRim.position.y = 0.735;
+  topRim.castShadow = true;
+  lidPivot.add(topRim);
+
+  // Two antique brass binding hoops
+  const upperHoop = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.414, 0.404, 0.055, 20, 1, true),
+    brassHoopMat
+  );
+  upperHoop.position.y = 0.56;
+  lidPivot.add(upperHoop);
+
+  const lowerHoop = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.376, 0.366, 0.055, 20, 1, true),
+    brassHoopMat
+  );
+  lowerHoop.position.y = 0.22;
+  lidPivot.add(lowerHoop);
+
+  // Two carved cedar side ear handles
+  for (const side of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 0.14), cedarRimMat);
+    ear.position.set(side * 0.425, 0.65, 0);
+    ear.castShadow = true;
+    lidPivot.add(ear);
+  }
+
   group.add(lidPivot);
 
-  // Invisible generous hit-volume cylinder so dragging items onto the bucket feels effortless
+  // Invisible generous hit-volume cylinder so dragging items onto the basin feels effortless
   const hitProxy = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.52, 0.48, 0.96, 12),
+    new THREE.CylinderGeometry(0.54, 0.48, 0.96, 12),
     new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
   );
-  hitProxy.position.y = 0.50;
+  hitProxy.position.y = 0.5;
   group.add(hitProxy);
 
-  // Warm floor highlight glow ring (shown on drag hover)
+  // Warm golden floor highlight glow ring (shown on drag hover)
   const glowRing = new THREE.Mesh(
     new THREE.RingGeometry(0.44, 0.64, 28),
     new THREE.MeshBasicMaterial({

@@ -134,8 +134,8 @@ export class DioramaGameController {
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xc8b39e);
-    this.scene.fog = new THREE.Fog(0xc8b39e, 26, 54);
+    this.scene.background = new THREE.Color(0x3c4557);
+    this.scene.fog = new THREE.Fog(0x4b434b, 26, 54);
 
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
@@ -189,7 +189,7 @@ export class DioramaGameController {
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFShadowMap;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 1.04;
+      this.renderer.toneMappingExposure = 1.06;
       this.renderer.domElement.style.display = 'block';
       this.renderer.domElement.style.width = '100%';
       this.renderer.domElement.style.height = '100%';
