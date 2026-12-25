@@ -17,6 +17,7 @@ import {
 
 export interface PostFxDeviceHint {
   isCoarsePointer?: boolean;
+  isSoftwareRenderer?: boolean;
   viewportWidth?: number;
   viewportHeight?: number;
   reducedMotion?: boolean;
@@ -24,12 +25,12 @@ export interface PostFxDeviceHint {
 
 /**
  * Picks a safe default main-scene post-processing quality tier:
- * - Reduced motion or mobile/coarse-pointer/low-core devices -> `'off'` (direct WebGLRenderer for 60 FPS)
+ * - Reduced motion, software rasterizer, or mobile/coarse-pointer/low-core devices -> `'off'` (direct WebGLRenderer for 60 FPS)
  * - Standard desktop -> `'medium'` (subtle selective micro-bloom on warm lanterns & fever highlights)
  * - High-res desktop with >= 8 logical cores -> `'high'`
  */
 export function detectRecommendedPostFxQuality(hint: PostFxDeviceHint = {}): DioramaPostFxQuality {
-  if (hint.reducedMotion) return 'off';
+  if (hint.reducedMotion || hint.isSoftwareRenderer) return 'off';
 
   const hasWindow = typeof window !== 'undefined';
   const isCoarse =
@@ -165,7 +166,15 @@ export class DioramaPostFx implements DisposableResource {
   public render(dt: number): void {
     if (this.disposed) return;
     if (this.composer) {
-      this.composer.render(dt);
+      // Accumulate true full-frame drawCalls/triangles across RenderPass + bloom + EffectPass
+      const prevAutoReset = this.renderer.info.autoReset;
+      this.renderer.info.autoReset = false;
+      this.renderer.info.reset();
+      try {
+        this.composer.render(dt);
+      } finally {
+        this.renderer.info.autoReset = prevAutoReset;
+      }
     } else {
       this.renderer.render(this.scene, this.camera);
     }

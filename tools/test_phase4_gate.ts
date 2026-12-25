@@ -130,7 +130,7 @@ async function auditVisibleHud(page: Page): Promise<{
     let hasAiSlopHudPill = false;
 
     const hudRoots = document.querySelectorAll(
-      '[data-testid="top-hud-bar"], [data-testid="gacha-machine-anchor"], [data-testid="race-board-anchor"], [data-testid="leaderboard-board-anchor"], [data-testid="weekday-forecast-plaque"]'
+      '[data-testid="top-hud-bar"], [data-testid="gacha-machine-anchor"], [data-testid="race-board-anchor"], [data-testid="leaderboard-board-anchor"], [data-testid="weekday-forecast-plaque"], [data-testid="weekend-market-return-anchor"]'
     );
 
     const els: Element[] = [];
@@ -310,6 +310,7 @@ async function main() {
 
       const dismissibleChecks: Array<{
         name: string;
+        mockClockIso?: string;
         preClickSel?: string;
         triggerSel: string;
         modalSel: string;
@@ -342,6 +343,8 @@ async function main() {
         },
         {
           name: 'event_codex_signpost',
+          // Pin to deterministic weekday (Wed 2026-12-16) so weekday-forecast-plaque renders even when gate runs on Sat/Sun
+          mockClockIso: '2026-12-16T12:00:00+08:00',
           triggerSel: '[data-testid="weekday-forecast-plaque"]',
           modalSel: '[data-testid="event-codex-modal"]',
           screenshot: 'qa_output/phase4_modal_codex.png',
@@ -349,31 +352,56 @@ async function main() {
       ];
 
       for (const item of dismissibleChecks) {
-        if (item.preClickSel) {
-          const pre = page.locator(item.preClickSel);
-          await pre.waitFor({ state: 'visible', timeout: 8000 });
-          await pre.click();
-          await page.waitForTimeout(120);
+        try {
+          if (item.mockClockIso) {
+            await page.evaluate((iso) => {
+              const g = (window as unknown as {
+                __qiGame?: {
+                  store?: { getState: () => { setMockClockIso: (v: string | null) => void } };
+                };
+              }).__qiGame;
+              g?.store?.getState().setMockClockIso(iso);
+            }, item.mockClockIso);
+            await page.waitForTimeout(120);
+          }
+          if (item.preClickSel) {
+            const pre = page.locator(item.preClickSel);
+            await pre.waitFor({ state: 'visible', timeout: 8000 });
+            await pre.click();
+            await page.waitForTimeout(120);
+          }
+          const trigger = page.locator(item.triggerSel);
+          await trigger.waitFor({ state: 'visible', timeout: 8000 });
+          await trigger.click();
+          await page.waitForSelector(item.modalSel, { state: 'visible', timeout: 8000 });
+          await page.waitForTimeout(150);
+          const noOverflow = await checkElementFitsViewport(page, item.modalSel);
+          await page.screenshot({ path: item.screenshot, animations: 'disabled' });
+          // Test ModalStack Escape dismissal
+          await page.keyboard.press('Escape');
+          await page.waitForTimeout(150);
+          const stillVisible = await page.locator(item.modalSel).isVisible();
+          modalResults.push({
+            name: item.name,
+            opened: true,
+            noOverflow,
+            escapeClosed: !stillVisible,
+            screenshot: item.screenshot,
+          });
+          stage(`Modal ${item.name}: overflow=${!noOverflow}, escapeClosed=${!stillVisible}`);
+        } finally {
+          if (item.mockClockIso) {
+            await page.evaluate(() => {
+              const g = (window as unknown as {
+                __qiGame?: {
+                  store?: { getState: () => { setMockClockIso: (v: string | null) => void } };
+                };
+              }).__qiGame;
+              g?.store?.getState().setMockClockIso(null);
+            });
+            await page.waitForTimeout(100);
+          }
         }
-        const trigger = page.locator(item.triggerSel);
-        await trigger.waitFor({ state: 'visible', timeout: 8000 });
-        await trigger.click();
-        await page.waitForSelector(item.modalSel, { state: 'visible', timeout: 8000 });
-        await page.waitForTimeout(150);
-        const noOverflow = await checkElementFitsViewport(page, item.modalSel);
-        await page.screenshot({ path: item.screenshot, animations: 'disabled' });
-        // Test ModalStack Escape dismissal
-        await page.keyboard.press('Escape');
-        await page.waitForTimeout(150);
-        const stillVisible = await page.locator(item.modalSel).isVisible();
-        modalResults.push({
-          name: item.name,
-          opened: true,
-          noOverflow,
-          escapeClosed: !stillVisible,
-          screenshot: item.screenshot,
-        });
-        stage(`Modal ${item.name}: overflow=${!noOverflow}, escapeClosed=${!stillVisible}`);
       }
 
       // ------------------------------------------------------------------

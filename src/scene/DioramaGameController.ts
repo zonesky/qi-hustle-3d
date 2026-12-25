@@ -286,8 +286,24 @@ export class DioramaGameController {
     this.lightingRig = this.disposals.track(
       new DioramaLightingRig(this.scene, this.renderer, this.disposals)
     );
+    let isSoftwareRenderer = false;
+    try {
+      const gl = this.renderer.getContext();
+      const debugExt = gl.getExtension('WEBGL_debug_renderer_info');
+      const glRenderer = String(
+        debugExt
+          ? gl.getParameter(debugExt.UNMASKED_RENDERER_WEBGL)
+          : gl.getParameter(gl.RENDERER)
+      ).toLowerCase();
+      isSoftwareRenderer = /swiftshader|llvmpipe|softpipe|software|basic render driver/.test(
+        glRenderer
+      );
+    } catch {
+      isSoftwareRenderer = false;
+    }
     const recommendedPostFx = detectRecommendedPostFxQuality({
       isCoarsePointer,
+      isSoftwareRenderer,
       viewportWidth: width,
       viewportHeight: height,
       reducedMotion: initialReduced || initialAudio.reduceFlashing,

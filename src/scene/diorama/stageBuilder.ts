@@ -314,7 +314,7 @@ function buildSeamlessHorizonBorder(shopStageGroup: THREE.Group): void {
       new THREE.Vector2(r * 0.82, h * 0.85),
       new THREE.Vector2(0.0, h * 0.85),
     ];
-    const potGeo = new THREE.LatheGeometry(potProfile, 14);
+    const potGeo = new THREE.LatheGeometry(potProfile, 10);
     potGeo.translate(spec.x, baseY, spec.z);
     potParts.push(potGeo);
 
@@ -330,7 +330,7 @@ function buildSeamlessHorizonBorder(shopStageGroup: THREE.Group): void {
     ];
     for (let tIdx = 0; tIdx < tufts.length; tIdx++) {
       const [ox, oy, oz, rad, squashY] = tufts[tIdx];
-      const puff = new THREE.SphereGeometry(rad, 12, 10);
+      const puff = new THREE.SphereGeometry(rad, 8, 6);
       puff.scale(1.06, squashY, 0.96);
       puff.rotateY((spec.seed * 1.1 + tIdx * 0.9) % (Math.PI * 2));
       puff.translate(spec.x + ox, bushBaseY + oy, spec.z + oz);
@@ -355,7 +355,8 @@ function buildSeamlessHorizonBorder(shopStageGroup: THREE.Group): void {
     });
     const potsMesh = new THREE.Mesh(mergedPotsGeo, potMat);
     potsMesh.name = 'horizon_planter_pots_merged';
-    potsMesh.castShadow = true;
+    // Soft radial Contact AO decals ground every planter cleanly without doubling shadow-pass triangles
+    potsMesh.castShadow = false;
     potsMesh.receiveShadow = true;
     shopStageGroup.add(potsMesh);
   }
@@ -371,7 +372,7 @@ function buildSeamlessHorizonBorder(shopStageGroup: THREE.Group): void {
     });
     const foliageMesh = new THREE.Mesh(mergedFoliageGeo, foliageMat);
     foliageMesh.name = 'horizon_planter_foliage_merged';
-    foliageMesh.castShadow = true;
+    foliageMesh.castShadow = false;
     foliageMesh.receiveShadow = true;
     shopStageGroup.add(foliageMesh);
   }
