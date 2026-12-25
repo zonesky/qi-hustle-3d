@@ -162,7 +162,8 @@ export const ASSET_MANIFEST: Record<string, AssetManifestEntry> = {
   prop_gacha_machine: { key: 'prop_gacha_machine', path: '/assets/papercraft/diorama/prop_gacha_machine.webp', fallbackEmoji: '🎰', fallbackColor: '#E85D4A', status: 'approved', category: 'diorama' },
   prop_race_board: { key: 'prop_race_board', path: '/assets/papercraft/diorama/prop_race_board.webp', fallbackEmoji: '📋', fallbackColor: '#B84A39', status: 'approved', category: 'diorama' },
   prop_cash_register: { key: 'prop_cash_register', path: '/assets/papercraft/diorama/prop_cash_register.webp', fallbackEmoji: '🧾', fallbackColor: '#8C5E35', status: 'approved', category: 'diorama' },
-  tex_shop_floor: { key: 'tex_shop_floor', path: '/assets/papercraft/diorama/tex_shop_floor.webp', fallbackEmoji: '🧱', fallbackColor: '#D9C8B4', status: 'approved', category: 'diorama' },
+  diorama_alley_skyline: { key: 'diorama_alley_skyline', path: '/assets/papercraft/diorama/alley_skyline_backdrop.webp', fallbackEmoji: '🏮', fallbackColor: '#3A4354', status: 'approved', category: 'diorama' },
+  tex_shop_floor: { key: 'tex_shop_floor', path: '/assets/papercraft/diorama/tex_shop_floor_v2.webp', fallbackEmoji: '🧱', fallbackColor: '#B89E82', status: 'approved', category: 'diorama' },
   tex_shop_counter_wood: { key: 'tex_shop_counter_wood', path: '/assets/papercraft/diorama/tex_shop_counter_wood.webp', fallbackEmoji: '🪵', fallbackColor: '#6B3222', status: 'approved', category: 'diorama' },
   tex_shop_awning_stripe: { key: 'tex_shop_awning_stripe', path: '/assets/papercraft/diorama/tex_shop_awning_stripe.webp', fallbackEmoji: '⛺', fallbackColor: '#B84336', status: 'approved', category: 'diorama' },
 
@@ -171,7 +172,7 @@ export const ASSET_MANIFEST: Record<string, AssetManifestEntry> = {
   skin_dark_alchemy: { key: 'skin_dark_alchemy', path: '/assets/papercraft/skins/skin_dark_alchemy.webp', fallbackEmoji: '🧪', fallbackColor: '#4A4E54', status: 'approved', category: 'starter' },
   skin_thunder_gambler: { key: 'skin_thunder_gambler', path: '/assets/papercraft/skins/skin_thunder_gambler.webp', fallbackEmoji: '⚡', fallbackColor: '#8C5E35', status: 'approved', category: 'starter' },
   skin_chill_mart: { key: 'skin_chill_mart', path: '/assets/papercraft/skins/skin_chill_mart.webp', fallbackEmoji: '🐱', fallbackColor: '#CFE0C8', status: 'approved', category: 'starter' },
-  skin_boba_king_cell: { key: 'skin_boba_king_cell', path: '/assets/papercraft/skins/skin_boba_king_cell.webp', fallbackEmoji: '🪵', fallbackColor: '#BE9363', status: 'approved', category: 'starter' },
+  skin_boba_king_cell: { key: 'skin_boba_king_cell', path: '/assets/papercraft/skins/tex_hinoki_cell_v2.webp', fallbackEmoji: '🪵', fallbackColor: '#C89B6E', status: 'approved', category: 'starter' },
   skin_dark_alchemy_cell: { key: 'skin_dark_alchemy_cell', path: '/assets/papercraft/skins/skin_dark_alchemy_cell.webp', fallbackEmoji: '🪨', fallbackColor: '#383C42', status: 'approved', category: 'starter' },
   skin_thunder_gambler_cell: { key: 'skin_thunder_gambler_cell', path: '/assets/papercraft/skins/skin_thunder_gambler_cell.webp', fallbackEmoji: '🪵', fallbackColor: '#5E3B1E', status: 'approved', category: 'starter' },
   skin_chill_mart_cell: { key: 'skin_chill_mart_cell', path: '/assets/papercraft/skins/skin_chill_mart_cell.webp', fallbackEmoji: '🟩', fallbackColor: '#B7C9AA', status: 'approved', category: 'starter' },

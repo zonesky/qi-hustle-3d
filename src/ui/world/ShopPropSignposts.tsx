@@ -1,4 +1,3 @@
-import { Calendar, Sparkles, Swords, Trophy } from 'lucide-react';
 import {
   featureGate,
   getCalendarState,
@@ -30,8 +29,8 @@ export interface ShopPropSignpostsProps {
 }
 
 /**
- * 3D-anchored shopfront signposts for the Gacha Machine (right) and Notice Board (left).
- * Isolated cleanly so Phase 3 can restyle them into diegetic wooden hanging signs.
+ * Diegetic carved-cedar hanging wooden signboards anchored directly to the 3D Gacha Machine (right)
+ * and 3D Notice Board (left). Replaces the generic floating white Tailwind pills over the awning.
  */
 export function ShopPropSignposts({
   anchors,
@@ -92,13 +91,13 @@ export function ShopPropSignposts({
               type="button"
               data-testid="gacha-machine-anchor"
               onClick={onOpenGacha}
-              className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#FFF3C4]/95 px-2 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525] transition-transform hover:scale-105 xl:px-3 xl:py-1 xl:text-sm"
+              className="craft-wood-signpost-gold flex cursor-pointer items-center gap-1.5 whitespace-nowrap px-2.5 py-0.5 text-xs font-black tabular-nums xl:px-3 xl:py-1 xl:text-sm"
               title="點擊機緣販賣機抽取造型"
             >
-              <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#C84B31] xl:h-4 xl:w-4" />
+              <span className="h-2 w-2 shrink-0 rounded-full bg-[#B83828] shadow-[0_0_0_1px_#FFF6E5]" aria-hidden="true" />
               <span>{isCompactMobile ? '扭蛋' : '機緣販賣機'}</span>
               {gachaTickets > 0 && (
-                <span className="rounded-full bg-[#E85D4A] px-1.5 text-xs font-black text-[#FFF8EE]">
+                <span className="rounded bg-[#B83828] px-1.5 text-xs font-black text-[#FFF8EE]">
                   {gachaTickets}
                 </span>
               )}
@@ -108,9 +107,8 @@ export function ShopPropSignposts({
                 type="button"
                 data-testid="weekend-market-return-anchor"
                 onClick={onOpenWeekendMarket}
-                className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#F7A072]/95 px-2 py-0.5 text-xs font-black text-[#4A3525] shadow-[0_2px_0_#4A3525] hover:scale-105 xl:px-3 xl:py-1 xl:text-sm"
+                className="craft-btn craft-btn-vermilion px-2.5 py-0.5 text-xs xl:px-3 xl:text-sm"
               >
-                <Sparkles className="h-3 w-3 shrink-0 xl:h-3.5 xl:w-3.5" />
                 <span>巷口市集</span>
               </button>
             ) : nextEv ? (
@@ -118,10 +116,10 @@ export function ShopPropSignposts({
                 type="button"
                 data-testid="weekday-forecast-plaque"
                 onClick={onOpenEventCodex}
-                className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#FFF8EE]/95 px-2 py-0.5 text-xs font-bold text-[#6E4C32] tabular-nums shadow-[0_1px_0_#4A3525] hover:bg-[#FFF3C4] xl:px-2.5 xl:py-1 xl:text-sm"
+                className="craft-wood-subtag flex cursor-pointer items-center gap-1 whitespace-nowrap px-2 py-0.5 text-xs font-black tabular-nums hover:brightness-105 xl:px-2.5 xl:text-xs"
                 title="平日預告牌：點擊查看未來排程與活動集章冊（週末才可進市集）"
               >
-                <Calendar className="h-3 w-3 shrink-0 text-[#C84B31] xl:h-3.5 xl:w-3.5" />
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#D94B38]" aria-hidden="true" />
                 <span>
                   {isCompactMobile
                     ? `公休 ${nextEv.daysUntil}天`
@@ -157,23 +155,22 @@ export function ShopPropSignposts({
                 type="button"
                 data-testid="race-board-anchor"
                 onClick={() => onOpenRaceLobby({ isWeekendCup: false })}
-                className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#F7E5C4]/95 px-2.5 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525] transition-transform hover:scale-105 xl:px-3 xl:py-1 xl:text-sm"
+                className="craft-wood-signpost flex cursor-pointer items-center gap-1.5 whitespace-nowrap px-2.5 py-0.5 text-xs font-black tabular-nums xl:px-3 xl:py-1 xl:text-sm"
                 title="點擊檢定公告欄開始巷口拚翻桌"
               >
-                <Swords className="h-3.5 w-3.5 shrink-0 text-[#B84A39] xl:h-4 xl:w-4" />
+                <span className="h-2 w-2 shrink-0 rounded-full bg-[#E85D4A] shadow-[0_0_0_1px_#F4C453]" aria-hidden="true" />
                 <span>{hasActiveResume ? '續打檢定' : isCompactMobile ? '檢定' : '檢定公告欄'}</span>
               </button>
               <button
                 type="button"
                 data-testid="leaderboard-board-anchor"
                 onClick={onOpenLeaderboard}
-                className="relative flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#FFF3C4]/95 px-2.5 py-0.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_2px_0_#4A3525] transition-transform hover:scale-105 xl:px-3 xl:py-1 xl:text-sm"
+                className="craft-wood-signpost-gold relative flex cursor-pointer items-center gap-1 whitespace-nowrap px-2.5 py-0.5 text-xs font-black tabular-nums xl:px-3 xl:py-1 xl:text-sm"
                 title="查看巷口宗門打工檢定榜"
               >
-                <Trophy className="h-3.5 w-3.5 shrink-0 text-[#B86A1E] xl:h-4 xl:w-4" />
                 <span>{isCompactMobile ? '檢定榜' : '打工檢定榜'}</span>
                 {leaderboardClaims.some((c) => c.claimedAt === null) && (
-                  <span className="h-2 w-2 rounded-full bg-[#E85D4A]" aria-label="有未領月結獎勵" />
+                  <span className="h-2 w-2 rounded-full bg-[#B83828]" aria-label="有未領月結獎勵" />
                 )}
               </button>
             </div>
@@ -181,24 +178,14 @@ export function ShopPropSignposts({
               type="button"
               data-testid="race-weekend-cup-anchor"
               onClick={() => onOpenRaceLobby({ isWeekendCup: true })}
-              className={`flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-[#4A3525] px-2 py-0.5 text-xs font-bold shadow-[0_1px_0_#4A3525] xl:px-2.5 xl:py-1 xl:text-sm ${
+              className={`flex cursor-pointer items-center gap-1 whitespace-nowrap px-2 py-0.5 text-xs font-black xl:px-2.5 xl:text-xs ${
                 weekendOpen
-                  ? 'bg-[#FFE082]/95 text-[#4A3525]'
-                  : 'bg-[#EDE2D0]/95 text-[#6E4C32]'
+                  ? 'craft-wood-signpost-gold'
+                  : 'craft-wood-subtag opacity-90'
               }`}
               title={weekendOpen ? '週末計時盃賽開放中' : '週末盃賽週六日開放'}
             >
-              {weekendOpen ? (
-                <>
-                  <Trophy className="h-3 w-3 shrink-0 text-[#9E5B10]" />
-                  <span>週末盃開放</span>
-                </>
-              ) : (
-                <>
-                  <Calendar className="h-3 w-3 shrink-0 text-[#6E4C32]" />
-                  <span>週末盃公休</span>
-                </>
-              )}
+              <span>{weekendOpen ? '週末盃開放' : '週末盃公休'}</span>
             </button>
           </div>
         );

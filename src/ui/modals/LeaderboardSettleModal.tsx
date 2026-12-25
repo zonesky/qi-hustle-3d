@@ -41,7 +41,7 @@ export function LeaderboardSettleModal() {
     >
       <div
         style={{ maxHeight: 'calc(90dvh / var(--ui-scale))' }}
-        className="ui-modal-scale flex w-full max-w-md flex-col overflow-y-auto rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-4 text-[#4A3525] shadow-[0_10px_0_#4A3525] sm:p-6"
+        className="ui-modal-scale craft-hinoki-modal craft-washi-surface flex w-full max-w-md flex-col overflow-y-auto p-4 sm:p-6"
       >
         {/* Header Badge (Honest Local Notice: 街坊榜結算) */}
         <div className="flex flex-col items-center border-b-2 border-dashed border-[#4A3525]/30 pb-3 text-center">

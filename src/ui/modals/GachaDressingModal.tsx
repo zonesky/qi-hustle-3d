@@ -202,7 +202,7 @@ export function GachaDressingModal() {
       <div
         data-testid="gacha-modal"
         style={{ fontFamily: "'Noto Sans TC', sans-serif" }}
-        className="ui-modal-scale relative flex max-h-[94dvh] w-full max-w-3xl flex-col rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-3 text-[#4A3525] shadow-[0_10px_0_#4A3525] sm:p-5"
+        className="ui-modal-scale craft-hinoki-modal craft-washi-surface relative flex max-h-[94dvh] w-full max-w-3xl flex-col p-3 sm:p-5"
       >
         {/* Modal Header */}
         <div className="flex items-center justify-between gap-2 border-b-2 border-[#4A3525]/20 pb-2">
@@ -947,7 +947,7 @@ export function GachaDressingModal() {
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#362519]/65 p-3">
             <div
               data-testid="gacha-disclosure-modal"
-              className="flex max-h-[90dvh] w-full max-w-xl flex-col rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-4 text-[#4A3525] shadow-[0_8px_0_#4A3525]"
+              className="craft-hinoki-modal craft-washi-surface flex max-h-[90dvh] w-full max-w-xl flex-col p-4"
             >
               <div className="flex items-center justify-between border-b-2 border-[#4A3525]/20 pb-2">
                 <div>

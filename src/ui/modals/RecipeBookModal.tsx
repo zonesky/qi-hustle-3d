@@ -88,7 +88,7 @@ export function RecipeBookModal() {
       <div
         data-testid="recipe-book-modal"
         style={{ maxHeight: 'calc(88dvh / var(--ui-scale, 1))' }}
-        className="ui-modal-scale flex w-full max-w-2xl flex-col rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-5 text-[#4A3525] shadow-[0_10px_0_#4A3525]"
+        className="ui-modal-scale craft-hinoki-modal craft-washi-surface flex w-full max-w-2xl flex-col p-5"
       >
         <div className="flex items-center justify-between border-b-2 border-[#4A3525]/20 pb-3">
           <h2 className="text-lg font-black sm:text-xl">靈茶與黑暗秘方圖鑑</h2>

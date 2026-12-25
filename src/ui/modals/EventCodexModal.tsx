@@ -40,7 +40,7 @@ export function EventCodexModal() {
       <div
         data-testid="event-codex-modal"
         style={{ maxHeight: 'calc(88dvh / var(--ui-scale, 1))' }}
-        className="ui-modal-scale flex w-full max-w-2xl flex-col rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-4 text-[#4A3525] shadow-[0_10px_0_#4A3525] sm:p-5"
+        className="ui-modal-scale craft-hinoki-modal craft-washi-surface flex w-full max-w-2xl flex-col p-4 sm:p-5"
       >
         <div className="flex items-start justify-between gap-2 border-b-2 border-[#4A3525]/20 pb-3">
           <div className="min-w-0">

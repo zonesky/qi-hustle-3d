@@ -80,7 +80,7 @@ export function DialogueModal() {
     >
       <div
         data-testid="dialogue-card"
-        className={`ui-modal-scale origin-bottom flex w-full max-w-xl items-center gap-3 rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE]/98 text-[#4A3525] shadow-[0_6px_0_#4A3525] sm:shadow-[0_8px_0_#4A3525] ${
+        className={`ui-modal-scale craft-hinoki-modal craft-washi-surface origin-bottom flex w-full max-w-xl items-center gap-3 ${
           line.cameraFocus === 'board' ? 'p-2 sm:p-2.5' : 'p-3 sm:p-3.5'
         }`}
         onClick={(e) => {
@@ -89,7 +89,7 @@ export function DialogueModal() {
           advanceDialogue();
         }}
       >
-        <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border-2 border-[#4A3525] bg-[#F5E6D3]">
+        <div className="craft-card-washi flex h-16 w-16 shrink-0 items-center justify-center p-1">
           {npcEmoji ? (
             <span className="text-3xl" aria-label={speakerName}>
               {npcEmoji}
@@ -104,18 +104,18 @@ export function DialogueModal() {
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1.5">
-              <span className="shrink-0 rounded-lg bg-[#C89B6E] px-2 py-0.5 text-xs font-black text-[#FFF8EE]">
+              <span className="craft-stamp craft-stamp-vermilion shrink-0">
                 {speakerName}
               </span>
               {episodeTag && (
-                <span className="shrink-0 rounded-lg border border-[#4A3525]/35 bg-[#FFF3C4] px-1.5 py-0.5 text-xs font-bold text-[#4A3525]">
+                <span className="craft-stamp craft-stamp-gold shrink-0">
                   {episodeTag}
                 </span>
               )}
               {isCompressedRecapLine && (
                 <span
                   data-testid="dialogue-compressed-recap-badge"
-                  className="shrink-0 rounded-lg border border-[#4A3525]/35 bg-[#FFE2C6] px-1.5 py-0.5 text-xs font-black text-[#8C4A1F]"
+                  className="craft-stamp craft-stamp-wood shrink-0"
                 >
                   前情濃縮
                 </span>
@@ -128,15 +128,15 @@ export function DialogueModal() {
                 e.stopPropagation();
                 skipDialogue();
               }}
-              className="shrink-0 cursor-pointer rounded-lg border border-[#4A3525]/40 bg-[#F5E6D3] px-2 py-0.5 text-xs font-bold text-[#4A3525]"
+              className="craft-btn craft-btn-washi shrink-0 px-2.5 py-0.5 text-xs"
             >
               跳過
             </button>
           </div>
-          <p data-testid="dialogue-line-text" className="mt-1.5 text-sm font-bold leading-snug">
+          <p data-testid="dialogue-line-text" className="mt-1.5 text-sm font-bold leading-snug text-[#4A3525]">
             {interpolatedText}
           </p>
-          <div className="mt-1 flex items-center justify-between gap-2 text-xs font-bold text-[#8C5E35]">
+          <div className="mt-1 flex items-center justify-between gap-2 text-xs font-bold text-[#75563E]">
             <span className="truncate">{activeEpisode.title}</span>
             <span className="shrink-0 tabular-nums">
               點擊繼續 ({dialogueLineIndex + 1}/{activeEpisode.lines.length})

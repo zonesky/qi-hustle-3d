@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Volume2, VolumeX, BookOpen, Shirt, Settings, Flame, Bug, Compass, Footprints, Coins, Gem, Calendar, Sparkles } from 'lucide-react';
+import { Volume2, VolumeX, Bug, Compass, Gem, Calendar, Sparkles } from 'lucide-react';
 import { audioManager } from '../audio';
 import { getDifficultyBandConfig } from '../data';
 import { formatCompactNumber, getChapterForBusinessDay, getNextBusinessDayToPlay, getWeekendStatus } from '../engine';
 import { useGameStore } from '../store/useGameStore';
+import { CraftIcon, PaperButton } from './kit';
 
 interface CornerHudProps {
   isDebugEnabled: boolean;
@@ -51,78 +52,83 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
   };
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-start p-1.5 md:p-3.5">
+    <div
+      className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-start p-1.5 md:p-3.5"
+      style={{
+        paddingTop: 'max(6px, env(safe-area-inset-top))',
+        paddingLeft: 'max(6px, env(safe-area-inset-left))',
+        paddingRight: 'max(6px, env(safe-area-inset-right))',
+      }}
+    >
       <div
         data-testid="top-hud-bar"
         className="flex items-start justify-between gap-1.5 md:gap-3"
       >
-        {/* Top-Left Single Handcrafted Wooden Plaque (single-row <=56px on mobile; integrated 2nd line <=22vw x <=14dvh on desktop) */}
+        {/* Top-Left Handcrafted Hinoki & Washi Shop Plaque */}
         <div
           className="pointer-events-auto flex min-w-0 shrink items-center gap-1.5"
           style={{ transform: 'scale(var(--ui-scale))', transformOrigin: 'top left' }}
         >
           <div
             data-testid="hud-wooden-plaque"
-            className="flex min-h-[44px] flex-col justify-center rounded-xl border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-1.5 py-1 text-xs text-[#4A3525] shadow-[0_3px_0_#4A3525] md:min-h-[48px] md:rounded-2xl md:px-1.5 md:py-1 md:shadow-[0_4px_0_#4A3525] xl:px-2.5 2xl:px-3.5 2xl:py-2"
+            className="craft-wood-plaque flex min-h-[42px] flex-col justify-center px-1.5 py-0.5 text-xs md:min-h-[48px] md:px-1.5 md:py-1 xl:px-2.5 2xl:px-3.5 2xl:py-2"
           >
             <div className="flex flex-nowrap items-center gap-1 xl:gap-1.5 2xl:gap-2">
-              {/* Day & Chapter */}
-              <span className="shrink-0 text-xs font-black tracking-tight text-[#8C522B] tabular-nums md:text-base 2xl:text-lg">
+              {/* Day Stamp */}
+              <span className="shrink-0 rounded bg-[#7A4E2D] px-1 py-0.5 text-xs font-black tracking-tight text-[#FFF7E8] tabular-nums xl:rounded-md xl:px-1.5 xl:text-sm 2xl:text-base">
                 <span className="xl:hidden">D{day}</span>
                 <span className="hidden xl:inline">
                   {day > 7 ? `無盡D${day}` : `D${day}/7`}
                 </span>
               </span>
 
-              <span className="h-3.5 w-px shrink-0 bg-[#4A3525]/25 2xl:h-4" aria-hidden="true" />
-
               {/* Steps */}
               <span
-                className="flex shrink-0 items-center gap-0.5 text-xs font-black tabular-nums md:text-base 2xl:text-lg"
+                className="flex shrink-0 items-center gap-0.5 text-xs font-black tabular-nums md:text-sm xl:text-base 2xl:text-lg"
                 data-testid="hud-steps"
                 title="剩餘步數"
               >
-                <Footprints className="h-3 w-3 text-[#8C5E35] 2xl:h-4 2xl:w-4" />
+                <CraftIcon assetKey="ui_pill_steps" alt="步數" className="h-3.5 w-3.5 xl:h-4 xl:w-4 2xl:h-5 2xl:w-5" />
                 <span>{stepsLeft}</span>
               </span>
 
-              <span className="h-3.5 w-px shrink-0 bg-[#4A3525]/25 2xl:h-4" aria-hidden="true" />
+              <span className="h-3 w-px shrink-0 bg-[#7A4E2D]/30 md:h-3.5 2xl:h-4" aria-hidden="true" />
 
               {/* Gold */}
               <span
-                className="flex shrink-0 items-center gap-0.5 text-xs font-black tabular-nums md:text-base 2xl:text-lg"
+                className="flex shrink-0 items-center gap-0.5 text-xs font-black tabular-nums md:text-sm xl:text-base 2xl:text-lg"
                 data-testid="hud-gold"
                 title="金幣"
               >
-                <Coins className="h-3 w-3 text-[#C27832] 2xl:h-4 2xl:w-4" />
+                <CraftIcon assetKey="ui_gold_coin" alt="金幣" className="h-3.5 w-3.5 xl:h-4 xl:w-4 2xl:h-5 2xl:w-5" />
                 <span>{shopGold}</span>
               </span>
 
-              <span className="h-3.5 w-px shrink-0 bg-[#4A3525]/25 2xl:h-4" aria-hidden="true" />
+              <span className="h-3 w-px shrink-0 bg-[#7A4E2D]/30 md:h-3.5 2xl:h-4" aria-hidden="true" />
 
               {/* Spirit Stone Progress */}
               <div
-                className="flex min-w-[44px] flex-col justify-center gap-0.5 xl:min-w-[66px] 2xl:min-w-[82px]"
+                className="flex min-w-[40px] flex-col justify-center gap-0.5 xl:min-w-[66px] 2xl:min-w-[82px]"
                 title="靈石目標進度"
               >
                 <div className="flex items-center justify-between gap-0.5 text-xs leading-none font-black tabular-nums 2xl:text-sm">
                   <span className="flex items-center gap-0.5">
-                    <Gem className="h-3 w-3 shrink-0 text-[#4A89B8] 2xl:h-4 2xl:w-4" />
-                    <span className="md:text-base md:leading-none 2xl:text-lg">{formatCompactNumber(stageScore)}</span>
+                    <Gem className="h-3 w-3 shrink-0 text-[#3F7D9E] 2xl:h-4 2xl:w-4" />
+                    <span className="md:text-sm md:leading-none xl:text-base 2xl:text-lg">{formatCompactNumber(stageScore)}</span>
                   </span>
-                  <span className="text-xs font-bold text-[#4A3525]/75 2xl:text-sm">
+                  <span className="text-xs font-bold text-[#75563E] 2xl:text-sm">
                     /{formatCompactNumber(targetScore)}
                   </span>
                 </div>
-                <div className="h-1.5 w-full overflow-hidden rounded-full border border-[#4A3525]/40 bg-[#E8D5BE] 2xl:h-2">
+                <div className="h-1.5 w-full overflow-hidden rounded-full border border-[#7A4E2D]/50 bg-[#E4D2B7] 2xl:h-2">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#F4B942] to-[#E85D4A] transition-all duration-300"
+                    className="h-full rounded-full bg-gradient-to-r from-[#E8A838] to-[#D94B38] transition-all duration-300"
                     style={{ width: `${scorePct}%` }}
                   />
                 </div>
               </div>
 
-              <span className="h-3.5 w-px shrink-0 bg-[#4A3525]/25 2xl:h-4" aria-hidden="true" />
+              <span className="h-3 w-px shrink-0 bg-[#7A4E2D]/30 md:h-3.5 2xl:h-4" aria-hidden="true" />
 
               {/* Fever Shaker Meter */}
               <button
@@ -131,26 +137,26 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
                   if (feverReady) activateFever();
                 }}
                 disabled={!feverReady}
-                className={`flex shrink-0 items-center gap-0.5 rounded-lg px-0.5 py-0.5 text-xs font-black tabular-nums transition-transform 2xl:px-1 2xl:text-base ${
+                className={`flex shrink-0 items-center gap-0.5 rounded-lg px-0.5 py-0.5 text-xs font-black tabular-nums transition-transform xl:px-1 2xl:px-1.5 2xl:text-base ${
                   isFeverActive
-                    ? 'animate-pulse bg-[#E85D4A] text-[#FFF8EE]'
+                    ? 'animate-pulse bg-[#D94B38] text-[#FFF8EE]'
                     : feverReady
-                    ? 'cursor-pointer bg-[#F4B942] text-[#4A3525] hover:scale-105 active:translate-y-0.5'
-                    : 'cursor-default text-[#4A3525]/85'
+                    ? 'cursor-pointer bg-[#F4C453] text-[#4A3525] shadow-[0_1.5px_0_#6E4526] hover:scale-105 active:translate-y-0.5'
+                    : 'cursor-default text-[#5C3820]'
                 }`}
                 title={feverReady ? '點擊開啟狂熱搖搖杯！' : '狂熱雪克條'}
               >
-                <Flame className="h-3 w-3 text-[#D96B27] 2xl:h-4 2xl:w-4" />
+                <CraftIcon assetKey="ui_fever_flame" alt="狂熱" className="h-3.5 w-3.5 xl:h-4 xl:w-4 2xl:h-5 2xl:w-5" />
                 <span>{isFeverActive ? '狂熱!' : `${Math.min(100, Math.round(feverCharge))}%`}</span>
               </button>
             </div>
 
-            {/* Integrated Secondary Row inside Desktop Wooden Plaque (Chapter + Season Bracket; zero extra floating bar) */}
+            {/* Integrated Secondary Row inside Desktop Wooden Plaque */}
             {bandCfg && (
-              <div className="mt-0.5 hidden items-center justify-between gap-1.5 border-t border-[#4A3525]/20 pt-0.5 text-xs md:flex 2xl:mt-1 2xl:pt-1 2xl:text-sm">
+              <div className="mt-0.5 hidden items-center justify-between gap-1.5 border-t border-dashed border-[#7A4E2D]/35 pt-0.5 text-xs md:flex 2xl:mt-1 2xl:pt-1 2xl:text-sm">
                 <span
                   data-testid="hud-chapter-label"
-                  className="font-bold text-[#8C5E35] tabular-nums"
+                  className="font-bold text-[#75563E] tabular-nums"
                 >
                   第{currentChapter.index}章
                   <span className="hidden xl:inline">・{currentChapter.title}</span>
@@ -163,15 +169,15 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
                     audioManager.playSfx('sfx_ui_click');
                     setShowGachaDressing(true, 'tier');
                   }}
-                  className="inline-flex cursor-pointer items-center gap-1 font-black text-[#4A3525] tabular-nums hover:text-[#8C522B]"
+                  className="inline-flex cursor-pointer items-center gap-1 font-black text-[#4A3525] tabular-nums hover:text-[#B83828]"
                   title="查看本季檔位與難度階級"
                 >
-                  <Calendar className="h-3 w-3 shrink-0 text-[#8C522B] 2xl:h-3.5 2xl:w-3.5" />
+                  <Calendar className="h-3 w-3 shrink-0 text-[#7A4E2D] 2xl:h-3.5 2xl:w-3.5" />
                   <span>
                     {bandCfg.shortName}・第{activeTier}階
                   </span>
                   {weekend.isWeekend && (
-                    <span className="inline-flex items-center gap-0.5 rounded bg-[#F4B942] px-1 text-xs font-black text-[#4A3525]">
+                    <span className="craft-stamp craft-stamp-gold px-1 py-0 text-xs">
                       <Sparkles className="h-3 w-3 shrink-0" />
                       週末
                     </span>
@@ -182,16 +188,16 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
           </div>
 
           {comboCount > 1 && (
-            <div className="shrink-0 rounded-full border-2 border-[#4A3525] bg-[#E85D4A] px-2 py-0.5 text-xs font-black text-[#FFF8EE] tabular-nums shadow-[0_2px_0_#4A3525]">
+            <div className="craft-stamp craft-stamp-vermilion shrink-0 px-2 py-1 text-xs tabular-nums shadow-[0_2px_0_#7B2216]">
               ×{comboCount}
             </div>
           )}
         </div>
 
-        {/* Top-Right Floating Circular Craft Buttons (strictly 3 buttons: 衣櫃 / 圖鑑 / 設定; >=44px mobile, 48-56px & gap>=10px desktop) */}
+        {/* Top-Right Handcrafted Papercraft Medallion Buttons (strictly 3 buttons: 衣櫃 / 圖鑑 / 設定) */}
         <div
           data-testid="hud-right-buttons"
-          className="pointer-events-auto relative flex shrink-0 items-center gap-1.5 md:gap-2.5"
+          className="pointer-events-auto relative flex shrink-0 items-center gap-1 md:gap-2.5"
         >
           <button
             type="button"
@@ -199,11 +205,11 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
               audioManager.playSfx('sfx_ui_click');
               setShowGachaDressing(true);
             }}
-            className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border-2 border-[#4A3525] bg-[#FFF8EE] text-[#4A3525] shadow-[0_3px_0_#4A3525] transition-transform hover:scale-105 active:translate-y-0.5 md:h-[52px] md:w-[52px]"
+            className="craft-seal-btn flex h-11 w-11 cursor-pointer items-center justify-center p-1.5 md:h-[52px] md:w-[52px]"
             title="衣櫃與扭蛋"
             aria-label="衣櫃與扭蛋"
           >
-            <Shirt className="h-5 w-5" />
+            <CraftIcon assetKey="ui_btn_wardrobe" alt="衣櫃與扭蛋" className="h-8 w-8 md:h-9 md:w-9" />
           </button>
 
           <button
@@ -212,11 +218,11 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
               audioManager.playSfx('sfx_ui_click');
               setShowRecipeBook(true);
             }}
-            className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border-2 border-[#4A3525] bg-[#FFF3C4] text-[#4A3525] shadow-[0_3px_0_#4A3525] transition-transform hover:scale-105 active:translate-y-0.5 md:h-[52px] md:w-[52px]"
+            className="craft-seal-btn flex h-11 w-11 cursor-pointer items-center justify-center p-1.5 md:h-[52px] md:w-[52px]"
             title="靈茶圖鑑"
             aria-label="靈茶圖鑑"
           >
-            <BookOpen className="h-5 w-5" />
+            <CraftIcon assetKey="ui_btn_recipe" alt="靈茶圖鑑" className="h-8 w-8 md:h-9 md:w-9" />
           </button>
 
           <button
@@ -225,22 +231,22 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
               audioManager.playSfx('sfx_ui_click');
               setSettingsOpen((v) => !v);
             }}
-            className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border-2 border-[#4A3525] bg-[#F5E6D3] text-[#4A3525] shadow-[0_3px_0_#4A3525] transition-transform hover:scale-105 active:translate-y-0.5 md:h-[52px] md:w-[52px]"
+            className="craft-seal-btn flex h-11 w-11 cursor-pointer items-center justify-center p-1.5 md:h-[52px] md:w-[52px]"
             title="設定與指南"
             aria-label="設定與指南"
           >
-            <Settings className="h-5 w-5" />
+            <CraftIcon assetKey="ui_btn_more" alt="設定與指南" className="h-8 w-8 md:h-9 md:w-9" />
           </button>
 
-          {/* Settings Wooden Popover */}
+          {/* Settings Hinoki & Washi Ledger Popover */}
           {settingsOpen && (
-            <div className="absolute top-12 right-0 z-40 w-64 rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE] p-4 text-sm text-[#4A3525] shadow-[0_6px_0_#4A3525] md:top-14">
-              <div className="mb-3 flex items-center justify-between font-black">
-                <span>茶舖設定</span>
+            <div className="craft-hinoki-modal absolute top-12 right-0 z-40 w-64 overflow-hidden text-sm md:top-14">
+              <div className="craft-hinoki-header flex items-center justify-between px-3.5 py-2 text-[#FFF7E8]">
+                <span className="font-black tracking-wide">茶舖帳本設定</span>
                 <button
                   type="button"
                   onClick={() => updateAudio({ muted: !audioSettings.muted })}
-                  className="flex items-center gap-1 rounded-lg border border-[#4A3525] bg-[#F5E6D3] px-2 py-1 text-xs font-bold"
+                  className="flex cursor-pointer items-center gap-1 rounded-md border border-[#F3D9B4]/50 bg-[#5C3820] px-2 py-0.5 text-xs font-bold text-[#FFF7E8]"
                 >
                   {audioSettings.muted ? (
                     <>
@@ -254,95 +260,99 @@ export function CornerHud({ isDebugEnabled, onToggleDebug }: CornerHudProps) {
                 </button>
               </div>
 
-              <div className="mb-2.5 flex items-center justify-between text-xs font-bold text-[#4A3525]/85 tabular-nums">
-                <span>今日免費整理</span>
-                <span>{freeMovesLeft}/3</span>
-              </div>
-
-              <div className="mb-2.5 rounded-xl border border-[#4A3525]/25 bg-[#F5E6D3] px-2.5 py-1.5 text-xs">
-                <div className="flex items-center justify-between font-black">
-                  <span>{bandCfg ? `${bandCfg.name}（${bandCfg.shortName}）` : '尚未登記檔位'}</span>
-                  <span className="tabular-nums">第 {activeTier} 階</span>
+              <div className="craft-washi-surface p-3.5">
+                <div className="mb-2.5 flex items-center justify-between text-xs font-bold text-[#5C3820] tabular-nums">
+                  <span>今日免費整理</span>
+                  <span className="craft-stamp craft-stamp-wood">{freeMovesLeft}/3</span>
                 </div>
-                <div className="mt-0.5 text-[#8C5E35] tabular-nums">
-                  {season.seasonId} 賽季 · 第 {currentChapter.index} 章「{currentChapter.title}」 · {weekend.dayLabel}
+
+                <div className="craft-card-washi-inset mb-2.5 px-2.5 py-1.5 text-xs">
+                  <div className="flex items-center justify-between font-black">
+                    <span>{bandCfg ? `${bandCfg.name}（${bandCfg.shortName}）` : '尚未登記檔位'}</span>
+                    <span className="tabular-nums">第 {activeTier} 階</span>
+                  </div>
+                  <div className="mt-0.5 text-[#75563E] tabular-nums">
+                    {season.seasonId} 賽季 · 第 {currentChapter.index} 章「{currentChapter.title}」 · {weekend.dayLabel}
+                  </div>
                 </div>
-              </div>
 
-              <label className="mb-2.5 block text-xs font-bold">
-                背景音樂 ({Math.round(audioSettings.bgmVolume * 100)}%)
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={audioSettings.bgmVolume}
-                  onChange={(e) => updateAudio({ bgmVolume: Number(e.target.value) })}
-                  className="mt-1 w-full accent-[#C89B6E]"
-                />
-              </label>
+                <label className="mb-2.5 block text-xs font-bold">
+                  背景音樂 ({Math.round(audioSettings.bgmVolume * 100)}%)
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={audioSettings.bgmVolume}
+                    onChange={(e) => updateAudio({ bgmVolume: Number(e.target.value) })}
+                    className="mt-1 w-full accent-[#B83828]"
+                  />
+                </label>
 
-              <label className="mb-3 block text-xs font-bold">
-                音效音量 ({Math.round(audioSettings.sfxVolume * 100)}%)
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={audioSettings.sfxVolume}
-                  onChange={(e) => updateAudio({ sfxVolume: Number(e.target.value) })}
-                  className="mt-1 w-full accent-[#C89B6E]"
-                />
-              </label>
+                <label className="mb-3 block text-xs font-bold">
+                  音效音量 ({Math.round(audioSettings.sfxVolume * 100)}%)
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={audioSettings.sfxVolume}
+                    onChange={(e) => updateAudio({ sfxVolume: Number(e.target.value) })}
+                    className="mt-1 w-full accent-[#B83828]"
+                  />
+                </label>
 
-              <div className="mb-3 flex items-center justify-between text-xs font-bold">
-                <span>震動回饋</span>
-                <button
-                  type="button"
-                  onClick={() => setHapticsEnabled(!hapticsEnabled)}
-                  className={`rounded-lg border border-[#4A3525] px-2.5 py-1 text-xs font-bold ${
-                    hapticsEnabled ? 'bg-[#8CD790]' : 'bg-[#E8D5BE]'
-                  }`}
-                >
-                  {hapticsEnabled ? '開' : '關'}
-                </button>
-              </div>
+                <div className="mb-3 flex items-center justify-between text-xs font-bold">
+                  <span>震動回饋</span>
+                  <PaperButton
+                    size="sm"
+                    variant={hapticsEnabled ? 'jade' : 'washi'}
+                    onClick={() => setHapticsEnabled(!hapticsEnabled)}
+                    className="min-h-[26px] px-2.5 py-0.5"
+                  >
+                    {hapticsEnabled ? '開' : '關'}
+                  </PaperButton>
+                </div>
 
-              <div className="flex flex-col gap-2 border-t border-[#4A3525]/20 pt-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    useGameStore.setState({ activeDayGuideDay: day });
-                    setSettingsOpen(false);
-                  }}
-                  className="flex items-center justify-center gap-1.5 rounded-xl border border-[#4A3525] bg-[#FFF3C4] py-1.5 text-xs font-bold"
-                >
-                  <Compass className="h-3.5 w-3.5" />
-                  查看今日營業指南
-                </button>
-                {isDebugEnabled && (
-                  <button
-                    type="button"
+                <div className="flex flex-col gap-2 border-t border-dashed border-[#7A4E2D]/35 pt-2.5">
+                  <PaperButton
+                    size="sm"
+                    variant="gold"
+                    onClick={() => {
+                      useGameStore.setState({ activeDayGuideDay: day });
+                      setSettingsOpen(false);
+                    }}
+                    className="w-full"
+                  >
+                    <Compass className="h-3.5 w-3.5" />
+                    查看今日營業指南
+                  </PaperButton>
+                  {isDebugEnabled && (
+                    <PaperButton
+                      size="sm"
+                      variant="washi"
+                      onClick={() => {
+                        setSettingsOpen(false);
+                        onToggleDebug();
+                      }}
+                      className="w-full"
+                    >
+                      <Bug className="h-3.5 w-3.5" />
+                      開啟 Debug 面板
+                    </PaperButton>
+                  )}
+                  <PaperButton
+                    size="sm"
+                    variant="vermilion"
                     onClick={() => {
                       setSettingsOpen(false);
-                      onToggleDebug();
+                      restartRun();
                     }}
-                    className="flex items-center justify-center gap-1.5 rounded-xl border border-[#4A3525] bg-[#EFE3F7] py-1.5 text-xs font-bold"
+                    className="w-full"
                   >
-                    <Bug className="h-3.5 w-3.5" />
-                    開啟 Debug 面板
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSettingsOpen(false);
-                    restartRun();
-                  }}
-                  className="rounded-xl border border-[#4A3525] bg-[#F7A072] py-1.5 text-xs font-black text-[#4A3525]"
-                >
-                  重新開局
-                </button>
+                    重新開局
+                  </PaperButton>
+                </div>
               </div>
             </div>
           )}
