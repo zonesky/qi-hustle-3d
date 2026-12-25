@@ -179,9 +179,14 @@ export function createSkyGradientTexture(): THREE.CanvasTexture {
 }
 
 let cachedContactShadowTexture: THREE.CanvasTexture | null = null;
+let cachedRectContactAOTexture: THREE.CanvasTexture | null = null;
+let cachedHorizonMistTexture: THREE.CanvasTexture | null = null;
+let cachedLanternPoolTexture: THREE.CanvasTexture | null = null;
+let cachedSteamWispTexture: THREE.CanvasTexture | null = null;
 
 /**
  * Soft elliptical contact shadow texture for standees and board items (shared cached instance).
+ * Uses warm-umber ink tones (#362519 -> #4A3525) — never pure black #000000.
  */
 export function createContactShadowTexture(): THREE.CanvasTexture {
   if (cachedContactShadowTexture) {
@@ -192,10 +197,11 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
   canvas.height = 128;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 60);
-    grad.addColorStop(0, 'rgba(54, 37, 25, 0.58)');
-    grad.addColorStop(0.55, 'rgba(54, 37, 25, 0.28)');
-    grad.addColorStop(1, 'rgba(54, 37, 25, 0)');
+    const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+    grad.addColorStop(0.0, 'rgba(54, 37, 25, 0.66)');
+    grad.addColorStop(0.38, 'rgba(64, 44, 30, 0.44)');
+    grad.addColorStop(0.72, 'rgba(74, 53, 37, 0.16)');
+    grad.addColorStop(1.0, 'rgba(74, 53, 37, 0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 128, 128);
   }
@@ -203,6 +209,347 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.userData.__sharedCache = true;
   cachedContactShadowTexture = tex;
+  return tex;
+}
+
+/**
+ * Soft rounded-rectangle warm ambient occlusion decal texture for grounding the
+ * wooden merge board, joker rack plinth, and foreground tea counter onto stone pavers.
+ */
+export function createRectContactAOTexture(): THREE.CanvasTexture {
+  if (cachedRectContactAOTexture) {
+    return cachedRectContactAOTexture;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 256, 256);
+    // Layered soft rounded rectangles to produce smooth edge falloff without blur filter gaps
+    const layers: Array<{ inset: number; radius: number; alpha: number }> = [
+      { inset: 8, radius: 36, alpha: 0.08 },
+      { inset: 16, radius: 32, alpha: 0.11 },
+      { inset: 26, radius: 28, alpha: 0.14 },
+      { inset: 36, radius: 24, alpha: 0.18 },
+      { inset: 46, radius: 20, alpha: 0.22 },
+      { inset: 56, radius: 16, alpha: 0.22 },
+    ];
+    for (const layer of layers) {
+      ctx.fillStyle = `rgba(54, 37, 25, ${layer.alpha})`;
+      roundRect(
+        ctx,
+        layer.inset,
+        layer.inset,
+        256 - layer.inset * 2,
+        256 - layer.inset * 2,
+        layer.radius
+      );
+      ctx.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData.__sharedCache = true;
+  cachedRectContactAOTexture = tex;
+  return tex;
+}
+
+/**
+ * Soft twilight alley mist/vignette gradient used along the rear stone edge so the
+ * courtyard dissolves seamlessly into the evening xianxia lane skyline.
+ */
+export function createHorizonMistTexture(): THREE.CanvasTexture {
+  if (cachedHorizonMistTexture) {
+    return cachedHorizonMistTexture;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 256, 256);
+    const grad = ctx.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0.0, 'rgba(84, 68, 82, 0.88)');
+    grad.addColorStop(0.32, 'rgba(116, 89, 86, 0.56)');
+    grad.addColorStop(0.66, 'rgba(148, 114, 96, 0.20)');
+    grad.addColorStop(1.0, 'rgba(148, 114, 96, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData.__sharedCache = true;
+  cachedHorizonMistTexture = tex;
+  return tex;
+}
+
+/**
+ * Procedural weathered sandstone curb & stepped lane edging texture with warm mortar seams.
+ */
+export function createWeatheredStoneCurbTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#B8A894';
+    ctx.fillRect(0, 0, 512, 256);
+
+    const blocks = 4;
+    const bw = 512 / blocks;
+    const shades = ['#CEC0AC', '#C5B6A0', '#D3C6B2', '#BFB09B'];
+    for (let i = 0; i < blocks; i++) {
+      const x = i * bw;
+      ctx.fillStyle = shades[i % shades.length];
+      roundRect(ctx, x + 4, 6, bw - 8, 244, 6);
+      ctx.fill();
+
+      // Top highlight lip
+      ctx.fillStyle = 'rgba(255, 248, 236, 0.34)';
+      ctx.fillRect(x + 8, 8, bw - 16, 10);
+
+      // Warm ink-brown mortar seam & base weathering
+      ctx.fillStyle = 'rgba(74, 53, 37, 0.36)';
+      ctx.fillRect(x, 0, 4, 256);
+
+      const baseGrad = ctx.createLinearGradient(0, 180, 0, 256);
+      baseGrad.addColorStop(0, 'rgba(74, 53, 37, 0)');
+      baseGrad.addColorStop(1, 'rgba(74, 66, 48, 0.38)');
+      ctx.fillStyle = baseGrad;
+      ctx.fillRect(x + 4, 180, bw - 8, 76);
+    }
+
+    // Subtle matte stone grain speckles
+    for (let i = 0; i < 650; i++) {
+      const x = (i * 113) % 512;
+      const y = (i * 179) % 256;
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(255, 250, 240, 0.16)' : 'rgba(74, 53, 37, 0.11)';
+      ctx.fillRect(x, y, 2, 2);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 1);
+  return tex;
+}
+
+/**
+ * Procedural weathered hinoki/cedar vertical wood texture for the rear courtyard lane fence.
+ */
+export function createCedarSlatTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#7E5436';
+    ctx.fillRect(0, 0, 256, 256);
+
+    const planks = 4;
+    const pw = 256 / planks;
+    const tones = ['#84593A', '#7A5033', '#8B5F3E', '#744B2F'];
+    for (let p = 0; p < planks; p++) {
+      const x = p * pw;
+      ctx.fillStyle = tones[p % tones.length];
+      ctx.fillRect(x + 2, 0, pw - 4, 256);
+
+      // Subtle vertical wood grain streaks
+      for (let g = 0; g < 10; g++) {
+        const gx = x + 6 + (g * (pw - 12)) / 10;
+        ctx.strokeStyle =
+          g % 2 === 0 ? 'rgba(74, 53, 37, 0.18)' : 'rgba(255, 232, 204, 0.09)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(gx, 0);
+        for (let y = 0; y <= 256; y += 32) {
+          ctx.lineTo(gx + Math.sin((y + g * 29) * 0.04) * 2.2, y);
+        }
+        ctx.stroke();
+      }
+
+      // Plank joint
+      ctx.fillStyle = 'rgba(74, 53, 37, 0.42)';
+      ctx.fillRect(x, 0, 2, 256);
+    }
+
+    // Subtle dark base grounding patina
+    const baseGrad = ctx.createLinearGradient(0, 175, 0, 256);
+    baseGrad.addColorStop(0, 'rgba(74, 53, 37, 0)');
+    baseGrad.addColorStop(1, 'rgba(64, 42, 28, 0.34)');
+    ctx.fillStyle = baseGrad;
+    ctx.fillRect(0, 175, 256, 81);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
+/**
+ * Hand-thrown Taiwanese matte-satin terracotta/glazed stoneware planter texture.
+ */
+export function createTerracottaPotTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const bodyGrad = ctx.createLinearGradient(0, 0, 0, 256);
+    bodyGrad.addColorStop(0.0, '#C77A52');
+    bodyGrad.addColorStop(0.18, '#B86A44');
+    bodyGrad.addColorStop(0.55, '#A95C3A');
+    bodyGrad.addColorStop(0.88, '#8E4B2F');
+    bodyGrad.addColorStop(1.0, '#6F3A25');
+    ctx.fillStyle = bodyGrad;
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Subtle stoneware glaze bands & throwing rings
+    ctx.fillStyle = 'rgba(246, 224, 194, 0.16)';
+    ctx.fillRect(0, 14, 256, 12);
+    ctx.fillStyle = 'rgba(74, 53, 37, 0.24)';
+    ctx.fillRect(0, 32, 256, 5);
+    ctx.fillStyle = 'rgba(232, 186, 122, 0.18)';
+    ctx.fillRect(0, 96, 256, 14);
+    ctx.fillStyle = 'rgba(74, 53, 37, 0.16)';
+    for (let y = 44; y < 240; y += 16) {
+      ctx.fillRect(0, y, 256, 1.5);
+    }
+
+    // Kiln mineral speckles
+    for (let i = 0; i < 420; i++) {
+      const x = (i * 89) % 256;
+      const y = (i * 151) % 256;
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(255, 240, 220, 0.12)' : 'rgba(74, 53, 37, 0.14)';
+      ctx.fillRect(x, y, 2, 2);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
+/**
+ * Hand-painted matte clay-figurine miniature tea-bush / sage-jade foliage texture
+ * so sculpted courtyard planters match the handcrafted diorama art bible (no flat poly).
+ */
+export function createMiniatureFoliageTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0.0, '#789A6C');
+    grad.addColorStop(0.55, '#597B55');
+    grad.addColorStop(1.0, '#3D573F');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Layered hand-painted botanical leaf strokes
+    const leafPalette = ['#89AB78', '#6B8F63', '#4E6F4B', '#98B47E', '#3F5A40'];
+    for (let i = 0; i < 160; i++) {
+      const x = (i * 73 + 19) % 256;
+      const y = (i * 107 + 13) % 256;
+      const rx = 10 + (i % 9);
+      const ry = 5 + (i % 5);
+      const angle = ((i * 41) % 360) * (Math.PI / 180);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.fillStyle = leafPalette[i % leafPalette.length];
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Subtle #4A3525 warm ink rim shadow on lower side
+      ctx.strokeStyle = 'rgba(74, 53, 37, 0.22)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Tiny warm tea-blossom buds scattered sparingly
+    for (let i = 0; i < 14; i++) {
+      const x = (i * 97 + 31) % 240 + 8;
+      const y = (i * 53 + 22) % 180 + 12;
+      ctx.fillStyle = i % 2 === 0 ? '#F4E5C8' : '#EBC67E';
+      ctx.beginPath();
+      ctx.arc(x, y, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
+/**
+ * Warm golden-amber radial light pool decal texture cast by hanging tea-shop lanterns onto stone pavers.
+ */
+export function createLanternPoolTexture(): THREE.CanvasTexture {
+  if (cachedLanternPoolTexture) {
+    return cachedLanternPoolTexture;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+    grad.addColorStop(0.0, 'rgba(255, 206, 128, 0.65)');
+    grad.addColorStop(0.38, 'rgba(244, 162, 74, 0.34)');
+    grad.addColorStop(0.74, 'rgba(218, 124, 52, 0.10)');
+    grad.addColorStop(1.0, 'rgba(218, 124, 52, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 128, 128);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData.__sharedCache = true;
+  cachedLanternPoolTexture = tex;
+  return tex;
+}
+
+/**
+ * Soft curling warm cream-washi steam wisp texture for rising tea furnace / cauldron steam.
+ */
+export function createSteamWispTexture(): THREE.CanvasTexture {
+  if (cachedSteamWispTexture) {
+    return cachedSteamWispTexture;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 128, 128);
+    // Overlapping soft puffs forming a gentle organic curling wisp
+    const puffs: Array<[number, number, number, number]> = [
+      [58, 76, 36, 0.42],
+      [70, 56, 34, 0.38],
+      [56, 40, 28, 0.30],
+      [64, 64, 44, 0.24],
+    ];
+    for (const [cx, cy, r, a] of puffs) {
+      const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, r);
+      grad.addColorStop(0.0, `rgba(255, 247, 234, ${a})`);
+      grad.addColorStop(0.55, `rgba(246, 232, 212, ${a * 0.48})`);
+      grad.addColorStop(1.0, 'rgba(246, 232, 212, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 128, 128);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData.__sharedCache = true;
+  cachedSteamWispTexture = tex;
   return tex;
 }
 
