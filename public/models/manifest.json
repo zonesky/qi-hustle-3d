@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "description": "Runtime registry of validated P2 low-poly .glb diorama props. Populated automatically via `node tools/audit_glb_models.mjs --sync`.",
+  "props": {}
+}

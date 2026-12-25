@@ -11,6 +11,7 @@
     "test:e2e": "bash tools/dev_lan.sh --test-only",
     "test:gacha": "tsx tools/test_gacha_theater_e2e.ts",
     "test:gate": "tsx tools/test_phase4_gate.ts",
+    "audit:glb": "node tools/audit_glb_models.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview"
   },

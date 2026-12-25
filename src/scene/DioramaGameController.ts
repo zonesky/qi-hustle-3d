@@ -28,6 +28,7 @@ import {
   updateStageAmbience,
   type StageAmbienceRig,
 } from './diorama/stageBuilder';
+import { resetSharedGlbPropLoader } from './diorama/glbPropLoader';
 import {
   DioramaPostFx,
   detectRecommendedPostFxQuality,
@@ -335,7 +336,7 @@ export class DioramaGameController {
     this.dustPoints = stage.dustPoints;
     this.stageAmbienceRig = stage.ambienceRig;
 
-    const bin = buildRecycleBin(this.recycleBinGroup);
+    const bin = buildRecycleBin(this.recycleBinGroup, this.disposals);
     this.recycleLidPivot = bin.lidPivot;
     this.recycleGlowRing = bin.glowRing;
     this.vfxManager.resetRecycleLid();
@@ -1428,6 +1429,7 @@ export class DioramaGameController {
 
     this.vfxManager.dispose();
     this.disposals.disposeAll();
+    resetSharedGlbPropLoader();
     this.postFx = null;
     this.stageAmbienceRig = null;
     disposeObject3D(this.scene);

@@ -25,6 +25,97 @@ import {
   loadAssetTexture,
 } from '../papercraftFactory';
 import { MATERIAL_PBR_TIERS } from './lightingRig';
+import { getSharedGlbPropLoader } from './glbPropLoader';
+
+/**
+ * Low-poly procedural miniature Tea Alchemy Cauldron (2 draw calls, ~260 tris)
+ * seated on the right-center of the tea counter directly beneath the primary steam plume.
+ * Serves as the zero-flash fallback until `public/models/prop_tea_cauldron.glb` is authored.
+ */
+function createProceduralTeaCauldron(): THREE.Group {
+  const fallback = new THREE.Group();
+  fallback.name = 'tea_cauldron_procedural_fallback';
+
+  const bronzeParts: THREE.BufferGeometry[] = [];
+
+  // 1. Tripod cauldron belly (LatheGeometry, 10 radial segments, seated above tripod feet)
+  const bellyProfile = [
+    new THREE.Vector2(0.0, 0.08),
+    new THREE.Vector2(0.11, 0.09),
+    new THREE.Vector2(0.19, 0.16),
+    new THREE.Vector2(0.20, 0.27),
+    new THREE.Vector2(0.155, 0.35),
+    new THREE.Vector2(0.185, 0.39),
+    new THREE.Vector2(0.15, 0.40),
+    new THREE.Vector2(0.13, 0.34),
+  ];
+  const bellyGeo = new THREE.LatheGeometry(bellyProfile, 10);
+  bronzeParts.push(bellyGeo);
+
+  // 2. Three stout tripod legs grounding cauldron cleanly to y = 0
+  for (let i = 0; i < 3; i++) {
+    const angle = (i * Math.PI * 2) / 3 + Math.PI / 6;
+    const legGeo = new THREE.CylinderGeometry(0.024, 0.032, 0.12, 6);
+    legGeo.translate(Math.cos(angle) * 0.125, 0.06, Math.sin(angle) * 0.125);
+    bronzeParts.push(legGeo);
+  }
+
+  // 3. Two small flanking alchemy ears on the upper rim
+  for (const side of [-1, 1]) {
+    const earGeo = new THREE.TorusGeometry(0.042, 0.013, 5, 8);
+    earGeo.rotateY(Math.PI / 2);
+    earGeo.translate(side * 0.195, 0.34, 0);
+    bronzeParts.push(earGeo);
+  }
+
+  const normalizedParts = bronzeParts.map((g) => {
+    const nonIdx = g.index ? g.toNonIndexed() : g;
+    if (nonIdx !== g) g.dispose();
+    if (!nonIdx.getAttribute('normal')) nonIdx.computeVertexNormals();
+    if (!nonIdx.getAttribute('uv')) {
+      const count = nonIdx.getAttribute('position').count;
+      nonIdx.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+    }
+    return nonIdx;
+  });
+
+  const mergedBronze = mergeGeometries(normalizedParts, false);
+  for (const g of normalizedParts) g.dispose();
+
+  if (mergedBronze) {
+    const bronzeMat = new THREE.MeshStandardMaterial({
+      color: 0x6f5137,
+      roughness: Math.max(0.44, MATERIAL_PBR_TIERS.antiqueBrass.roughness),
+      metalness: 0.56,
+      envMapIntensity: MATERIAL_PBR_TIERS.antiqueBrass.envMapIntensity,
+    });
+    const cauldronMesh = new THREE.Mesh(mergedBronze, bronzeMat);
+    cauldronMesh.name = 'tea_cauldron_bronze_merged';
+    cauldronMesh.castShadow = false;
+    cauldronMesh.receiveShadow = true;
+    fallback.add(cauldronMesh);
+  }
+
+  // 4. Warm glowing amber tea/ember surface inside the cauldron opening (1 draw call)
+  const emberGeo = new THREE.CircleGeometry(0.138, 10);
+  emberGeo.rotateX(-Math.PI / 2);
+  const emberMat = new THREE.MeshStandardMaterial({
+    color: 0xe8a838,
+    emissive: 0xc86b28,
+    emissiveIntensity: 0.48,
+    roughness: 0.56,
+    metalness: 0.06,
+    envMapIntensity: 0.35,
+  });
+  const emberMesh = new THREE.Mesh(emberGeo, emberMat);
+  emberMesh.name = 'tea_cauldron_ember_surface';
+  emberMesh.position.y = 0.355;
+  emberMesh.castShadow = false;
+  emberMesh.receiveShadow = false;
+  fallback.add(emberMesh);
+
+  return fallback;
+}
 
 export function setupDioramaLighting(scene: THREE.Scene): {
   lanternLight: THREE.PointLight;
@@ -881,17 +972,56 @@ export function buildEnvironmentStage(
     STAGE_METRICS.boboWorldZ
   );
 
-  // 7b. 3D Miniature Vintage Cash Register on the right side of the counter
-  const cashRegister = createPapercraftCashRegister();
-  cashRegister.position.set(2.26, STAGE_METRICS.counterTopY + 0.005, -3.86);
-  cashRegister.rotation.y = -0.18;
-  shopStageGroup.add(cashRegister);
+  // 7a. 3D Miniature Tea Alchemy Cauldron beneath primary steam plume (GLB-ready Tier 1 prop)
+  const glbLoader = getSharedGlbPropLoader();
+  const teaCauldronGroup = new THREE.Group();
+  teaCauldronGroup.name = 'tea_cauldron_prop_host';
+  teaCauldronGroup.position.set(0.86, STAGE_METRICS.counterTopY + 0.004, -4.06);
+  const teaCauldronFallback = createProceduralTeaCauldron();
+  teaCauldronGroup.add(teaCauldronFallback);
+  shopStageGroup.add(teaCauldronGroup);
+  glbLoader.mountPropWithFallback({
+    id: 'prop_tea_cauldron',
+    hostGroup: teaCauldronGroup,
+    fallbackGroup: teaCauldronFallback,
+    disposals,
+  });
 
-  // 7c. 3D Physical Papercraft Gacha Machine ("機緣販賣機") beside the tea shop counter (§7.1, §9-1)
-  const gachaMachineGroup = createPapercraftGachaMachine();
+  // 7b. 3D Miniature Vintage Cash Register on the right side of the counter (GLB-ready Tier 1 prop)
+  const cashRegisterHost = new THREE.Group();
+  cashRegisterHost.name = 'cash_register_prop_host';
+  cashRegisterHost.position.set(2.26, STAGE_METRICS.counterTopY + 0.005, -3.86);
+  cashRegisterHost.rotation.y = -0.18;
+  const cashRegisterFallback = createPapercraftCashRegister();
+  cashRegisterHost.add(cashRegisterFallback);
+  shopStageGroup.add(cashRegisterHost);
+  glbLoader.mountPropWithFallback({
+    id: 'prop_cash_register',
+    hostGroup: cashRegisterHost,
+    fallbackGroup: cashRegisterFallback,
+    disposals,
+  });
+
+  // 7c. 3D Physical Papercraft Gacha Machine ("機緣販賣機") beside the tea shop counter (§7.1, §9-1; GLB-ready Tier 1 prop)
+  const gachaMachineGroup = new THREE.Group();
+  gachaMachineGroup.name = 'gacha_machine';
+  gachaMachineGroup.userData = { interactiveKind: 'gacha_machine' };
   gachaMachineGroup.position.set(3.22, 0.0, -3.50);
   gachaMachineGroup.rotation.y = -0.24;
+  const gachaMachineFallback = createPapercraftGachaMachine();
+  gachaMachineGroup.add(gachaMachineFallback);
   shopStageGroup.add(gachaMachineGroup);
+  glbLoader.mountPropWithFallback({
+    id: 'prop_gacha_machine',
+    hostGroup: gachaMachineGroup,
+    fallbackGroup: gachaMachineFallback,
+    disposals,
+    onMounted: (model) => {
+      model.traverse((obj) => {
+        obj.userData = { ...(obj.userData ?? {}), interactiveKind: 'gacha_machine' };
+      });
+    },
+  });
   const gachaMachineWorldPos = new THREE.Vector3(3.22, 2.38, -3.50);
 
   // 7d. 3D Physical Papercraft Race Notice Board ("檢定公告欄") tucked left of Bobo so her head & upper body are 100% clear (V-13)
@@ -937,12 +1067,32 @@ export function buildEnvironmentStage(
   };
 }
 
-export function buildRecycleBin(recycleBinGroup: THREE.Group): {
+export function buildRecycleBin(
+  recycleBinGroup: THREE.Group,
+  disposals?: DisposalRegistry
+): {
   lidPivot: THREE.Group;
   glowRing: THREE.Mesh;
 } {
   clearAndDisposeGroup(recycleBinGroup);
   const { group, lidPivot, glowRing } = createPapercraftTrashCan();
+
+  // Wrap procedural tub meshes inside lidPivot so GLB replacement preserves lid tilt & glowRing cleanly
+  const proceduralTubVisuals = new THREE.Group();
+  proceduralTubVisuals.name = 'recycle_basin_procedural_fallback';
+  for (const child of [...lidPivot.children]) {
+    lidPivot.remove(child);
+    proceduralTubVisuals.add(child);
+  }
+  lidPivot.add(proceduralTubVisuals);
+
   recycleBinGroup.add(group);
+  getSharedGlbPropLoader().mountPropWithFallback({
+    id: 'prop_recycle_basin',
+    hostGroup: lidPivot,
+    fallbackGroup: proceduralTubVisuals,
+    disposals,
+  });
+
   return { lidPivot, glowRing };
 }
