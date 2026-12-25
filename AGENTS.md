@@ -13,7 +13,9 @@
 5. **3D 美術與電影級 VFX 質感硬性規範（嚴禁小畫家幾何 / AI Slop）**：
    - **禁止素色幾何拼湊**：嚴禁使用無貼圖純色基本幾何（如多面體球當樹、純色圓當湖、白底方塊 Canvas2D 貼圖當核心演出物件）來充當場景或特效；所有背景與主要物件必須優先使用專案精繪微縮美術資產（`public/assets/papercraft/*`、`public/assets/diorama/*`）或自訂 GLSL 質感著色器。
    - **標準電影級 WebGL VFX 管線**：凡涉及高潮演出、扭蛋、大招、開箱與重要場景氛圍，一律採用 **`pmndrs/postprocessing`**（Half-Float HDR ＋ Selective Mipmap Bloom ＋ ACES Filmic 色調映射 ＋ 衝擊色散 Chromatic Aberration）搭配 **`three.quarks`**（GPU 批處理粒子／星塵／爆炸旋渦）與自訂 HDR Ribbon／水面折射 Shader；禁止為追求「零外部套件」而降級視覺品質。
-   - **生圖優先引擎**：需要生成新場景圖或精緻素材時，一律優先使用內建 **`image-generator`（Nano Banana）**，避免依賴外部免費層易 429 限額的 MCP 額度；生圖後須目視驗收再放入 `public/assets/`。
+   - **生圖協作策略（分級使用，禁依賴免費層 429 MCP）**：
+     - **少量關鍵場景／主視覺（1–3 張）**：優先採「**網頁版 Gemini ＋ `Downloads` 自動接手流**」——Agent 提供可直接複製的 Prompt、比例與風格參考圖，使用者於網頁版 Gemini 生圖下載至 `C:\Users\User\Downloads\`，Agent 自 `/mnt/c/Users/User/Downloads/` 讀取、目視品檢並轉 `.webp` 接進 `public/assets/`。
+     - **多張批次素材（4 張以上）**：改採內建 **`image-generator`（Nano Banana）單張序列生圖**（嚴禁同時併發多支生圖子代理以免觸發 `503`），逐張目視驗收後再放入 `public/assets/`。
 
 ## 主架構
 - 完整世界觀與系統藍圖見 `docs/ARCHITECTURE.md`（母文件：GitHub Issue #9）。
