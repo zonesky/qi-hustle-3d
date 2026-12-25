@@ -24,12 +24,9 @@ export interface AssetManifestEntry {
 }
 
 /**
- * 灰盒先行預設開關（受 ART_GATE_STATUS.json 管控）。
- * 支援單資產漸進式熱替換：僅當 entry.status === 'approved' 且 path 非空時渲染實圖，
- * 其餘或載入失敗時自動退回純色圓角佔位 ＋ Emoji（零破圖、零阻塞首幀）。
+ * 單資產漸進式載入檢查：僅當 entry.status === 'approved' 且 path 非空時渲染實圖，
+ * 其餘或載入失敗時自動退回暖色和紙佔位 ＋ Emoji（零破圖、零阻塞首幀）。
  */
-export const USE_GREYBOX_PLACEHOLDERS = true;
-
 export function shouldRenderRealAsset(entry: AssetManifestEntry): boolean {
   return entry.status === 'approved' && Boolean(entry.path);
 }

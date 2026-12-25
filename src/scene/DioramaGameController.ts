@@ -22,8 +22,14 @@ import {
   STAGE_METRICS,
   buildEnvironmentStage,
   buildRecycleBin,
-  setupDioramaLighting,
 } from './diorama/stageBuilder';
+import {
+  DisposalRegistry,
+  getRendererMemorySnapshot,
+  type RendererMemorySnapshot,
+} from './core/disposalRegistry';
+import { DioramaCameraRig } from './diorama/cameraRig';
+import { DioramaLightingRig } from './diorama/lightingRig';
 import {
   BOARD_Z_OFFSET,
   CELL_SIZE,
@@ -75,7 +81,9 @@ export class DioramaGameController {
   private raceBoardGroup: THREE.Group | null = null;
   private lanternGroups: THREE.Group[] = [];
   private dustPoints: THREE.Points | null = null;
-  private lanternLight: THREE.PointLight | null = null;
+  private lightingRig: DioramaLightingRig | null = null;
+  private cameraRig: DioramaCameraRig;
+  private disposals = new DisposalRegistry();
 
   private cellVisuals = new Map<string, CellVisualState>();
   private customerMeshes = new Map<string, CustomerVisualState>();
@@ -94,7 +102,6 @@ export class DioramaGameController {
   private raceBoardWorldPos = new THREE.Vector3(-4.12, 2.28, -3.38);
   private loadoutsSignature = '';
   private isPortraitLayout = false;
-  private lastViewportWidth = 1280;
   private cameraFocus: CameraFocusMode = 'default';
 
   private dragController: DioramaDragController;
@@ -115,14 +122,9 @@ export class DioramaGameController {
   private lastMergeFxId = 0;
   private lastIceSpreadAnimId = 0;
 
-  private rafId: number | null = null;
-  private clock = new THREE.Clock();
+  private timer = new THREE.Timer();
   private disposed = false;
   private anchorsDirty = true;
-  private baseCamPos = new THREE.Vector3(0, 10.5, 11.2);
-  private baseCamLookAt = new THREE.Vector3(0, 0.25, -0.75);
-  private targetCamPos = new THREE.Vector3(0, 10.5, 11.2);
-  private targetCamLookAt = new THREE.Vector3(0, 0.25, -0.75);
 
   constructor(container: HTMLElement, callbacks: DioramaCallbacks) {
     this.container = container;
@@ -138,8 +140,11 @@ export class DioramaGameController {
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
     this.camera = new THREE.PerspectiveCamera(30, width / height, 0.5, 80);
+    this.cameraRig = new DioramaCameraRig(this.camera, reducedMotion);
 
-    this.vfxManager = new DioramaVfxManager(this.effectsGroup, reducedMotion);
+    this.vfxManager = new DioramaVfxManager(this.effectsGroup, reducedMotion, (tier) => {
+      this.cameraRig.triggerFeedback(tier);
+    });
     this.dragController = new DioramaDragController({
       container: this.container,
       camera: this.camera,
@@ -174,11 +179,15 @@ export class DioramaGameController {
         powerPreference: 'high-performance',
         alpha: false,
       });
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
+      const isCoarsePointer =
+        typeof window !== 'undefined' &&
+        (window.matchMedia?.('(pointer: coarse)').matches || width / height < 0.8);
+      const maxDpr = isCoarsePointer ? 1.5 : 2.0;
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
       setTextureMaxAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
       this.renderer.setSize(width, height);
       this.renderer.shadowMap.enabled = true;
-      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      this.renderer.shadowMap.type = THREE.PCFShadowMap;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = 1.04;
       this.renderer.domElement.style.display = 'block';
@@ -201,8 +210,11 @@ export class DioramaGameController {
     this.rootGroup.add(this.raceOpponentGroup);
     this.rootGroup.add(this.effectsGroup);
 
-    const { lanternLight } = setupDioramaLighting(this.scene);
-    this.lanternLight = lanternLight;
+    this.lightingRig = this.disposals.track(new DioramaLightingRig(this.scene));
+    if (typeof document !== 'undefined') {
+      this.timer.connect(document);
+    }
+    this.disposals.track(this.timer);
 
     const stage = buildEnvironmentStage(this.shopStageGroup);
     this.boboGroup = stage.boboGroup;
@@ -336,6 +348,7 @@ export class DioramaGameController {
       this.cameraFocus = nextFocus;
       this.applyCameraFocusTarget(false);
     }
+    this.lightingRig?.setMood(isFeverActive ? 'fever' : 'day');
 
     // Check if layout structure changed
     const layoutSig =
@@ -704,202 +717,32 @@ export class DioramaGameController {
     this.vfxManager.triggerOrderDeliveryFx(cust?.anchorWorld ?? null);
   }
 
-  private getBoardOuterWorldBounds(): {
-    leftX: number;
-    rightX: number;
-    topZ: number;
-    bottomZ: number;
-    y: number;
-  } {
-    const halfColsSpan = ((this.cols - 1) * CELL_STEP) / 2;
-    const halfRowsSpan = ((this.rows - 1) * CELL_STEP) / 2;
-    const outerHalfCell = (CELL_STEP + 0.32) / 2;
-    return {
-      leftX: -(halfColsSpan + outerHalfCell),
-      rightX: halfColsSpan + outerHalfCell,
-      topZ: BOARD_Z_OFFSET - (halfRowsSpan + outerHalfCell),
-      bottomZ: BOARD_Z_OFFSET + (halfRowsSpan + outerHalfCell),
-      y: 0.22,
-    };
-  }
-
   private applyCameraFocusTarget(immediate: boolean): void {
-    const mode = this.cameraFocus;
-    if (mode === 'counter') {
-      const lookTarget = this.isPortraitLayout
-        ? new THREE.Vector3(-0.35, 1.25, -3.25)
-        : new THREE.Vector3(-0.45, 1.28, -3.35);
-      const offset = this.baseCamPos.clone().sub(this.baseCamLookAt).multiplyScalar(0.76);
-      offset.y = Math.max(2.8, offset.y * 0.72);
-      this.targetCamLookAt.copy(lookTarget);
-      this.targetCamPos.copy(lookTarget).add(offset);
-    } else if (mode === 'street') {
-      const lookTarget = this.isPortraitLayout
-        ? new THREE.Vector3(0.0, 2.15, -3.75)
-        : new THREE.Vector3(0.0, 2.05, -3.85);
-      const offset = this.baseCamPos.clone().sub(this.baseCamLookAt).multiplyScalar(0.92);
-      offset.y = Math.max(2.6, offset.y * 0.62);
-      this.targetCamLookAt.copy(lookTarget);
-      this.targetCamPos.copy(lookTarget).add(offset);
-    } else {
-      // 'default' and 'board' keep the calibrated gameplay framing (board >= 58vw desktop / 94vw mobile)
-      this.targetCamPos.copy(this.baseCamPos);
-      this.targetCamLookAt.copy(this.baseCamLookAt);
-    }
-
-    if (immediate) {
-      this.camera.position.copy(this.targetCamPos);
-      this.camera.lookAt(this.targetCamLookAt);
-      this.camera.updateMatrixWorld();
-      this.vfxManager.snapCameraImmediate(this.targetCamPos, this.targetCamLookAt);
-    }
+    this.cameraRig.setFocusMode(this.cameraFocus, immediate);
     this.anchorsDirty = true;
   }
 
   private updateCameraFraming(immediate = false): void {
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
-    const aspect = w / h;
-    // Portrait phone layout when aspect < 0.80 (390x844=0.46, 360x800=0.45);
-    // landscape / desktop / tablet / resized desktop window (>=0.80) stays continuous across 1024/768/767px with zero jump!
-    const isPortrait = aspect < 0.80;
-    const layoutChanged = isPortrait !== this.isPortraitLayout || Math.abs(w - this.lastViewportWidth) > 1;
-    this.isPortraitLayout = isPortrait;
-    this.lastViewportWidth = w;
-
-    this.camera.aspect = aspect;
-    this.camera.fov = isPortrait ? 32.0 : 30.5;
-    this.camera.updateProjectionMatrix();
-
-    const bounds = this.getBoardOuterWorldBounds();
-    const targetBottomDvh = isPortrait ? 4.2 : 3.0;
-    let targetBoardVw = isPortrait
-      ? 94.0
-      : aspect > 1.82
-      ? THREE.MathUtils.lerp(60.0, 58.2, THREE.MathUtils.clamp((aspect - 1.82) / 0.45, 0, 1))
-      : 60.0;
-
-    let pitchDeg: number;
-    if (isPortrait) {
-      pitchDeg = 42.5;
-    } else if (aspect <= 1.78) {
-      // Smoothly adapt pitch by aspect ratio so desktop storefront lands cleanly in 30-34dvh with roof/awning unclipped
-      const tAspect = THREE.MathUtils.clamp((aspect - 1.0) / (1.78 - 1.0), 0, 1);
-      pitchDeg = THREE.MathUtils.lerp(38.0, 33.4, tAspect);
-    } else {
-      // Ultrawide / wide-browser windows (>16:9, e.g. 2519x1307 or 1080p with Chrome toolbars):
-      // gently lower pitch so the full shopfront roof & striped awning stay 100% unclipped at the top edge
-      const tWide = THREE.MathUtils.clamp((aspect - 1.78) / 0.52, 0, 1);
-      pitchDeg = THREE.MathUtils.lerp(33.4, 27.2, tWide);
-    }
-
-    const lookY = isPortrait ? 0.36 : 0.45;
-    const targetBottomNdcY = -1 + (targetBottomDvh / 100) * 2;
-
-    const testCorners = [
-      new THREE.Vector3(bounds.leftX, bounds.y, bounds.topZ),
-      new THREE.Vector3(bounds.rightX, bounds.y, bounds.topZ),
-      new THREE.Vector3(bounds.rightX, bounds.y, bounds.bottomZ),
-      new THREE.Vector3(bounds.leftX, bounds.y, bounds.bottomZ),
-      new THREE.Vector3(bounds.leftX, bounds.y, bounds.bottomZ - CELL_STEP),
-      new THREE.Vector3(bounds.rightX, bounds.y, bounds.bottomZ - CELL_STEP),
-    ];
-
-    const projTmp = new THREE.Vector3();
-    const roofCheckPt = new THREE.Vector3(0, STAGE_METRICS.roofTopY, -4.45);
-
-    const solveForPitch = (pDeg: number, boardVw: number) => {
-      const pRad = THREE.MathUtils.degToRad(pDeg);
-      const tFrac = boardVw / 100;
-      const measureBoardAt = (d: number, lz: number) => {
-        this.camera.position.set(0, lookY + d * Math.sin(pRad), lz + d * Math.cos(pRad));
-        this.camera.lookAt(0, lookY, lz);
-        this.camera.updateMatrixWorld(true);
-        this.camera.matrixWorldInverse.copy(this.camera.matrixWorld).invert();
-        let minX = Infinity;
-        let maxX = -Infinity;
-        let minY = Infinity;
-        for (const pt of testCorners) {
-          projTmp.copy(pt).project(this.camera);
-          if (projTmp.x < minX) minX = projTmp.x;
-          if (projTmp.x > maxX) maxX = projTmp.x;
-          if (projTmp.y < minY) minY = projTmp.y;
-        }
-        return { widthFrac: (maxX - minX) / 2, minY };
-      };
-
-      // Monotonic nested binary search (zero oscillation, exact convergence to ±0.05vw / ±0.05dvh)
-      let distLo = 6.0;
-      let distHi = 40.0;
-      let bDist = 14.0;
-      let bLookZ = -0.5;
-
-      for (let dIter = 0; dIter < 14; dIter++) {
-        const midDist = (distLo + distHi) / 2;
-        let lzLo = -6.0;
-        let lzHi = 4.5;
-        let curLz = 0.0;
-        let curM = measureBoardAt(midDist, curLz);
-        for (let zIter = 0; zIter < 12; zIter++) {
-          curLz = (lzLo + lzHi) / 2;
-          curM = measureBoardAt(midDist, curLz);
-          if (curM.minY < targetBottomNdcY) {
-            lzLo = curLz;
-          } else {
-            lzHi = curLz;
-          }
-        }
-        bDist = midDist;
-        bLookZ = curLz;
-        if (curM.widthFrac > tFrac) {
-          distLo = midDist;
-        } else {
-          distHi = midDist;
-        }
-      }
-
-      // Evaluate roof-top NDC Y at solved pose
-      this.camera.position.set(0, lookY + bDist * Math.sin(pRad), bLookZ + bDist * Math.cos(pRad));
-      this.camera.lookAt(0, lookY, bLookZ);
-      this.camera.updateMatrixWorld(true);
-      this.camera.matrixWorldInverse.copy(this.camera.matrixWorld).invert();
-      const roofNdcY = projTmp.copy(roofCheckPt).project(this.camera).y;
-      return { bestDist: bDist, bestLookZ: bLookZ, pitchRad: pRad, roofNdcY };
-    };
-
-    let solved = solveForPitch(pitchDeg, targetBoardVw);
-
-    // Roof-Top Visibility Guard on desktop/ultrawide: prevent roof & striped awning from clipping off the top edge
-    if (!isPortrait && solved.roofNdcY > 0.96) {
-      for (let step = 0; step < 6 && solved.roofNdcY > 0.96; step++) {
-        pitchDeg = Math.max(24.5, pitchDeg - 1.4);
-        targetBoardVw = Math.max(58.0, targetBoardVw - 0.35);
-        solved = solveForPitch(pitchDeg, targetBoardVw);
-      }
-    }
-
-    const { bestDist, bestLookZ, pitchRad } = solved;
-
-    this.baseCamPos.set(
-      0,
-      lookY + bestDist * Math.sin(pitchRad),
-      bestLookZ + bestDist * Math.cos(pitchRad)
+    const result = this.cameraRig.updateFraming(
+      w,
+      h,
+      this.rows,
+      this.cols,
+      this.scene.fog,
+      immediate
     );
-    this.baseCamLookAt.set(0, lookY, bestLookZ);
-
-    // Keep fog strictly behind the diorama stage regardless of portrait/desktop camera distance
-    if (this.scene.fog instanceof THREE.Fog) {
-      const camDist = this.baseCamPos.distanceTo(this.baseCamLookAt);
-      this.scene.fog.near = camDist + 12;
-      this.scene.fog.far = camDist + 38;
-    }
-
-    this.applyCameraFocusTarget(immediate);
-    if (layoutChanged) {
+    this.isPortraitLayout = result.isPortrait;
+    if (result.layoutChanged) {
       this.positionSideProps();
       this.layoutCustomers();
     }
     this.anchorsDirty = true;
+  }
+
+  public getRendererStats(): RendererMemorySnapshot {
+    return getRendererMemorySnapshot(this.renderer);
   }
 
   private bindEvents(): void {
@@ -1076,7 +919,7 @@ export class DioramaGameController {
     const breakpoint: 'desktop' | 'tablet' | 'mobile' =
       vw < 768 ? 'mobile' : vw < 1024 ? 'tablet' : 'desktop';
 
-    const bounds = this.getBoardOuterWorldBounds();
+    const bounds = this.cameraRig.computeBoardOuterBounds(this.rows, this.cols);
     const tl = this.projectToScreen(new THREE.Vector3(bounds.leftX, bounds.y, bounds.topZ));
     const tr = this.projectToScreen(new THREE.Vector3(bounds.rightX, bounds.y, bounds.topZ));
     const br = this.projectToScreen(new THREE.Vector3(bounds.rightX, bounds.y, bounds.bottomZ));
@@ -1240,23 +1083,24 @@ export class DioramaGameController {
   }
 
   private startLoop(): void {
-    const tick = () => {
-      if (this.disposed) return;
-      this.rafId = requestAnimationFrame(tick);
-      const dt = Math.min(0.05, this.clock.getDelta());
-      const elapsed = this.clock.elapsedTime;
+    if (!this.renderer) return;
+    this.renderer.setAnimationLoop(() => {
+      if (this.disposed || !this.renderer) return;
+      this.timer.update();
+      const dt = Math.min(0.05, Math.max(0, this.timer.getDelta()));
+      const elapsed = this.timer.getElapsed();
 
-      if (this.gachaTheater && this.renderer) {
+      if (this.gachaTheater) {
         this.gachaTheater.updateAndRender(this.renderer, dt);
         return;
       }
 
-      const frameResult = this.vfxManager.updateFrame({
+      this.vfxManager.updateFrame({
         dt,
         elapsed,
         isFeverActive: this.isFeverActive,
         lanternGroups: this.lanternGroups,
-        lanternLight: this.lanternLight,
+        lanternLight: this.lightingRig?.lanternLight ?? null,
         boboGroup: this.boboGroup,
         customerMeshes: this.customerMeshes,
         recycleLidPivot: this.recycleLidPivot,
@@ -1267,41 +1111,33 @@ export class DioramaGameController {
         isDraggingCell: this.dragController.isDraggingCell(),
         hoveredCell: this.dragController.getHoveredCell(),
         getDragTargetKind: (r, c) => this.dragController.getDragTargetKind(r, c),
-        camera: this.camera,
-        baseCamPos: this.baseCamPos,
-        baseCamLookAt: this.baseCamLookAt,
-        targetCamPos: this.targetCamPos,
-        targetCamLookAt: this.targetCamLookAt,
         boboBaseY: STAGE_METRICS.boboBaseY,
       });
 
-      if (frameResult.anchorsDirty) {
+      if (this.cameraRig.update(dt)) {
         this.anchorsDirty = true;
       }
 
-      this.renderer?.render(this.scene, this.camera);
+      this.renderer.render(this.scene, this.camera);
 
       // Project 2D screen anchors for React overlay only when dirty (camera moved/resized/scene changed)
       if (this.anchorsDirty) {
         this.anchorsDirty = false;
         this.emitAnchorsSnapshot();
       }
-    };
-
-    this.rafId = requestAnimationFrame(tick);
+    });
   }
 
   public dispose(): void {
     this.disposed = true;
-    if (this.rafId !== null) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
+    this.renderer?.setAnimationLoop(null);
 
     this.endGachaTheater();
     this.dragController.detach(this.renderer?.domElement);
     window.removeEventListener('resize', this.handleResize);
 
+    this.vfxManager.dispose();
+    this.disposals.disposeAll();
     disposeObject3D(this.scene);
 
     if (this.renderer) {
