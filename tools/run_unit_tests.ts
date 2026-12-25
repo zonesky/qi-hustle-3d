@@ -42,6 +42,7 @@ const SUITES: TestSuite[] = [
   { name: '週末特別玩法與活動復刻測試', script: 'tools/test_weekend.ts' },
   { name: '月制劇情章節資料驗證與觸發測試', script: 'tools/test_narrative.ts' },
   { name: '手感 Hit-Stop、震動、無障礙與音效語音系統測試', script: 'tools/test_game_feel.ts' },
+  { name: '每日街坊顧客池與立牌語音映射測試', script: 'tools/test_orders_customers.ts' },
 ];
 
 function verifyAssetIntegrity(): void {

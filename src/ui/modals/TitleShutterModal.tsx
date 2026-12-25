@@ -1,5 +1,6 @@
+import { useEffect, useState } from 'react';
 import { audioManager } from '../../audio';
-import { WEEKEND_WORLDVIEW_COPY } from '../../data';
+import { ASSET_MANIFEST, WEEKEND_WORLDVIEW_COPY } from '../../data';
 import {
   formatSeasonLabel,
   formatWeekendRangeLabel,
@@ -14,25 +15,63 @@ export function TitleShutterModal() {
   const phase = useGameStore((s) => s.phase);
   const clockRevision = useGameStore((s) => s.clockRevision);
   const unlockShutter = useGameStore((s) => s.unlockShutter);
+  const [isRollingUp, setIsRollingUp] = useState(false);
 
   void clockRevision;
 
-  if (phase !== 'TITLE_LOCKED') return null;
+  useEffect(() => {
+    if (phase === 'TITLE_LOCKED') {
+      setIsRollingUp(false);
+    }
+  }, [phase]);
+
+  useEffect(() => {
+    if (!isRollingUp) return;
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const timer = window.setTimeout(
+      () => {
+        setIsRollingUp(false);
+      },
+      prefersReduced ? 20 : 540
+    );
+    return () => window.clearTimeout(timer);
+  }, [isRollingUp]);
+
+  if (phase !== 'TITLE_LOCKED' && !isRollingUp) return null;
 
   const cal = getCalendarState();
   const seasonLabel = formatSeasonLabel(cal.seasonId);
   const todaySchedule = resolveWeekendSchedule(cal.weekendId);
   const nextUpcoming = getUpcomingWeekendSchedule(undefined, 1)[0];
+  const shutterBgPath = ASSET_MANIFEST.diorama_title_shutter.path;
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-[#2E1E13]/52 p-4 backdrop-blur-[2px]"
+      data-testid="title-shutter-curtain"
+      className={`fixed inset-0 z-40 flex items-center justify-center overflow-hidden bg-[#3A3530] p-4 ${
+        isRollingUp ? 'shutter-roll-up pointer-events-none' : ''
+      }`}
       style={{
         paddingTop: 'max(12px, env(safe-area-inset-top))',
         paddingBottom: 'max(12px, env(safe-area-inset-bottom))',
       }}
     >
-      <div className="ui-modal-scale craft-hinoki-modal flex w-full max-w-sm flex-col overflow-hidden text-center">
+      {/* Fullscreen Opaque Traditional Taiwanese Roll-Up Metal Shutter Curtain */}
+      <img
+        src={shutterBgPath}
+        alt=""
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center select-none"
+      />
+      {/* Subtle warm vignette over shutter so foreground hinoki card pops */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_46%,rgba(46,30,19,0.12)_0%,rgba(46,30,19,0.48)_100%)]"
+      />
+
+      <div className="ui-modal-scale craft-hinoki-modal relative z-10 flex w-full max-w-sm flex-col overflow-hidden text-center shadow-[0_18px_40px_rgba(46,30,19,0.58)]">
         {/* Carved Hinoki Signboard Header */}
         <div className="craft-hinoki-header flex flex-col items-center gap-1 px-5 py-3.5">
           <span className="craft-stamp craft-stamp-vermilion">
@@ -46,7 +85,7 @@ export function TitleShutterModal() {
 
         {/* Washi Parchment Center */}
         <div className="craft-washi-surface flex flex-col items-center px-5 py-5">
-          <div className="craft-card-washi mb-5 flex h-32 w-32 items-center justify-center p-3">
+          <div className="craft-card-washi mb-5 flex h-28 w-28 items-center justify-center p-3">
             <CraftIcon
               assetKey="diorama_title_cup"
               alt="靈茶招牌杯"
@@ -60,6 +99,7 @@ export function TitleShutterModal() {
             silent
             data-testid="title-open-btn"
             onClick={() => {
+              if (isRollingUp) return;
               void audioManager.unlock();
               audioManager.playSfx('sfx_shutter_open');
               window.setTimeout(() => {
@@ -68,6 +108,7 @@ export function TitleShutterModal() {
                   cooldownKey: 'title_welcome',
                 });
               }, 340);
+              setIsRollingUp(true);
               unlockShutter();
             }}
             className="w-full py-3 text-base"

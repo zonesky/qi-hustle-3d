@@ -29,6 +29,7 @@ export interface DieCutMeshOptions {
   label?: string;
   castShadow?: boolean;
   contactShadow?: boolean;
+  feetOffsetFrac?: number;
 }
 
 /**
@@ -49,12 +50,16 @@ export function createDieCutPapercraftMesh(opts: DieCutMeshOptions): THREE.Group
     label,
     castShadow = true,
     contactShadow = false,
+    feetOffsetFrac = 0,
   } = opts;
 
   const group = new THREE.Group();
   group.userData.__disposed = false;
   const pivot = new THREE.Group();
   pivot.rotation.x = tiltX;
+  if (feetOffsetFrac !== 0) {
+    pivot.position.y = -height * feetOffsetFrac;
+  }
   group.add(pivot);
 
   if (contactShadow) {

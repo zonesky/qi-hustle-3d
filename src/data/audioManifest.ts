@@ -139,6 +139,18 @@ export function resolveCharacterVoice(speakerId: string, mood?: VoiceMood): Voic
 
 export function mapCustomerIdToSpeaker(customerId: string): string {
   switch (customerId) {
+    case 'cust_errand_disciple':
+      return 'bobo';
+    case 'cust_talisman_worker':
+      return 'ahong';
+    case 'cust_rain_courier':
+      return 'ahong';
+    case 'cust_alchemy_student':
+      return 'danny';
+    case 'cust_nightmarket_goblin':
+      return 'bobo';
+    case 'cust_exam_inspector':
+      return 'master';
     case 'cust_dandan':
       return 'dandan';
     case 'cust_mimi':

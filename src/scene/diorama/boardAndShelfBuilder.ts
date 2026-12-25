@@ -77,15 +77,28 @@ export function rebuildBoardFrame(params: {
     roughness: 0.78,
     metalness: 0.04,
   });
+  loadAssetTexture('tex_hinoki_carved_wood', (tex) => {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(1.5, 1.5);
+    frameMat.map = tex;
+    // Keep default hinoki warm natural grain; tint subtly for alternate starter themes
+    if (starterId === 'starter_boba_king') {
+      frameMat.color.setHex(0xfff5e6);
+    } else {
+      frameMat.color.setHex(colors.frame).lerp(new THREE.Color(0xffffff), 0.35);
+    }
+    frameMat.needsUpdate = true;
+  });
   const trimMat = new THREE.MeshStandardMaterial({
-    color: 0x4a3525,
-    roughness: 0.85,
+    color: 0x3e2a1c,
+    roughness: 0.84,
   });
   const rivetGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.06, 12);
   const rivetMat = new THREE.MeshStandardMaterial({
-    color: 0xe6b84c,
-    roughness: 0.3,
-    metalness: 0.75,
+    color: 0xd9a84e,
+    roughness: 0.34,
+    metalness: 0.72,
   });
 
   // Starter skin cell texture
@@ -105,20 +118,7 @@ export function rebuildBoardFrame(params: {
       const z = startZ + r * CELL_STEP;
 
       if (!cell || cell.terrain === 'VOID') {
-        // Crisp VOID cutout: tabletop shows through! Keep bottom-right corner clear for mobile recycle bucket
-        const isBottomRightCorner = r === rows - 1 && c === cols - 1;
-        if (cell?.terrain === 'VOID' && !isBottomRightCorner && ((r === 0 && c === 0) || (r === rows - 1 && c === 0))) {
-          const propKey =
-            r === 0 ? 'board_ornament_lantern' : 'board_ornament_leaf';
-          const prop = createDieCutPapercraftMesh({
-            assetKey: propKey,
-            width: 0.56,
-            height: 0.56,
-            tiltX: -0.25,
-          });
-          prop.position.set(x, 0.01, z);
-          boardFrameGroup.add(prop);
-        }
+        // Crisp VOID cutout: tabletop shows through cleanly (no corner ornaments)
         continue;
       }
 
@@ -271,12 +271,25 @@ export function rebuildJokerShelf(params: {
 
   const woodFrameMat = new THREE.MeshStandardMaterial({
     color: colors.frame,
-    roughness: 0.78,
-    metalness: 0.04,
+    roughness: 0.74,
+    metalness: 0.05,
+  });
+  loadAssetTexture('tex_joker_rack_wood', (tex) => {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2.5, 1);
+    woodFrameMat.map = tex;
+    woodFrameMat.color.setHex(0xfff0dc);
+    woodFrameMat.needsUpdate = true;
   });
   const darkTrimMat = new THREE.MeshStandardMaterial({
-    color: 0x4a3525,
-    roughness: 0.85,
+    color: 0x3b2618,
+    roughness: 0.84,
+  });
+  const brassRimMat = new THREE.MeshStandardMaterial({
+    color: 0xc9963b,
+    roughness: 0.42,
+    metalness: 0.55,
   });
 
   // 3D wooden rack base plinth + dark trim
@@ -333,10 +346,17 @@ export function rebuildJokerShelf(params: {
     const sx = startX + i * slotStep;
     const isLocked = i >= maxJokerSlots;
 
-    // Recessed darker wooden floor inside each compartment
+    // Recessed darker mahogany-wood floor inside each compartment
     const slotMat = new THREE.MeshStandardMaterial({
       color: isLocked ? 0x5c4330 : 0x7e5432,
-      roughness: 0.88,
+      roughness: 0.82,
+    });
+    loadAssetTexture('tex_joker_rack_wood', (tex) => {
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      slotMat.map = tex;
+      slotMat.color.setHex(isLocked ? 0x705848 : 0xc49c74);
+      slotMat.needsUpdate = true;
     });
     const slotMesh = new THREE.Mesh(new THREE.BoxGeometry(slotW, 0.03, slotD), slotMat);
     slotMesh.position.set(sx, 0.165, shelfZ);
@@ -344,12 +364,12 @@ export function rebuildJokerShelf(params: {
     slotMesh.userData = { jokerIndex: i };
     jokerShelfGroup.add(slotMesh);
 
-    // Inner dark shadow groove rim for recessed depth
+    // Antique brass / dark-shadow inner rim frame for handcrafted treasure shelf depth
     const grooveRim = new THREE.Mesh(
-      new THREE.BoxGeometry(slotW + 0.02, 0.015, slotD + 0.02),
-      darkTrimMat
+      new THREE.BoxGeometry(slotW + 0.035, 0.018, slotD + 0.035),
+      isLocked ? darkTrimMat : brassRimMat
     );
-    grooveRim.position.set(sx, 0.155, shelfZ);
+    grooveRim.position.set(sx, 0.156, shelfZ);
     jokerShelfGroup.add(grooveRim);
 
     if (isLocked) {

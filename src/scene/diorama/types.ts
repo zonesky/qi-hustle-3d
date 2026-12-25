@@ -128,6 +128,7 @@ export interface CellVisualState {
 
 export interface CustomerVisualState {
   group: THREE.Group;
+  bodyGroup: THREE.Group;
   anchorWorld: THREE.Vector3;
   ready: boolean;
   order: CustomerOrder;
@@ -168,6 +169,18 @@ export function mapCustomerToCharacterId(customerId: string): string | null {
 
 export function mapCustomerToStandeeKey(customerId: string): string {
   switch (customerId) {
+    case 'cust_errand_disciple':
+      return 'cust_errand_disciple';
+    case 'cust_talisman_worker':
+      return 'cust_talisman_worker';
+    case 'cust_rain_courier':
+      return 'cust_rain_courier';
+    case 'cust_alchemy_student':
+      return 'cust_alchemy_student';
+    case 'cust_nightmarket_goblin':
+      return 'cust_nightmarket_goblin';
+    case 'cust_exam_inspector':
+      return 'cust_exam_inspector';
     case 'cust_sword_immortal':
       return 'standee_sword';
     case 'cust_landlady':
@@ -179,7 +192,7 @@ export function mapCustomerToStandeeKey(customerId: string): string {
     case 'cust_danny':
       return 'standee_danny';
     default:
-      return 'standee_dandan';
+      return 'cust_errand_disciple';
   }
 }
 

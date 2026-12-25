@@ -7,6 +7,7 @@ import { canFulfillOrder } from '../engine';
 import type { BoardCell, StarterId } from '../types/board';
 import {
   clearAndDisposeGroup,
+  createContactShadowTexture,
   createCosmeticsOverlayGroup,
   createDieCutPapercraftMesh,
   disposeObject3D,
@@ -647,13 +648,30 @@ export class DioramaGameController {
 
       orders.slice(0, 3).forEach((order) => {
         const group = new THREE.Group();
+        const customerSize = this.isPortraitLayout ? 1.24 : 1.48;
+
+        // Grounded contact shadow stays locked flat on the stone floor at y = 0.006
+        const shadowTex = createContactShadowTexture();
+        const shadowGeo = new THREE.PlaneGeometry(customerSize * 0.86, customerSize * 0.48);
+        const shadowMat = new THREE.MeshBasicMaterial({
+          map: shadowTex,
+          transparent: true,
+          depthWrite: false,
+          opacity: 0.72,
+        });
+        const shadowPlane = new THREE.Mesh(shadowGeo, shadowMat);
+        shadowPlane.rotation.x = -Math.PI / 2;
+        shadowPlane.position.set(0, 0.006, 0.02);
+        group.add(shadowPlane);
+
+        const bodyGroup = new THREE.Group();
+        group.add(bodyGroup);
 
         const charId = mapCustomerToCharacterId(order.customerId);
         const standeeKey = mapCustomerToStandeeKey(order.customerId);
         const standeeOverride = charId
           ? resolveCharacterStandeeAsset(charId, characterLoadouts?.[charId])
           : undefined;
-        const customerSize = this.isPortraitLayout ? 1.24 : 1.48;
         const standee = createDieCutPapercraftMesh({
           assetKey: standeeKey,
           texturePathOverride: standeeOverride,
@@ -661,10 +679,11 @@ export class DioramaGameController {
           height: customerSize,
           tiltX: -0.14,
           label: order.customerName,
-          contactShadow: true,
+          contactShadow: false,
+          feetOffsetFrac: charId ? 0 : 0.02,
         });
         standee.position.y = 0.0;
-        group.add(standee);
+        bodyGroup.add(standee);
 
         if (charId && characterLoadouts?.[charId]) {
           const cosmeticsOverlay = createCosmeticsOverlayGroup({
@@ -676,7 +695,7 @@ export class DioramaGameController {
             suppressExpression: false,
           });
           cosmeticsOverlay.position.y = 0.0;
-          group.add(cosmeticsOverlay);
+          bodyGroup.add(cosmeticsOverlay);
         }
 
         group.userData = { orderId: order.id };
@@ -685,6 +704,7 @@ export class DioramaGameController {
         const ready = canFulfillOrder(board, order).canFulfill;
         this.customerMeshes.set(order.id, {
           group,
+          bodyGroup,
           anchorWorld: new THREE.Vector3(0, this.isPortraitLayout ? 1.04 : 1.52, 0),
           ready,
           order,
@@ -742,7 +762,7 @@ export class DioramaGameController {
     let idx = 0;
     this.customerMeshes.forEach((cust) => {
       const slot = counterFrontSlots[idx] ?? counterFrontSlots[counterFrontSlots.length - 1];
-      cust.group.position.set(slot.x, 0.01, slot.z);
+      cust.group.position.set(slot.x, 0.0, slot.z);
       cust.group.rotation.y = slot.rotY;
       // Anchor order bubble cleanly above each customer's head crown without touching Bobo on narrow 360px portrait screens
       cust.anchorWorld.set(slot.x, this.isPortraitLayout ? 1.12 : 1.38, slot.z);
