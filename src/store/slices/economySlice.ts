@@ -923,19 +923,7 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
       return res;
     }
 
-    if (!res.idempotentReplay) {
-      audioManager.duckBgm(true);
-      audioManager.playSfx('sfx_gacha_crank');
-      const hasSsr = res.results.some((r) => r.rarity === 'SSR');
-      if (hasSsr) {
-        window.setTimeout(() => {
-          audioManager.playSfx('sfx_gacha_ssr');
-        }, 250);
-      }
-      window.setTimeout(() => {
-        audioManager.duckBgm(false);
-      }, 1200);
-    }
+    // Audio & BGM ducking are handled cinematically by GachaTheaterController (no premature SSR spoiler!)
 
     const nextGacha = res.nextSaveState;
     const nextTokens = band ? nextGacha.tokensByBand[band] ?? 0 : 0;
@@ -1184,6 +1172,7 @@ export const createEconomySlice: GameSliceCreator<EconomySlice> = (set, get) => 
         poolId: 'standard',
         poolName: '巷口常駐池',
         isPreview: true,
+        previewPreset: preset,
         forceFakeout,
         previewLabel,
       },

@@ -177,8 +177,10 @@ class GachaSfxEngine {
       delay?: number;
       wetSend?: number;
       lowpassHz?: number;
+      lowpassEndHz?: number;
       offset?: number;
       duration?: number;
+      fadeOutRatio?: number;
     } = {},
   ): boolean {
     if (!this.canPlay()) return false;
@@ -194,14 +196,20 @@ class GachaSfxEngine {
     const now = ctx.currentTime + (opts.delay ?? 0);
     const src = ctx.createBufferSource();
     src.buffer = buf;
-    src.playbackRate.setValueAtTime(opts.rate ?? 1.0, now);
+    const rate = opts.rate ?? 1.0;
+    src.playbackRate.setValueAtTime(rate, now);
+
+    const safeOffset = Math.max(0, Math.min(buf.duration - 0.05, opts.offset ?? 0));
+    const maxPlayable = (buf.duration - safeOffset) / Math.max(0.1, rate);
+    const playDur = opts.duration ? Math.min(opts.duration, maxPlayable) : maxPlayable;
 
     const gainNode = ctx.createGain();
     const peak = Math.max(0.0001, (opts.gain ?? 0.95) * this.getVolumeScale());
     gainNode.gain.setValueAtTime(peak, now);
-    if (opts.duration && opts.duration > 0.05) {
-      gainNode.gain.setValueAtTime(peak, now + opts.duration * 0.72);
-      gainNode.gain.exponentialRampToValueAtTime(0.0001, now + opts.duration);
+    if (opts.duration && playDur > 0.06) {
+      const ratio = Math.max(0.5, Math.min(0.95, opts.fadeOutRatio ?? 0.82));
+      gainNode.gain.setValueAtTime(peak, now + playDur * ratio);
+      gainNode.gain.exponentialRampToValueAtTime(0.0001, now + playDur);
     }
 
     let chainEnd: AudioNode = src;
@@ -209,6 +217,9 @@ class GachaSfxEngine {
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
       lp.frequency.setValueAtTime(opts.lowpassHz, now);
+      if (opts.lowpassEndHz && playDur > 0.08) {
+        lp.frequency.exponentialRampToValueAtTime(Math.max(80, opts.lowpassEndHz), now + playDur);
+      }
       chainEnd.connect(lp);
       chainEnd = lp;
     }
@@ -224,9 +235,8 @@ class GachaSfxEngine {
 
     this.trackSource(src, gainNode);
     if (opts.offset !== undefined || opts.duration !== undefined) {
-      const safeOffset = Math.max(0, Math.min(buf.duration - 0.05, opts.offset ?? 0));
-      const safeDur = opts.duration ? Math.min(opts.duration, buf.duration - safeOffset) : undefined;
-      src.start(now, safeOffset, safeDur);
+      const sourceSpan = opts.duration ? Math.min(opts.duration * rate, buf.duration - safeOffset) : undefined;
+      src.start(now, safeOffset, sourceSpan);
     } else {
       src.start(now);
     }
@@ -238,7 +248,14 @@ class GachaSfxEngine {
     gain = 1.15,
     rate = 1.0,
     delay = 0,
-    slice?: { offset?: number; duration?: number },
+    slice?: {
+      offset?: number;
+      duration?: number;
+      lowpassHz?: number;
+      lowpassEndHz?: number;
+      wetSend?: number;
+      fadeOutRatio?: number;
+    },
   ): boolean {
     const url = STUDIO_STEM_FILES[stem];
     if (!url) return false;
@@ -246,9 +263,12 @@ class GachaSfxEngine {
       gain,
       rate,
       delay,
-      wetSend: 0.22,
+      wetSend: slice?.wetSend ?? 0.22,
+      lowpassHz: slice?.lowpassHz,
+      lowpassEndHz: slice?.lowpassEndHz,
       offset: slice?.offset,
       duration: slice?.duration,
+      fadeOutRatio: slice?.fadeOutRatio,
     });
   }
 
@@ -415,23 +435,58 @@ class GachaSfxEngine {
     this.playCinemaNoise(0.65, 320, 2600, vol * 0.42, 'bandpass', 0.03, 0.7);
   }
 
-  playChase(count: number): void {
+  /** Act 1B: Soaring wide celestial glide across the starry night sky (before the steep dive!) */
+  playSkyAscent(count: number): void {
     const vol = this.getVolumeScale();
-    if (this.playStudioStem('comet_whoosh', 1.35, count > 1 ? 0.96 : 1.0)) {
-      // Deep atmospheric cosmic sub-rumble reinforcing the roaring starfall sweep
-      this.playCinemaTone(76, 44, 1.65, 'sine', vol * 0.34, 0.04, 0.45);
+    if (
+      this.playStudioStem('comet_whoosh', 0.68, 0.86, 0, {
+        offset: 0.15,
+        duration: 1.15,
+        lowpassHz: 1450,
+        lowpassEndHz: 2600,
+        wetSend: 0.55,
+      })
+    ) {
+      this.playCinemaTone(110, 146.83, 1.05, 'sine', vol * 0.22, 0.04, 0.65);
+      return;
+    }
+    this.playBuiltin('whoosh', { gain: 0.58, rate: 0.72, lowpassHz: 1600, wetSend: 0.8 });
+    if (count > 1) {
+      this.playBuiltin('chime', { gain: 0.28, rate: 1.05, delay: 0.35, wetSend: 0.85 });
+    }
+  }
+
+  /** Act 1C: Bird's-eye top-down atmospheric friction plunge synced 1:1 with dive duration! */
+  playCometDive(count: number, diveDurationSec = 1.25): void {
+    const vol = this.getVolumeScale();
+    // Rate-fit the roaring comet air-friction sweep so its peak hits RIGHT before the pond splash!
+    const rate = Math.max(0.85, Math.min(1.35, 1.65 / Math.max(0.8, diveDurationSec)));
+    if (
+      this.playStudioStem('comet_whoosh', 1.38, rate, 0, {
+        offset: 0,
+        duration: diveDurationSec + 0.06,
+        lowpassHz: 1900,
+        lowpassEndHz: 7200,
+        wetSend: 0.34,
+        fadeOutRatio: 0.9,
+      })
+    ) {
+      // Accelerating downward Doppler air-tear rumble
+      this.playCinemaTone(92, 48, diveDurationSec, 'sine', vol * 0.36, 0.02, 0.4);
       if (count > 1) {
-        this.playStudioStem('comet_whoosh', 0.78, 1.12, 0.45, { offset: 0.2, duration: 1.4 });
+        this.playStudioStem('comet_whoosh', 0.72, rate * 1.14, 0.22, {
+          offset: 0.12,
+          duration: Math.max(0.45, diveDurationSec - 0.2),
+          fadeOutRatio: 0.88,
+        });
       }
       return;
     }
-    // Celestial night-sky wind sweep + layered shimmer whooshes
-    this.playBuiltin('whoosh', { gain: 0.72, rate: 0.68, delay: 0.05, wetSend: 0.8 });
-    if (count > 1) {
-      this.playBuiltin('whoosh', { gain: 0.52, rate: 0.95, delay: 0.32, wetSend: 0.85 });
-      this.playBuiltin('chime', { gain: 0.38, rate: 1.15, delay: 0.55, wetSend: 0.9 });
-    }
-    this.playCinemaNoise(count > 1 ? 1.5 : 1.1, 280, 1850, vol * 0.32, 'bandpass', 0, 0.85);
+    this.playCinemaNoise(diveDurationSec, 380, 3200, vol * 0.42, 'bandpass', 0, 0.75);
+  }
+
+  playChase(count: number): void {
+    this.playSkyAscent(count);
   }
 
   playCometShift(rarity: Rarity): void {
@@ -458,17 +513,70 @@ class GachaSfxEngine {
   }
 
   playPondSplash(): void {
-    audioManager.triggerHaptic(32);
+    audioManager.triggerHaptic(28);
     const vol = this.getVolumeScale();
-    if (this.playStudioStem('pond_impact', 1.38)) {
-      // Heavy aquatic sub-bass plunge impact underneath the geyser eruption
-      this.playCinemaTone(88, 32, 0.62, 'sine', vol * 0.52, 0, 0.4);
+    if (this.playStudioStem('pond_impact', 1.24, 1.0, 0, { wetSend: 0.38 })) {
+      // Soft hollow courtyard-pond submersion plunk (proportional to spirit tea pond, not an ocean blast!)
+      this.playCinemaTone(145, 58, 0.28, 'sine', vol * 0.32, 0, 0.45);
       return;
     }
-    // Deep water impact boom + crystalline water scatter
-    this.playBuiltin('whoosh', { gain: 0.68, rate: 0.52, lowpassHz: 900, wetSend: 0.75 });
-    this.playCinemaTone(98, 42, 0.42, 'sine', vol * 0.68, 0, 0.45);
-    this.playCinemaNoise(0.55, 1400, 260, vol * 0.46, 'lowpass', 0.02, 0.8);
+    this.playBuiltin('whoosh', { gain: 0.52, rate: 0.68, lowpassHz: 950, wetSend: 0.75 });
+    this.playCinemaTone(135, 56, 0.32, 'sine', vol * 0.42, 0, 0.45);
+    this.playCinemaNoise(0.45, 1600, 340, vol * 0.32, 'lowpass', 0.02, 0.8);
+  }
+
+  /** Submerged lakebed trembling & color-shifting pressure buildup synced 1:1 to submersion duration! */
+  playUnderwaterBrew(durationSec: number, isSsr: boolean): void {
+    const vol = this.getVolumeScale();
+    const clampedDur = Math.max(0.8, Math.min(2.6, durationSec));
+    const rate = Math.max(0.78, Math.min(1.4, 2.25 / clampedDur));
+    if (
+      this.playStudioStem('tension_riser', isSsr ? 1.38 : 1.16, rate, 0, {
+        offset: 0,
+        duration: clampedDur,
+        lowpassHz: 640,
+        lowpassEndHz: isSsr ? 4600 : 2800,
+        wetSend: 0.42,
+        fadeOutRatio: 0.92,
+      })
+    ) {
+      // Deep muffled lakebed sub-tremor swelling upward as water boils
+      this.playCinemaTone(52, isSsr ? 146.83 : 98, clampedDur, 'sine', vol * (isSsr ? 0.42 : 0.28), 0.04, 0.5);
+      return;
+    }
+    this.playTensionRiser(clampedDur);
+  }
+
+  /** Tactile shockwave pulse synced to each expanding underwater color-shift ring! */
+  playUnderwaterPulse(progress: number, isGold: boolean): void {
+    audioManager.triggerHaptic(isGold ? 24 : 12);
+    const vol = this.getVolumeScale();
+    const baseHz = isGold ? 146.83 : 92 + progress * 48;
+    this.playCinemaTone(baseHz, baseHz * 0.52, 0.36, 'sine', vol * (isGold ? 0.44 : 0.28), 0, 0.55);
+    if (isGold) {
+      // Resonant golden temple chime shimmer under water on SSR fracture!
+      this.playCinemaTone(587.33, 587.33, 0.55, 'triangle', vol * 0.16, 0.02, 0.85);
+      this.playStudioStem('orb_crack', 0.72, 0.88, 0, { offset: 0, duration: 0.45, lowpassHz: 1800, wetSend: 0.65 });
+    }
+  }
+
+  /** Explosive pond surface water-geyser eruption synced 1:1 to pillars shooting out of the pond! */
+  playPondEruption(rarity: Rarity): void {
+    audioManager.triggerHaptic(rarity === 'SSR' ? 58 : rarity === 'SR' ? 32 : 18);
+    const vol = this.getVolumeScale();
+    // Crisp erupting water burst right at the surface
+    this.playStudioStem('pond_impact', 0.96, 1.18, 0, { offset: 0.04, duration: 0.85, wetSend: 0.45 });
+    if (rarity === 'SSR') {
+      this.playStudioStem('thunder_smash', 1.32, 1.0, 0.02);
+      this.playStudioStem('ssr_fanfare', 1.24, 1.0, 0.16);
+      this.playCinemaTone(88, 30, 0.78, 'sine', vol * 0.52, 0, 0.45);
+    } else if (rarity === 'SR') {
+      this.playStudioStem('launch_boom', 0.88, 1.12, 0, { offset: 0.05, duration: 0.95 });
+      this.playSrChord();
+    } else {
+      this.playCinemaTone(118, 52, 0.42, 'sine', vol * 0.34, 0, 0.45);
+      this.playCommonChime();
+    }
   }
 
   playPillarPop(rarity: Rarity, index: number): void {
