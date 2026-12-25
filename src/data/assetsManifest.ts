@@ -158,6 +158,10 @@ export const ASSET_MANIFEST: Record<string, AssetManifestEntry> = {
   // 鐵捲門與茶舖掛飾（3 款）
   diorama_lantern: { key: 'diorama_lantern', path: '/assets/diorama/diorama_lantern.webp', fallbackEmoji: '🏮', fallbackColor: '#E85D4A', status: 'approved', category: 'diorama' },
   diorama_title_cup: { key: 'diorama_title_cup', path: '/assets/diorama/diorama_title_cup.webp', fallbackEmoji: '🧋', fallbackColor: '#F4B942', status: 'approved', category: 'diorama' },
+  diorama_title_shutter: { key: 'diorama_title_shutter', path: '/assets/papercraft/diorama/title_roll_shutter.webp', fallbackEmoji: '🚪', fallbackColor: '#5C5852', status: 'approved', category: 'diorama' },
+  diorama_teashop_facade: { key: 'diorama_teashop_facade', path: '/assets/papercraft/diorama/teashop_facade_v3.webp', fallbackEmoji: '🏮', fallbackColor: '#F5E6D3', status: 'approved', category: 'diorama' },
+  tex_hinoki_carved_wood: { key: 'tex_hinoki_carved_wood', path: '/assets/papercraft/diorama/tex_hinoki_carved_wood.webp', fallbackEmoji: '🪵', fallbackColor: '#C89B6E', status: 'approved', category: 'diorama' },
+  tex_joker_rack_wood: { key: 'tex_joker_rack_wood', path: '/assets/papercraft/diorama/tex_joker_rack_wood.webp', fallbackEmoji: '🪵', fallbackColor: '#6B3222', status: 'approved', category: 'diorama' },
   diorama_counter_fg: { key: 'diorama_counter_fg', path: '/assets/papercraft/diorama/alley_counter_fg.webp', fallbackEmoji: '🪵', fallbackColor: '#C89B6E', status: 'approved', category: 'diorama' },
   prop_gacha_machine: { key: 'prop_gacha_machine', path: '/assets/papercraft/diorama/prop_gacha_machine.webp', fallbackEmoji: '🎰', fallbackColor: '#E85D4A', status: 'approved', category: 'diorama' },
   prop_race_board: { key: 'prop_race_board', path: '/assets/papercraft/diorama/prop_race_board.webp', fallbackEmoji: '📋', fallbackColor: '#B84A39', status: 'approved', category: 'diorama' },
@@ -196,6 +200,12 @@ export const ASSET_MANIFEST: Record<string, AssetManifestEntry> = {
   cust_mimi: { key: 'cust_mimi', path: '/assets/papercraft/npcs/cust_mimi.webp', fallbackEmoji: '🍶', fallbackColor: '#8CD790', status: 'approved', category: 'npc' },
   cust_danny: { key: 'cust_danny', path: '/assets/papercraft/npcs/cust_danny.webp', fallbackEmoji: '🐱', fallbackColor: '#BDE0FE', status: 'approved', category: 'npc' },
   cust_delivery: { key: 'cust_delivery', path: '/assets/npcs/cust_delivery.webp', fallbackEmoji: '🛵', fallbackColor: '#E85D4A', status: 'approved', category: 'npc' },
+  cust_errand_disciple: { key: 'cust_errand_disciple', path: '/assets/papercraft/npcs/cust_errand_disciple.webp', fallbackEmoji: '🧹', fallbackColor: '#D8E8C8', status: 'approved', category: 'npc' },
+  cust_talisman_worker: { key: 'cust_talisman_worker', path: '/assets/papercraft/npcs/cust_talisman_worker.webp', fallbackEmoji: '🔖', fallbackColor: '#FFF3C4', status: 'approved', category: 'npc' },
+  cust_rain_courier: { key: 'cust_rain_courier', path: '/assets/papercraft/npcs/cust_rain_courier.webp', fallbackEmoji: '🛵', fallbackColor: '#A8D8EA', status: 'approved', category: 'npc' },
+  cust_alchemy_student: { key: 'cust_alchemy_student', path: '/assets/papercraft/npcs/cust_alchemy_student.webp', fallbackEmoji: '⚗️', fallbackColor: '#EFE3F7', status: 'approved', category: 'npc' },
+  cust_nightmarket_goblin: { key: 'cust_nightmarket_goblin', path: '/assets/papercraft/npcs/cust_nightmarket_goblin.webp', fallbackEmoji: '🍢', fallbackColor: '#F7A072', status: 'approved', category: 'npc' },
+  cust_exam_inspector: { key: 'cust_exam_inspector', path: '/assets/papercraft/npcs/cust_exam_inspector.webp', fallbackEmoji: '📋', fallbackColor: '#C89B6E', status: 'approved', category: 'npc' },
 
   // v1.9 Papercraft UI 零件（11 款）
   ui_paper_desk_tile: { key: 'ui_paper_desk_tile', path: '/assets/papercraft/ui/paper_desk_tile.webp', fallbackEmoji: '📜', fallbackColor: '#EFE2CF', status: 'approved', category: 'ui_icon' },

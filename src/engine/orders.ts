@@ -38,13 +38,75 @@ import { nextFloat, pickOne, shuffleArray } from './prng';
 import { featureGate } from './season';
 import { calculateOrderScore } from './scoring';
 
-const CUSTOMERS = [
-  { id: 'cust_sword_immortal', name: '高冷脫髮劍仙' },
-  { id: 'cust_landlady', name: '包租婆靈龜' },
-  { id: 'cust_dandan', name: '金主旦旦' },
-  { id: 'cust_mimi', name: '微醺米米' },
-  { id: 'cust_danny', name: '愛貓丹尼' },
+export const REGULAR_CUSTOMERS = [
+  { id: 'cust_errand_disciple', name: '外門打工道童' },
+  { id: 'cust_talisman_worker', name: '符篆加班社畜' },
+  { id: 'cust_rain_courier', name: '避雷雨衣外送員' },
+  { id: 'cust_alchemy_student', name: '爆肝煉丹研究生' },
+  { id: 'cust_nightmarket_goblin', name: '夜市團購小妖' },
+  { id: 'cust_exam_inspector', name: '宗門檢定考官叔' },
 ] as const;
+
+const REGULAR_CUSTOMER_BY_ID = Object.fromEntries(
+  REGULAR_CUSTOMERS.map((c) => [c.id, c])
+) as Record<(typeof REGULAR_CUSTOMERS)[number]['id'], (typeof REGULAR_CUSTOMERS)[number]>;
+
+function getStageCustomerPool(day: number) {
+  if (day <= 2) {
+    return [
+      REGULAR_CUSTOMER_BY_ID.cust_errand_disciple,
+      REGULAR_CUSTOMER_BY_ID.cust_talisman_worker,
+      REGULAR_CUSTOMER_BY_ID.cust_nightmarket_goblin,
+      REGULAR_CUSTOMER_BY_ID.cust_rain_courier,
+    ];
+  }
+  if (day === 3) {
+    return [
+      REGULAR_CUSTOMER_BY_ID.cust_rain_courier,
+      REGULAR_CUSTOMER_BY_ID.cust_rain_courier,
+      REGULAR_CUSTOMER_BY_ID.cust_talisman_worker,
+      REGULAR_CUSTOMER_BY_ID.cust_errand_disciple,
+      REGULAR_CUSTOMER_BY_ID.cust_nightmarket_goblin,
+    ];
+  }
+  if (day === 4) {
+    return [
+      REGULAR_CUSTOMER_BY_ID.cust_alchemy_student,
+      REGULAR_CUSTOMER_BY_ID.cust_alchemy_student,
+      REGULAR_CUSTOMER_BY_ID.cust_talisman_worker,
+      REGULAR_CUSTOMER_BY_ID.cust_errand_disciple,
+      REGULAR_CUSTOMER_BY_ID.cust_rain_courier,
+    ];
+  }
+  if (day === 5) {
+    return [
+      REGULAR_CUSTOMER_BY_ID.cust_exam_inspector,
+      REGULAR_CUSTOMER_BY_ID.cust_exam_inspector,
+      REGULAR_CUSTOMER_BY_ID.cust_talisman_worker,
+      REGULAR_CUSTOMER_BY_ID.cust_alchemy_student,
+      REGULAR_CUSTOMER_BY_ID.cust_errand_disciple,
+    ];
+  }
+  if (day === 6) {
+    return [
+      REGULAR_CUSTOMER_BY_ID.cust_nightmarket_goblin,
+      REGULAR_CUSTOMER_BY_ID.cust_nightmarket_goblin,
+      REGULAR_CUSTOMER_BY_ID.cust_rain_courier,
+      REGULAR_CUSTOMER_BY_ID.cust_errand_disciple,
+      REGULAR_CUSTOMER_BY_ID.cust_alchemy_student,
+    ];
+  }
+  return [
+    REGULAR_CUSTOMER_BY_ID.cust_exam_inspector,
+    REGULAR_CUSTOMER_BY_ID.cust_exam_inspector,
+    REGULAR_CUSTOMER_BY_ID.cust_alchemy_student,
+    REGULAR_CUSTOMER_BY_ID.cust_alchemy_student,
+    REGULAR_CUSTOMER_BY_ID.cust_talisman_worker,
+    REGULAR_CUSTOMER_BY_ID.cust_rain_courier,
+    REGULAR_CUSTOMER_BY_ID.cust_nightmarket_goblin,
+    REGULAR_CUSTOMER_BY_ID.cust_errand_disciple,
+  ];
+}
 
 export function getAllowedItemLines(
   activeSpawners: Array<'spawner_tea' | 'spawner_alchemy'>
@@ -190,10 +252,11 @@ export function generateOrderForSlot(params: {
   const safeBaseLines: ItemLine[] = baseLines.length > 0 ? baseLines : ['tea'];
 
   let currentPrng = prng;
+  const themedPool = getStageCustomerPool(day);
   const availableCustomers = excludeCustomerIds?.length
-    ? CUSTOMERS.filter((c) => !excludeCustomerIds.includes(c.id))
-    : CUSTOMERS;
-  const customerPool = availableCustomers.length > 0 ? availableCustomers : CUSTOMERS;
+    ? themedPool.filter((c) => !excludeCustomerIds.includes(c.id))
+    : themedPool;
+  const customerPool = availableCustomers.length > 0 ? availableCustomers : REGULAR_CUSTOMERS;
   const { item: customer, nextPrng: p1 } = pickOne(currentPrng, customerPool);
   currentPrng = p1;
 

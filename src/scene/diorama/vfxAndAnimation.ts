@@ -289,13 +289,24 @@ export class DioramaVfxManager {
       boboGroup.position.y = boboBaseY + (excited ? Math.abs(Math.sin(elapsed * freq)) * 0.14 : 0);
     }
 
-    // Customer standees subtle breathing / ready bounce
+    // Customer standees: feet-planted bottom-pivot squash-and-stretch breathing & ready sway (zero vertical float)
     if (!this.reducedMotion) {
       let cIdx = 0;
       customerMeshes.forEach((cust) => {
         const phase = elapsed * (cust.ready ? 5.2 : 2.0) + cIdx * 1.3;
-        const lift = cust.ready ? Math.abs(Math.sin(phase)) * 0.09 : Math.sin(phase) * 0.015;
-        cust.group.position.y = 0.01 + lift;
+        const target = cust.bodyGroup ?? cust.group;
+        if (cust.ready) {
+          const sY = 1 + Math.sin(phase) * 0.035;
+          const sX = 1 / Math.sqrt(sY);
+          target.scale.set(sX, sY, 1);
+          target.rotation.z = Math.sin(phase * 0.5) * 0.035;
+        } else {
+          const sY = 1 + Math.sin(phase) * 0.018;
+          const sX = 1 / Math.sqrt(sY);
+          target.scale.set(sX, sY, 1);
+          target.rotation.z = 0;
+        }
+        cust.group.position.y = 0.0;
         cIdx++;
       });
     }
