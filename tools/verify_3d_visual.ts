@@ -1670,7 +1670,19 @@ async function main() {
                   .catch(() => {});
                 await p.waitForTimeout(250);
               } else {
-                await p.waitForTimeout(1600);
+                await p
+                  .waitForFunction(
+                    () => {
+                      const ld = (window as unknown as {
+                        __QI_LAYOUT_DEBUG__?: { cameraFocus?: string; boardRectVw?: number };
+                      }).__QI_LAYOUT_DEBUG__;
+                      return ld?.cameraFocus === 'board' && (ld?.boardRectVw ?? 0) >= 56.5;
+                    },
+                    undefined,
+                    { timeout: 5000 }
+                  )
+                  .catch(() => {});
+                await p.waitForTimeout(250);
               }
               fStates[mode] = await p.evaluate(() => {
                 const ld = (window as unknown as {

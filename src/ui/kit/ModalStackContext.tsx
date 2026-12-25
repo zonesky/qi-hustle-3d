@@ -1,4 +1,13 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 
 interface ModalStackEntry {
   id: string;
@@ -60,8 +69,13 @@ export function ModalStackProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  const contextValue = useMemo(
+    () => ({ stack, registerModal, isTopModal }),
+    [stack, registerModal, isTopModal]
+  );
+
   return (
-    <ModalStackContext.Provider value={{ stack, registerModal, isTopModal }}>
+    <ModalStackContext.Provider value={contextValue}>
       {children}
     </ModalStackContext.Provider>
   );
@@ -72,13 +86,14 @@ export function useModalStack(id: string, isOpen: boolean, onEscape?: () => void
   depth: number;
 } {
   const ctx = useContext(ModalStackContext);
+  const registerModal = ctx?.registerModal;
   const escapeRef = useRef(onEscape);
   escapeRef.current = onEscape;
 
   useEffect(() => {
-    if (!ctx || !isOpen) return;
-    return ctx.registerModal(id, () => escapeRef.current?.());
-  }, [ctx, id, isOpen]);
+    if (!registerModal || !isOpen) return;
+    return registerModal(id, () => escapeRef.current?.());
+  }, [registerModal, id, isOpen]);
 
   if (!ctx) return { isTop: true, depth: 0 };
   const idx = ctx.stack.indexOf(id);

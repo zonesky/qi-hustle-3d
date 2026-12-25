@@ -14,6 +14,7 @@ import {
 } from '../../data';
 import { MAX_BUSINESS_DAYS, getChapterForBusinessDay, getNextBusinessDayToPlay } from '../../engine';
 import { useGameStore } from '../../store/useGameStore';
+import { useModalStack } from '../kit';
 
 export function RecipeBookModal() {
   const showRecipeBook = useGameStore((s) => s.showRecipeBook);
@@ -21,6 +22,8 @@ export function RecipeBookModal() {
   const narrativeProgress = useGameStore((s) => s.narrativeProgress);
   const setShowRecipeBook = useGameStore((s) => s.setShowRecipeBook);
   const watchStoryEpisode = useGameStore((s) => s.watchStoryEpisode);
+
+  useModalStack('recipe-book', showRecipeBook, () => setShowRecipeBook(false));
 
   if (!showRecipeBook) return null;
 

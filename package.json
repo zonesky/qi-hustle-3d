@@ -10,6 +10,7 @@
     "test:unit": "tsx tools/run_unit_tests.ts",
     "test:e2e": "bash tools/dev_lan.sh --test-only",
     "test:gacha": "tsx tools/test_gacha_theater_e2e.ts",
+    "test:gate": "tsx tools/test_phase4_gate.ts",
     "build": "tsc -b && vite build",
     "preview": "vite preview"
   },
