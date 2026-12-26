@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { audioManager } from './audio';
 import { resolveStageBgm } from './audio/audioManager';
 import { canFulfillOrder } from './engine';
@@ -12,9 +12,7 @@ import {
 } from './scene/DioramaGameController';
 import { useGameStore } from './store/useGameStore';
 import { CornerHud } from './ui/CornerHud';
-import { DebugOverlay } from './ui/DebugOverlay';
-import { GachaTheaterOverlay, type GachaTheaterUiState } from './ui/GachaTheaterOverlay';
-import { buildGachaTheaterPlan } from './scene/gachaTheater/director';
+import type { GachaTheaterUiState } from './ui/GachaTheaterOverlay';
 import { RaceWorldOverlay } from './ui/RaceWorldOverlay';
 import { WeekendCupHud } from './ui/WeekendCupHud';
 import { WeekendMarketOverlay } from './ui/WeekendMarketOverlay';
@@ -22,6 +20,13 @@ import { WorldAnchorsOverlay } from './ui/WorldAnchorsOverlay';
 import { JuiceFlyOverlay } from './ui/world/JuiceFlyOverlay';
 import { GameModalRoot } from './ui/GameModalRoot';
 import { ModalStackProvider } from './ui/kit';
+
+const GachaTheaterOverlay = lazy(() =>
+  import('./ui/GachaTheaterOverlay').then((m) => ({ default: m.GachaTheaterOverlay })),
+);
+const DebugOverlay = lazy(() =>
+  import('./ui/DebugOverlay').then((m) => ({ default: m.DebugOverlay })),
+);
 
 export function App() {
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
@@ -448,9 +453,7 @@ export function App() {
       return;
     }
 
-    const plan = buildGachaTheaterPlan(activeGachaTheater.records, {
-      forceFakeout: activeGachaTheater.forceFakeout ?? 'auto',
-    });
+    let cancelled = false;
     setTheaterUiState({
       phase: activeGachaTheater.startSettled ? 'settled' : 'idle',
       subtitle: null,
@@ -464,30 +467,37 @@ export function App() {
       skipped: Boolean(activeGachaTheater.startSettled),
     });
 
-    ctrl?.startGachaTheater(
-      plan,
-      {
-        onPhaseChange: (nextPhase) =>
-          setTheaterUiState((prev) => ({ ...prev, phase: nextPhase })),
-        onSubtitleChange: (subtitle) =>
-          setTheaterUiState((prev) => ({ ...prev, subtitle })),
-        onSmashChange: (smash) =>
-          setTheaterUiState((prev) => ({ ...prev, smash })),
-        onFlashChange: (flashOpacity) =>
-          setTheaterUiState((prev) => ({ ...prev, flashOpacity })),
-        onChargeChange: ({ charge, isPulling, hint }) =>
-          setTheaterUiState((prev) => ({ ...prev, charge, isPulling, chargeHint: hint })),
-        onCameoCutIn: (cameoCutIn) =>
-          setTheaterUiState((prev) => ({ ...prev, cameoCutIn })),
-        onShowcaseAnchorsChange: (showcaseAnchors) =>
-          setTheaterUiState((prev) => ({ ...prev, showcaseAnchors })),
-        onSettled: ({ skipped }) =>
-          setTheaterUiState((prev) => ({ ...prev, phase: 'settled', skipped })),
-      },
-      { startSettled: activeGachaTheater.startSettled },
-    );
+    void import('./scene/gachaTheater/director').then(({ buildGachaTheaterPlan }) => {
+      if (cancelled) return;
+      const plan = buildGachaTheaterPlan(activeGachaTheater.records, {
+        forceFakeout: activeGachaTheater.forceFakeout ?? 'auto',
+      });
+      ctrl?.startGachaTheater(
+        plan,
+        {
+          onPhaseChange: (nextPhase) =>
+            setTheaterUiState((prev) => ({ ...prev, phase: nextPhase })),
+          onSubtitleChange: (subtitle) =>
+            setTheaterUiState((prev) => ({ ...prev, subtitle })),
+          onSmashChange: (smash) =>
+            setTheaterUiState((prev) => ({ ...prev, smash })),
+          onFlashChange: (flashOpacity) =>
+            setTheaterUiState((prev) => ({ ...prev, flashOpacity })),
+          onChargeChange: ({ charge, isPulling, hint }) =>
+            setTheaterUiState((prev) => ({ ...prev, charge, isPulling, chargeHint: hint })),
+          onCameoCutIn: (cameoCutIn) =>
+            setTheaterUiState((prev) => ({ ...prev, cameoCutIn })),
+          onShowcaseAnchorsChange: (showcaseAnchors) =>
+            setTheaterUiState((prev) => ({ ...prev, showcaseAnchors })),
+          onSettled: ({ skipped }) =>
+            setTheaterUiState((prev) => ({ ...prev, phase: 'settled', skipped })),
+        },
+        { startSettled: activeGachaTheater.startSettled },
+      );
+    });
 
     return () => {
+      cancelled = true;
       ctrl?.endGachaTheater();
     };
   }, [activeGachaTheater]);
@@ -573,29 +583,35 @@ export function App() {
         />
       )}
 
-      {/* Fullscreen 3D Gacha Theater Overlay */}
-      <GachaTheaterOverlay
-        uiState={theaterUiState}
-        onBeginPull={(clientY) => controllerRef.current?.beginGachaPull(clientY)}
-        onUpdatePull={(clientY) => controllerRef.current?.updateGachaPull(clientY)}
-        onReleasePull={() => controllerRef.current?.releaseGachaPull()}
-        onTriggerCrank={() => controllerRef.current?.triggerGachaCrank()}
-        onFocusSlot={(idx) => controllerRef.current?.focusGachaShowcaseSlot(idx)}
-        onSkip={() => controllerRef.current?.skipGachaTheater()}
-      />
+      {/* Fullscreen 3D Gacha Theater Overlay (lazy-loaded only when theater opens) */}
+      {activeGachaTheater && (
+        <Suspense fallback={null}>
+          <GachaTheaterOverlay
+            uiState={theaterUiState}
+            onBeginPull={(clientY) => controllerRef.current?.beginGachaPull(clientY)}
+            onUpdatePull={(clientY) => controllerRef.current?.updateGachaPull(clientY)}
+            onReleasePull={() => controllerRef.current?.releaseGachaPull()}
+            onTriggerCrank={() => controllerRef.current?.triggerGachaCrank()}
+            onFocusSlot={(idx) => controllerRef.current?.focusGachaShowcaseSlot(idx)}
+            onSkip={() => controllerRef.current?.skipGachaTheater()}
+          />
+        </Suspense>
+      )}
 
       {/* Handcrafted Modals managed inside ModalStackProvider */}
       <GameModalRoot />
 
       {/* DEV / ?debug=1 Debug Drawer, Layout Measurement Overlay & window.__qiGame bridge */}
       {isDebugEnabled && (
-        <DebugOverlay
-          open={debugDrawerOpen}
-          onClose={() => setDebugDrawerOpen(false)}
-          layoutDebug={anchors?.layoutDebug ?? null}
-          showLayoutOverlay={showLayoutOverlay}
-          onToggleLayoutOverlay={() => setShowLayoutOverlay((v) => !v)}
-        />
+        <Suspense fallback={null}>
+          <DebugOverlay
+            open={debugDrawerOpen}
+            onClose={() => setDebugDrawerOpen(false)}
+            layoutDebug={anchors?.layoutDebug ?? null}
+            showLayoutOverlay={showLayoutOverlay}
+            onToggleLayoutOverlay={() => setShowLayoutOverlay((v) => !v)}
+          />
+        </Suspense>
       )}
     </main>
     </ModalStackProvider>

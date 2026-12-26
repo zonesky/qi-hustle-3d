@@ -1,23 +1,56 @@
-import { DayGuideModal } from './modals/DayGuideModal';
+import { Suspense, lazy } from 'react';
+import { useGameStore } from '../store/useGameStore';
 import { DialogueModal } from './modals/DialogueModal';
-import { EventCodexModal } from './modals/EventCodexModal';
-import { GachaDressingModal } from './modals/GachaDressingModal';
-import { LeaderboardModal } from './modals/LeaderboardModal';
-import { LeaderboardSettleModal } from './modals/LeaderboardSettleModal';
-import { RaceModal } from './modals/RaceModal';
-import { RecipeBookModal } from './modals/RecipeBookModal';
 import { SeasonSelectModal } from './modals/SeasonSelectModal';
 import { SeasonSummaryModal } from './modals/SeasonSummaryModal';
-import { ShopModal } from './modals/ShopModal';
-import { StageSettleModal } from './modals/StageSettleModal';
 import { StarterSelectModal } from './modals/StarterSelectModal';
 import { TitleShutterModal } from './modals/TitleShutterModal';
 
+const StageSettleModal = lazy(() =>
+  import('./modals/StageSettleModal').then((m) => ({ default: m.StageSettleModal })),
+);
+const ShopModal = lazy(() =>
+  import('./modals/ShopModal').then((m) => ({ default: m.ShopModal })),
+);
+const GachaDressingModal = lazy(() =>
+  import('./modals/GachaDressingModal').then((m) => ({ default: m.GachaDressingModal })),
+);
+const LeaderboardModal = lazy(() =>
+  import('./modals/LeaderboardModal').then((m) => ({ default: m.LeaderboardModal })),
+);
+const LeaderboardSettleModal = lazy(() =>
+  import('./modals/LeaderboardSettleModal').then((m) => ({ default: m.LeaderboardSettleModal })),
+);
+const RaceModal = lazy(() =>
+  import('./modals/RaceModal').then((m) => ({ default: m.RaceModal })),
+);
+const RecipeBookModal = lazy(() =>
+  import('./modals/RecipeBookModal').then((m) => ({ default: m.RecipeBookModal })),
+);
+const EventCodexModal = lazy(() =>
+  import('./modals/EventCodexModal').then((m) => ({ default: m.EventCodexModal })),
+);
+const DayGuideModal = lazy(() =>
+  import('./modals/DayGuideModal').then((m) => ({ default: m.DayGuideModal })),
+);
+
 /**
  * Centralized modal outlet rendered inside `<ModalStackProvider>`.
- * Keeps `App.tsx` focused on scene/store orchestration rather than modal wiring.
+ * First-screen boot modals stay eager; secondary feature modals are lazy-loaded
+ * and only fetched when their store flag becomes active.
  */
 export function GameModalRoot() {
+  const phase = useGameStore((s) => s.phase);
+  const showGachaDressing = useGameStore((s) => s.showGachaDressing);
+  const activeGachaTheater = useGameStore((s) => s.activeGachaTheater);
+  const showLeaderboardModal = useGameStore((s) => s.showLeaderboardModal);
+  const showLeaderboardSettleModal = useGameStore((s) => s.showLeaderboardSettleModal);
+  const showRaceModal = useGameStore((s) => s.showRaceModal);
+  const showRaceShop = useGameStore((s) => s.showRaceShop);
+  const showRecipeBook = useGameStore((s) => s.showRecipeBook);
+  const showEventCodex = useGameStore((s) => s.showEventCodex);
+  const activeDayGuideDay = useGameStore((s) => s.activeDayGuideDay);
+
   return (
     <>
       <TitleShutterModal />
@@ -25,15 +58,17 @@ export function GameModalRoot() {
       <SeasonSelectModal />
       <StarterSelectModal />
       <DialogueModal />
-      <StageSettleModal />
-      <ShopModal />
-      <GachaDressingModal />
-      <LeaderboardModal />
-      <LeaderboardSettleModal />
-      <RaceModal />
-      <RecipeBookModal />
-      <EventCodexModal />
-      <DayGuideModal />
+      <Suspense fallback={null}>
+        {phase === 'STAGE_SETTLE' && <StageSettleModal />}
+        {phase === 'SHOP_PHASE' && <ShopModal />}
+        {showGachaDressing && !activeGachaTheater && <GachaDressingModal />}
+        {showLeaderboardModal && <LeaderboardModal />}
+        {showLeaderboardSettleModal && <LeaderboardSettleModal />}
+        {(showRaceModal || showRaceShop) && <RaceModal />}
+        {showRecipeBook && <RecipeBookModal />}
+        {showEventCodex && <EventCodexModal />}
+        {activeDayGuideDay !== null && <DayGuideModal />}
+      </Suspense>
     </>
   );
 }
