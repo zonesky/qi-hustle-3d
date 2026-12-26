@@ -20,7 +20,7 @@ import {
 } from '../engine';
 import type { SceneAnchorsSnapshot } from '../scene/DioramaGameController';
 import { useGameStore } from '../store/useGameStore';
-import { CraftIcon } from './kit';
+import { CraftIcon, ModalFrame, PaperButton, StampBadge } from './kit';
 
 type ActiveStallId = 'cup' | 'orders' | 'gacha' | 'gossip' | null;
 
@@ -287,59 +287,57 @@ export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
         </span>
       </div>
 
-      {/* 4. Focused Papercraft Stall Detail Modal (Opens when player clicks any of the 4 stall tags) */}
-      {activeStall && (
-        <div
-          data-testid="weekend-stall-detail-modal"
-          className="pointer-events-auto fixed inset-0 z-35 flex items-center justify-center bg-[#362519]/45 p-4 backdrop-blur-[2px]"
-          onClick={() => setActiveStall(null)}
-        >
-          <div
-            style={{ maxHeight: 'calc(86dvh / var(--ui-scale, 1))' }}
-            className="ui-modal-scale flex w-full max-w-sm flex-col overflow-y-auto rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-5 text-[#4A3525] shadow-[0_10px_0_#4A3525]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between gap-2 border-b-2 border-[#4A3525]/20 pb-2.5">
-              <span className="inline-flex items-center gap-1.5 text-base font-black">
-                {activeStall === 'cup' && (
-                  <>
-                    <CraftIcon assetKey="ui_rush_bolt" alt="競速盃" className="h-5 w-5" />
-                    <span>巷口拚翻桌・週末競速盃</span>
-                  </>
-                )}
-                {activeStall === 'orders' && (
-                  <>
-                    <CraftIcon assetKey="ui_recipe_tea_icon" alt="限定單" className="h-5 w-5" />
-                    <span>街坊限定訂單・補班練習</span>
-                  </>
-                )}
-                {activeStall === 'gacha' && (
-                  <>
-                    <CraftIcon assetKey="ui_btn_wardrobe" alt="機緣台" className="h-5 w-5" />
-                    <span>市集限定機緣台</span>
-                  </>
-                )}
-                {activeStall === 'gossip' && (
-                  <>
-                    <CraftIcon assetKey="ui_recipe_scroll" alt="街坊八卦" className="h-5 w-5" />
-                    <span>攤邊聊八卦・街坊好感</span>
-                  </>
-                )}
-              </span>
-              <button
-                type="button"
-                data-testid="weekend-stall-detail-close-btn"
-                onClick={() => setActiveStall(null)}
-                className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 whitespace-nowrap rounded-xl border-2 border-[#4A3525] bg-[#F5E6D3] px-2.5 py-1 text-xs font-black"
-              >
-                <span aria-hidden="true">✕</span>
-                <span>關閉</span>
-              </button>
-            </div>
+      {/* 4. Focused Papercraft Stall Detail Modal (Unified Washi & Hinoki ModalFrame with Escape + Focus Trap) */}
+      {activeStall && (() => {
+        const stallMeta =
+          activeStall === 'cup'
+            ? {
+                title: '巷口拚翻桌',
+                subtitle: '週末競速盃・同種子公平比拚',
+                iconKey: 'ui_rush_bolt',
+                iconAlt: '競速盃',
+              }
+            : activeStall === 'orders'
+              ? {
+                  title: '街坊限定訂單',
+                  subtitle: '補班練習・週末主線推進',
+                  iconKey: 'ui_recipe_tea_icon',
+                  iconAlt: '限定單',
+                }
+              : activeStall === 'gacha'
+                ? {
+                    title: '市集限定機緣台',
+                    subtitle: '純外觀零戰力・復刻保底保留',
+                    iconKey: 'ui_btn_wardrobe',
+                    iconAlt: '機緣台',
+                  }
+                : {
+                    title: '攤邊聊八卦',
+                    subtitle: '街坊好感與限定小劇場',
+                    iconKey: 'ui_recipe_scroll',
+                    iconAlt: '街坊八卦',
+                  };
 
+        return (
+          <ModalFrame
+            id="weekend-stall-detail"
+            open
+            onClose={() => setActiveStall(null)}
+            dialogTestId="weekend-stall-detail-modal"
+            closeButtonTestId="weekend-stall-detail-close-btn"
+            title={stallMeta.title}
+            subtitle={stallMeta.subtitle}
+            maxWidthClass="max-w-sm"
+            backdropClassName="pointer-events-auto"
+            headerIcon={
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl border-2 border-[#F3D9B4]/80 bg-[#FFF7E8] p-1 shadow-[0_2px_0_#3A200F]">
+                <CraftIcon assetKey={stallMeta.iconKey} alt={stallMeta.iconAlt} className="h-7 w-7" />
+              </div>
+            }
+          >
             {activeStall === 'cup' && (
-              <div className="mt-3 space-y-3 text-xs">
-                <div className="rounded-2xl border-2 border-[#4A3525]/35 bg-[#F5E6D3] p-3 font-bold tabular-nums">
+              <div className="space-y-3 text-xs text-[#4A3525]">
+                <div className="craft-card-washi-inset p-3 font-bold tabular-nums">
                   <div className="text-sm font-black text-[#4A3525]">
                     {eventDef ? eventDef.cup.title : '本週為自由市集，暫無競速盃'}
                   </div>
@@ -358,76 +356,76 @@ export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
                     <p className="mt-1 text-[#6E4C32]">自由市集期間可進行補班練習或抽常駐機緣。</p>
                   )}
                 </div>
-                <p className="font-bold text-[#6E4C32]">
+                <p className="font-bold leading-relaxed text-[#6E4C32]">
                   同週末同難度檔位共用同一盤面種子與執照，成績僅計入週末盃賽榜，不影響賽季主榜。
                 </p>
-                <button
-                  type="button"
+                <PaperButton
+                  variant="gold"
+                  size="md"
                   data-testid="weekend-start-cup-btn"
                   disabled={!eventDef}
                   onClick={() => {
                     setActiveStall(null);
                     startWeekendCupRun();
                   }}
-                  className="w-full cursor-pointer rounded-2xl border-2 border-[#4A3525] bg-[#F4B942] py-2.5 text-sm font-black text-[#4A3525] shadow-[0_3px_0_#4A3525] hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="w-full"
                 >
                   {cupAttemptsLeft > 0 ? '登台打競速盃' : '進入盃賽練習（不入榜）'}
-                </button>
+                </PaperButton>
               </div>
             )}
 
             {activeStall === 'orders' && (
-              <div className="mt-3 space-y-3 text-xs">
+              <div className="space-y-3 text-xs text-[#4A3525]">
                 {/* 1. Weekend Mainline Advance Quota Card (1 Day per weekend date, no main leaderboard) */}
                 <div
                   data-testid="weekend-advance-card"
-                  className="rounded-2xl border-2 border-[#4A3525]/45 bg-[#FFF3C4] p-3 font-bold tabular-nums"
+                  className="craft-card-washi border-[#C89B6E] bg-[#FFF5D6] p-3 font-bold tabular-nums"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-black text-[#4A3525]">週末主線推進（每日 1 次）</span>
-                    <span
-                      data-testid="weekend-advance-quota-badge"
-                      className={`shrink-0 whitespace-nowrap rounded-full border border-[#4A3525] px-2 py-0.5 text-xs font-black ${
-                        advanceStatus.canAdvance
-                          ? 'bg-[#D8E8C8] text-[#4A6B38]'
-                          : 'bg-[#EDE2D0] text-[#8C522B]'
-                      }`}
+                    <StampBadge
+                      tone={advanceStatus.canAdvance ? 'jade' : 'wood'}
+                      className="shrink-0 whitespace-nowrap"
                     >
-                      {advanceStatus.allMainlineCleared
-                        ? '主線已全通關'
-                        : advanceStatus.alreadyUsedToday
-                          ? '今日主線額度已用完'
-                          : `可推 B${advanceStatus.nextBusinessDay} (1/1)`}
-                    </span>
+                      <span data-testid="weekend-advance-quota-badge">
+                        {advanceStatus.allMainlineCleared
+                          ? '主線已全通關'
+                          : advanceStatus.alreadyUsedToday
+                            ? '今日主線額度已用完'
+                            : `可推 B${advanceStatus.nextBusinessDay} (1/1)`}
+                      </span>
+                    </StampBadge>
                   </div>
-                  <p className="mt-1 text-[#6E4C32]">
+                  <p className="mt-1.5 leading-relaxed text-[#6E4C32]">
                     週六、週日各可推進 1 個主線營業日（含劇情與獎勵，採 Day {advanceStatus.nextDay} 難度），本局不計入賽季主榜；通關才消耗額度。
                   </p>
-                  <button
-                    type="button"
+                  <PaperButton
+                    variant="gold"
+                    size="md"
                     data-testid="weekend-start-advance-btn"
                     disabled={!advanceStatus.canAdvance}
                     onClick={() => {
                       setActiveStall(null);
                       startWeekendAdvanceRun();
                     }}
-                    className="mt-2 w-full cursor-pointer rounded-xl border-2 border-[#4A3525] bg-[#F4B942] py-2 text-sm font-black text-[#4A3525] shadow-[0_3px_0_#4A3525] hover:brightness-105 disabled:cursor-not-allowed disabled:bg-[#E5D8C5] disabled:text-[#8C7055] disabled:shadow-none"
+                    className="mt-2.5 w-full"
                   >
                     {advanceStatus.allMainlineCleared
                       ? '主線已全通關（請改打補班練習）'
                       : advanceStatus.alreadyUsedToday
                         ? '今日主線額度已用完'
                         : `推進主線 B${advanceStatus.nextBusinessDay}（Day ${advanceStatus.nextDay}，不計賽季主榜）`}
-                  </button>
+                  </PaperButton>
                 </div>
 
                 {/* 2. Practice Review Card (Replay cleared Day + Limited Orders) */}
-                <div className="rounded-2xl border-2 border-[#4A3525]/35 bg-[#F5E6D3] p-3 font-bold tabular-nums">
+                <div className="craft-card-washi-inset p-3 font-bold tabular-nums">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-black">街坊補班練習（複習局）</span>
-                    <span className="shrink-0 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#D8E8C8] px-2 py-0.5 text-xs font-black text-[#4A6B38]">
+                    <StampBadge tone="jade" className="shrink-0 whitespace-nowrap">
                       限定單 {orderCount} / 10
-                    </span>
+                    </StampBadge>
                   </div>
                   <div className="mt-1.5 space-y-1 text-[#6E4C32]">
                     <div>懸賞槽換上活動限定單，跨屆累計永不歸零！</div>
@@ -436,59 +434,61 @@ export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
                       <span>階梯獎勵：3 單金幣 / 6 單機緣券 / 10 單紀念木牌</span>
                     </div>
                   </div>
-                  <p className="mt-1.5 text-[#6E4C32]">{WEEKEND_WORLDVIEW_COPY.practiceNotice}</p>
-                  <button
-                    type="button"
+                  <p className="mt-1.5 leading-relaxed text-[#6E4C32]">{WEEKEND_WORLDVIEW_COPY.practiceNotice}</p>
+                  <PaperButton
+                    variant="jade"
+                    size="md"
                     data-testid="weekend-start-practice-btn"
                     disabled={!WEEKEND_TUNING.practiceEnabled}
                     onClick={() => {
                       setActiveStall(null);
                       startWeekendPracticeRun();
                     }}
-                    className="mt-2 w-full cursor-pointer rounded-xl border-2 border-[#4A3525] bg-[#C9E4A6] py-2 text-sm font-black text-[#4A3525] shadow-[0_3px_0_#4A3525] hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="mt-2.5 w-full"
                   >
                     開張補班練習（複習 Day {practiceReviewDay}）
-                  </button>
+                  </PaperButton>
                 </div>
               </div>
             )}
 
             {activeStall === 'gacha' && (
-              <div className="mt-3 space-y-3 text-xs">
-                <div className="rounded-2xl border-2 border-[#4A3525]/35 bg-[#F5E6D3] p-3 font-bold">
+              <div className="space-y-3 text-xs text-[#4A3525]">
+                <div className="craft-card-washi-inset p-3 font-bold">
                   <div className="text-sm font-black">
                     {eventDef ? `${featuredCharName}限定機緣台` : '常駐機緣販賣機'}
                   </div>
-                  <p className="mt-1 text-[#6E4C32]">
+                  <p className="mt-1 leading-relaxed text-[#6E4C32]">
                     純外觀零戰力、機率公開；同活動池復刻時保底完整保留，各難度檔位分開記帳。
                   </p>
                 </div>
-                <button
-                  type="button"
+                <PaperButton
+                  variant="gold"
+                  size="md"
                   data-testid="weekend-open-gacha-btn"
                   onClick={() => {
                     setActiveStall(null);
                     openWeekendGacha(eventDef?.gachaPoolId ?? 'standard');
                   }}
-                  className="w-full cursor-pointer rounded-2xl border-2 border-[#4A3525] bg-[#FFE082] py-2.5 text-sm font-black text-[#4A3525] shadow-[0_3px_0_#4A3525] hover:brightness-105"
+                  className="w-full"
                 >
                   前往週末扭蛋池
-                </button>
+                </PaperButton>
               </div>
             )}
 
             {activeStall === 'gossip' && (
-              <div className="mt-3 space-y-3 text-xs">
-                <div className="flex items-center justify-between rounded-2xl border-2 border-[#4A3525]/35 bg-[#F5E6D3] p-3 font-bold tabular-nums">
+              <div className="space-y-3 text-xs text-[#4A3525]">
+                <div className="craft-card-washi-inset flex items-center justify-between gap-2 p-3 font-bold tabular-nums">
                   <div>
                     <div className="text-sm font-black">
                       {featuredCharName} · {affinityInfo.title}
                     </div>
                     <div className="mt-0.5 text-[#6E4C32]">看完收進集章冊，復刻補看內容不打折。</div>
                   </div>
-                  <span className="shrink-0 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#F5D6E0] px-2.5 py-1 text-xs font-black text-[#C84B31]">
+                  <StampBadge tone="vermilion" className="shrink-0 whitespace-nowrap">
                     好感 {charAffinity}
-                  </span>
+                  </StampBadge>
                 </div>
                 <div className="flex flex-col gap-2">
                   {gossipIds.length > 0 ? (
@@ -497,22 +497,17 @@ export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
                       const seen = weekend.gossipArchive.includes(epId);
                       const lockedByAffinity = idx >= 1 && !seen && charAffinity < 1;
                       return (
-                        <button
+                        <PaperButton
                           key={epId}
-                          type="button"
+                          variant={lockedByAffinity ? 'washi' : seen ? 'washi' : 'gold'}
+                          size="sm"
                           data-testid={`weekend-gossip-btn-${idx}`}
                           disabled={lockedByAffinity}
                           onClick={() => {
                             setActiveStall(null);
                             watchWeekendGossip(epId);
                           }}
-                          className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border-2 border-[#4A3525] px-3 py-2 text-left text-xs font-black ${
-                            lockedByAffinity
-                              ? 'cursor-not-allowed bg-[#EDE2D0] text-[#8C7055] opacity-75'
-                              : seen
-                                ? 'bg-[#EFE2CF] text-[#6E4C32]'
-                                : 'bg-[#F9D8E6] text-[#4A3525] shadow-[0_2px_0_#4A3525]'
-                          }`}
+                          className="flex w-full items-center justify-between gap-2 text-left"
                         >
                           <span className="inline-flex items-center gap-1 leading-snug">
                             {lockedByAffinity ? (
@@ -523,25 +518,25 @@ export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
                             <span>{ep?.title ?? epId}</span>
                           </span>
                           {lockedByAffinity && (
-                            <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full border border-[#4A3525]/40 bg-[#FFF8EE] px-1.5 py-0.5 text-xs font-bold">
+                            <StampBadge tone="wood" className="shrink-0 whitespace-nowrap">
                               <CraftIcon assetKey="ui_lock" alt="未解鎖" className="h-3 w-3" />
                               好感1
-                            </span>
+                            </StampBadge>
                           )}
-                        </button>
+                        </PaperButton>
                       );
                     })
                   ) : (
-                    <div className="rounded-xl border border-[#4A3525]/30 bg-[#F5E6D3] px-3 py-2 font-bold text-[#6E4C32]">
+                    <div className="craft-card-washi-inset px-3 py-2 font-bold text-[#6E4C32]">
                       自由市集日，可至集章冊回看已收錄八卦。
                     </div>
                   )}
                 </div>
               </div>
             )}
-          </div>
-        </div>
-      )}
+          </ModalFrame>
+        );
+      })()}
     </div>
   );
 }
