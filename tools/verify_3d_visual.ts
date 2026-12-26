@@ -1348,6 +1348,7 @@ async function main() {
           const st = window.__qiGame?.store;
           st?.getState().setMockClockIso('2026-12-16T12:00:00+08:00');
           st?.setState({
+            activeRunMode: 'main',
             showWeekendMarket: false,
             showEventCodex: false,
             highestClearDay: 3,

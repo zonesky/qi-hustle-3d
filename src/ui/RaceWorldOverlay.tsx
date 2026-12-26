@@ -1,14 +1,4 @@
 import {
-  Coins,
-  Droplets,
-  Flame,
-  Footprints,
-  MessageSquare,
-  Store,
-  Target,
-  Timer,
-} from 'lucide-react';
-import {
   ASSET_MANIFEST,
   CPU_CHARACTER_NAMES,
   CPU_DIALOGUES,
@@ -18,6 +8,7 @@ import {
 import { getCpuProgressAtMs, getCpuProgressAtStep } from '../engine';
 import type { SceneAnchorsSnapshot } from '../scene/DioramaGameController';
 import { useGameStore } from '../store/useGameStore';
+import { CraftIcon } from './kit';
 
 function getCharImg(charId: string): string {
   const key = `standee_${charId}`;
@@ -40,7 +31,7 @@ interface RaceWorldOverlayProps {
  * - Player progress paper strip anchored above Bobo on the left side of the tea counter (§7.1, V-14)
  * - Opponent progress paper strip anchored above the 3D opponent standee on the right side of the counter
  * - Milestone wooden tag anchored directly above the top edge of the 3D merge board
- * - Zero emoji characters (uses Lucide icons so headless/Linux environments never render tofu boxes, V-12)
+ * - Zero emoji characters (uses approved CraftIcon papercraft emblems so headless/Linux environments never render tofu boxes, V-12)
  */
 export function RaceWorldOverlay({ anchors }: RaceWorldOverlayProps) {
   const racePhase = useGameStore((s) => s.racePhase);
@@ -135,7 +126,7 @@ export function RaceWorldOverlay({ anchors }: RaceWorldOverlayProps) {
         <div className="flex items-center justify-between text-xs font-black tabular-nums">
           <span className="inline-flex items-center gap-1 text-[#1F6347]">
             <span>我方茶舖</span>
-            {isFever && <Flame className="h-3.5 w-3.5 text-[#D95D39]" />}
+            {isFever && <CraftIcon assetKey="ui_fever_flame" alt="狂熱" className="h-3.5 w-3.5" />}
           </span>
           <span>{playerPct}%</span>
         </div>
@@ -150,7 +141,7 @@ export function RaceWorldOverlay({ anchors }: RaceWorldOverlayProps) {
             {playerVal}/{target} {milestone?.unitLabel}
           </span>
           <span className="inline-flex items-center gap-0.5">
-            <Coins className="h-3.5 w-3.5 text-[#C27832]" />
+            <CraftIcon assetKey="ui_gold_coin" alt="金幣" className="h-3.5 w-3.5" />
             <span>{activeSession.raceGold}</span>
           </span>
         </div>
@@ -161,7 +152,7 @@ export function RaceWorldOverlay({ anchors }: RaceWorldOverlayProps) {
             onClick={() => setShowRaceShop(true)}
             className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[#4A3525] bg-[#FFE7A0] px-1.5 py-1 text-xs font-black"
           >
-            <Store className="h-3.5 w-3.5 shrink-0" />
+            <CraftIcon assetKey="ui_shop_cart" alt="法寶" className="h-3.5 w-3.5" />
             <span>法寶</span>
           </button>
           {stepsExhausted ? (
@@ -218,9 +209,9 @@ export function RaceWorldOverlay({ anchors }: RaceWorldOverlayProps) {
         </div>
         <div className="mt-1 flex items-start gap-1 rounded bg-[#FFF4DC] px-1.5 py-0.5 text-xs font-bold leading-snug text-[#5E412C]">
           {cpuPoint.stalled ? (
-            <Droplets className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#4A89B8]" />
+            <CraftIcon assetKey="ui_mystery_q" alt="卡頓" className="mt-0.5 h-3.5 w-3.5" />
           ) : (
-            <MessageSquare className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#C85A32]" />
+            <CraftIcon assetKey="ui_recipe_scroll" alt="喊話" className="mt-0.5 h-3.5 w-3.5" />
           )}
           <span className="break-words">{oppLine}</span>
         </div>
@@ -238,7 +229,7 @@ export function RaceWorldOverlay({ anchors }: RaceWorldOverlayProps) {
       >
         <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-xs font-black tabular-nums">
           <span className="inline-flex items-center gap-1">
-            <Target className="h-3.5 w-3.5 shrink-0 text-[#B84A39]" />
+            <CraftIcon assetKey="ui_order_clip" alt="檢定目標" className="h-3.5 w-3.5" />
             <span>{milestone?.name ?? '競速檢定'}</span>
           </span>
           <span className="rounded bg-[#FFF8EB] px-1.5 py-0.5">
@@ -253,12 +244,12 @@ export function RaceWorldOverlay({ anchors }: RaceWorldOverlayProps) {
           >
             {isTimed ? (
               <>
-                <Timer className="h-3.5 w-3.5 shrink-0" />
+                <CraftIcon assetKey="ui_rush_bolt" alt="倒數計時" className="h-3.5 w-3.5" />
                 <span>{formatSec(remainingMs)}</span>
               </>
             ) : (
               <>
-                <Footprints className="h-3.5 w-3.5 shrink-0" />
+                <CraftIcon assetKey="ui_pill_steps" alt="步數" className="h-3.5 w-3.5" />
                 <span>
                   {activeSession.stepTickCount}/{activeSession.stepLimit} 步
                 </span>
