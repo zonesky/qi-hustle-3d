@@ -172,7 +172,8 @@ export function rebuildBoardFrame(params: {
   const slotVisualParts: THREE.BufferGeometry[] = [];
 
   // Shared per-rebuild hit-proxy & highlight geometries (disposed cleanly with boardGroup)
-  const slotHitGeo = new THREE.BoxGeometry(CELL_SIZE, 0.04, CELL_SIZE);
+  // Full CELL_STEP footprint eliminates dead gaps on thin wooden divider rims during drag/click picking.
+  const slotHitGeo = new THREE.BoxGeometry(CELL_STEP, 0.04, CELL_STEP);
   const slotHitMat = new THREE.MeshBasicMaterial({ visible: false });
   const sharedPadGeo = new THREE.PlaneGeometry(CELL_SIZE * 0.92, CELL_SIZE * 0.92);
   const sharedRingGeo = new THREE.RingGeometry(0.45, 0.56, 4);

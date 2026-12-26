@@ -286,14 +286,18 @@ export class DioramaDragController {
   }
 
   private pickCellFromRay(): GridCoord | null {
-    const hits = this.raycaster.intersectObjects(this.host.boardGroup.children, true);
+    // Raycast strictly against flat cell floor hitboxes (`vis.slotMesh`) so upright 2.5D/3D item
+    // standees in row r+1 never steal pointer hits intended for empty cells in row r behind them.
+    const slotMeshes: THREE.Object3D[] = [];
+    this.host.cellVisuals.forEach((vis) => {
+      slotMeshes.push(vis.slotMesh);
+    });
+    if (slotMeshes.length === 0) return null;
+    const hits = this.raycaster.intersectObjects(slotMeshes, false);
     for (const hit of hits) {
-      let obj: THREE.Object3D | null = hit.object;
-      while (obj) {
-        if (obj.userData?.cellCoord) {
-          return obj.userData.cellCoord as GridCoord;
-        }
-        obj = obj.parent;
+      const coord = hit.object.userData?.cellCoord as GridCoord | undefined;
+      if (coord) {
+        return coord;
       }
     }
     return null;

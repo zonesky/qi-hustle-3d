@@ -558,7 +558,7 @@ export class DioramaGameController {
               const isSpawner = Boolean(SPAWNERS_BY_ID[cell.itemId]);
               const itemSize = isSpawner ? 0.78 : 0.72;
               const itemTiltX = this.isPortraitLayout ? -0.76 : -0.56;
-              const baseZ = this.isPortraitLayout ? 0.24 : 0.20;
+              const baseZ = this.isPortraitLayout ? 0.32 : 0.30;
               const itemHolder = new THREE.Group();
               itemHolder.userData = { cellCoord: { row: r, col: c } };
 
@@ -575,7 +575,7 @@ export class DioramaGameController {
                 metalness: 0.02,
               });
               const puckMesh = new THREE.Mesh(puckGeo, puckMat);
-              puckMesh.position.set(0, 0.007, baseZ - 0.07);
+              puckMesh.position.set(0, 0.007, baseZ - 0.14);
               puckMesh.receiveShadow = true;
               itemHolder.add(puckMesh);
 
