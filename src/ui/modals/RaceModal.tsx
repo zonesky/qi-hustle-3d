@@ -1,20 +1,5 @@
 import { useMemo } from 'react';
-import {
-  AlertTriangle,
-  Award,
-  Calendar,
-  CheckCircle2,
-  Coins,
-  Flag,
-  Handshake,
-  RefreshCw,
-  ScrollText,
-  Store,
-  Swords,
-  Target,
-  Ticket,
-  Trophy,
-} from 'lucide-react';
+import { audioManager } from '../../audio';
 import {
   ASSET_MANIFEST,
   CPU_CHARACTER_NAMES,
@@ -22,6 +7,7 @@ import {
   CPU_PROFILES_BY_ID,
   DEFAULT_LOADOUTS,
   JOKERS_BY_ID,
+  LICENSE_AXIS_LABELS,
   LICENSES_BY_ID,
   RACE_TUNING,
   getMilestoneDef,
@@ -36,8 +22,8 @@ import {
   verifySeedCommitment,
 } from '../../engine';
 import { useGameStore } from '../../store/useGameStore';
-import { useModalStack } from '../kit';
 import type { DifficultyBand, RaceProgressPoint } from '../../types/race';
+import { CraftIcon, ModalFrame, PaperButton, StampBadge } from '../kit';
 
 const BAND_LABEL: Record<DifficultyBand, string> = {
   novice: '新手檔',
@@ -82,20 +68,21 @@ function RaceProgressCurveSvg({
   };
 
   return (
-    <div className="rounded-xl border-2 border-[#4A3525]/35 bg-[#FFFDF7] px-2 py-1.5">
-      <div className="mb-1 flex items-center justify-between text-xs font-bold text-[#4A3525]">
+    <div className="craft-card-washi-inset px-3 py-2">
+      <div className="mb-1 flex items-center justify-between text-xs font-black text-[#4A3525]">
         <span>進度曲線回顧</span>
-        <span className="flex items-center gap-2 text-xs">
+        <span className="flex items-center gap-2.5 text-xs font-bold">
           <span className="inline-flex items-center gap-1">
-            <span className="inline-block h-2 w-2 rounded-full bg-[#2E7D5B]" />我方
+            <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#3F7D68]" />
+            我方
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="inline-block h-2 w-2 rounded-full bg-[#C85A32]" />對手
+            <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#C83F2D]" />
+            對手
           </span>
         </span>
       </div>
       <svg viewBox={`0 0 ${w} ${h}`} className="h-[72px] w-full overflow-visible">
-        {/* Target dashed line */}
         <line
           x1={padX}
           y1={padY}
@@ -117,7 +104,7 @@ function RaceProgressCurveSvg({
         />
         <polyline
           fill="none"
-          stroke="#C85A32"
+          stroke="#C83F2D"
           strokeWidth="2.5"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -125,7 +112,7 @@ function RaceProgressCurveSvg({
         />
         <polyline
           fill="none"
-          stroke="#2E7D5B"
+          stroke="#3F7D68"
           strokeWidth="2.8"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -139,6 +126,13 @@ function RaceProgressCurveSvg({
 export function RaceModal() {
   const showRaceModal = useGameStore((s) => s.showRaceModal);
   const showRaceShop = useGameStore((s) => s.showRaceShop);
+  if (!showRaceModal && !showRaceShop) return null;
+  return <RaceModalContent />;
+}
+
+function RaceModalContent() {
+  const showRaceModal = useGameStore((s) => s.showRaceModal);
+  const showRaceShop = useGameStore((s) => s.showRaceShop);
   const racePhase = useGameStore((s) => s.racePhase);
   const raceMatchPreview = useGameStore((s) => s.raceMatchPreview);
   const race = useGameStore((s) => s.race);
@@ -146,6 +140,7 @@ export function RaceModal() {
   const raceLastSettledSession = useGameStore((s) => s.raceLastSettledSession);
   const season = useGameStore((s) => s.season);
   const characterLoadouts = useGameStore((s) => s.characterLoadouts);
+  const clockRevision = useGameStore((s) => s.clockRevision);
 
   const openRaceLobby = useGameStore((s) => s.openRaceLobby);
   const closeRaceLobby = useGameStore((s) => s.closeRaceLobby);
@@ -158,13 +153,13 @@ export function RaceModal() {
   const abandonActiveRace = useGameStore((s) => s.abandonActiveRace);
   const dismissRaceResult = useGameStore((s) => s.dismissRaceResult);
 
-  const weekendStatus = useMemo(() => getWeekendStatus(), [showRaceModal, racePhase]);
+  const weekendStatus = useMemo(() => {
+    void clockRevision;
+    void showRaceModal;
+    void racePhase;
+    return getWeekendStatus();
+  }, [showRaceModal, racePhase, clockRevision]);
 
-  useModalStack(
-    'race-lobby',
-    showRaceModal && racePhase === 'idle' && !raceMatchPreview && !showRaceShop,
-    closeRaceLobby
-  );
   const activeSession = race.activeSession;
 
   // 1. Race Shop Drawer (during active race)
@@ -172,82 +167,89 @@ export function RaceModal() {
     const mods = resolveLicenseModifiers(activeSession.playerLicenseId, 'starter_boba_king');
     const rerollCost = getEffectiveShopRerollCost(activeSession.shopRerollCount, mods);
     return (
-      <div
-        data-testid="race-shop-modal"
-        className="fixed inset-0 z-50 flex items-center justify-center bg-[#362519]/70 p-3 backdrop-blur-[2px]"
-      >
-        <div className="w-full max-w-md rounded-2xl border-[3px] border-[#4A3525] bg-[#FFF8EB] p-4 text-[#4A3525] shadow-[0_12px_32px_rgba(74,53,37,0.45)]">
-          <div className="flex items-center justify-between border-b-2 border-[#4A3525]/20 pb-2">
-            <div>
-              <h2 className="flex items-center gap-1.5 text-base font-black">
-                <Store className="h-4 w-4 text-[#B84A39]" />
-                <span>檢定法寶貨架（同種子）</span>
-              </h2>
-              <p className="text-xs font-medium text-[#7A593E]">
-                使用對戰專用金幣，不動用主線茶舖存款
-              </p>
-            </div>
-            <div className="inline-flex items-center gap-1 rounded-xl border-2 border-[#4A3525] bg-[#FFE7A0] px-2.5 py-1 text-sm font-black tabular-nums">
-              <Coins className="h-4 w-4 text-[#C27832]" />
-              <span>{activeSession.raceGold}</span>
-            </div>
+      <ModalFrame
+        id="race-shop"
+        open
+        onClose={() => setShowRaceShop(false)}
+        dialogTestId="race-shop-modal"
+        closeLabel="回盤面"
+        title="檢定法寶貨架（同種子）"
+        subtitle="使用對戰專用金幣，不動用主線茶舖存款"
+        maxWidthClass="max-w-lg"
+        headerIcon={
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl border-2 border-[#F3D9B4]/80 bg-[#FFF7E8] p-1 shadow-[0_2px_0_#3A200F]">
+            <CraftIcon assetKey="ui_shop_cart" alt="檢定法寶貨架" className="h-9 w-9" />
           </div>
-
-          <div className="mt-3 space-y-2">
-            {activeSession.shopOfferings.length === 0 ? (
-              <div className="rounded-xl border-2 border-[#4A3525]/25 bg-[#F5E8D3] p-3 text-center text-xs font-bold">
-                貨架已清空，可刷新換一批同種子法寶！
-              </div>
-            ) : (
-              activeSession.shopOfferings.map((jId) => {
-                const j = JOKERS_BY_ID[jId];
-                if (!j) return null;
-                const price = getEffectiveJokerPrice(j.costGold, mods);
-                const canAfford = activeSession.raceGold >= price && activeSession.jokers.length < 4;
-                return (
-                  <div
-                    key={jId}
-                    className="flex items-center justify-between gap-2 rounded-xl border-2 border-[#4A3525]/35 bg-[#FFFDF7] p-2.5"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-black">{j.name}</div>
-                      <div className="text-xs text-[#6E4C32]">{j.description}</div>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={!canAfford}
-                      onClick={() => raceBuyShopJoker(jId)}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-xl border-2 border-[#4A3525] bg-[#F4C462] px-3 py-1.5 text-xs font-black tabular-nums text-[#4A3525] transition hover:brightness-105 disabled:opacity-45"
-                    >
-                      <Coins className="h-3.5 w-3.5 text-[#8C5214]" />
-                      <span>{price}</span>
-                    </button>
-                  </div>
-                );
-              })
-            )}
-          </div>
-
-          <div className="mt-3 flex items-center justify-between gap-2">
-            <button
-              type="button"
+        }
+        headerAccessory={
+          <StampBadge tone="gold" className="tabular-nums">
+            <CraftIcon assetKey="ui_gold_coin" alt="對戰金幣" className="h-4 w-4" />
+            <span>{activeSession.raceGold}</span>
+          </StampBadge>
+        }
+        footer={
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <PaperButton
+              size="md"
+              variant="washi"
               disabled={activeSession.raceGold < rerollCost}
               onClick={() => raceRerollShop()}
-              className="inline-flex items-center gap-1 rounded-xl border-2 border-[#4A3525] bg-[#F0DFC4] px-3 py-2 text-xs font-black tabular-nums disabled:opacity-45"
+              className="tabular-nums"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
+              <CraftIcon assetKey="ui_shop_reroll" alt="刷新貨架" className="h-4 w-4" />
               <span>刷新貨架（{rerollCost} 金）</span>
-            </button>
-            <button
-              type="button"
+            </PaperButton>
+            <PaperButton
+              size="md"
+              variant="wood"
               onClick={() => setShowRaceShop(false)}
-              className="rounded-xl border-2 border-[#4A3525] bg-[#4A3525] px-4 py-2 text-xs font-black text-[#FFF8EB]"
             >
               回到對戰盤面
-            </button>
+            </PaperButton>
           </div>
+        }
+      >
+        <div className="space-y-2.5">
+          {activeSession.shopOfferings.length === 0 ? (
+            <div className="craft-card-washi-inset p-4 text-center text-xs font-bold text-[#75563E]">
+              貨架已清空，可刷新換一批同種子法寶！
+            </div>
+          ) : (
+            activeSession.shopOfferings.map((jId) => {
+              const j = JOKERS_BY_ID[jId];
+              if (!j) return null;
+              const price = getEffectiveJokerPrice(j.costGold, mods);
+              const canAfford = activeSession.raceGold >= price && activeSession.jokers.length < 4;
+              return (
+                <div
+                  key={jId}
+                  className="craft-card-washi flex items-center justify-between gap-2.5 p-3"
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 border-[#7A4E2D] bg-[#FFF9ED] p-1">
+                      <CraftIcon assetKey={j.assetKey} alt={j.name} className="h-8 w-8" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-black text-[#4A3525]">{j.name}</div>
+                      <div className="mt-0.5 text-xs font-bold text-[#75563E]">{j.description}</div>
+                    </div>
+                  </div>
+                  <PaperButton
+                    size="sm"
+                    variant="gold"
+                    disabled={!canAfford}
+                    onClick={() => raceBuyShopJoker(jId)}
+                    className="shrink-0 tabular-nums"
+                  >
+                    <CraftIcon assetKey="ui_gold_coin" alt="金幣" className="h-4 w-4" />
+                    <span>{price}</span>
+                  </PaperButton>
+                </div>
+              );
+            })
+          )}
         </div>
-      </div>
+      </ModalFrame>
     );
   }
 
@@ -276,276 +278,272 @@ export function RaceModal() {
     const equippedCount = Object.values(oppLoadout?.equipped ?? {}).filter(Boolean).length;
 
     return (
-      <div
-        data-testid="race-match-modal"
-        className="fixed inset-0 z-50 flex items-center justify-center bg-[#362519]/72 p-3 backdrop-blur-[2px]"
+      <ModalFrame
+        id="race-match"
+        open
+        onClose={cancelRaceMatchPreview}
+        dialogTestId="race-match-modal"
+        closeLabel="回茶舖"
+        title="巷口拚翻桌・檢定配對"
+        subtitle={`${BAND_LABEL[band]}・階級 ${raceMatchPreview.tier} · ${
+          raceMatchPreview.isWeekendCup ? '週末計時盃賽' : '宗門打工檢定'
+        }`}
+        maxWidthClass="max-w-lg"
+        headerIcon={
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl border-2 border-[#F3D9B4]/80 bg-[#FFF7E8] p-1 shadow-[0_2px_0_#3A200F]">
+            <CraftIcon
+              assetKey={raceMatchPreview.isWeekendCup ? 'ui_stamp_deliver' : 'ui_day_plaque'}
+              alt="檢定配對"
+              className="h-9 w-9"
+            />
+          </div>
+        }
+        footer={
+          <div className="flex items-center gap-2.5">
+            <PaperButton
+              size="md"
+              variant="washi"
+              data-testid="race-cancel-match-btn"
+              onClick={cancelRaceMatchPreview}
+              className="flex-1"
+            >
+              先回茶舖
+            </PaperButton>
+            <PaperButton
+              size="md"
+              variant="vermilion"
+              data-testid="race-confirm-match-btn"
+              onClick={confirmRaceMatchAndPickLicense}
+              className="flex-[1.5]"
+            >
+              開始檢定（選執照）
+            </PaperButton>
+          </div>
+        }
       >
-        <div className="max-h-[94dvh] w-full max-w-md overflow-y-auto rounded-2xl border-[3px] border-[#4A3525] bg-[#FFF8EB] p-4 text-[#4A3525] shadow-[0_14px_36px_rgba(74,53,37,0.48)]">
-          {/* Header */}
-          <div className="flex items-start justify-between gap-2 border-b-2 border-[#4A3525]/20 pb-2.5">
-            <div>
-              <div className="flex items-center gap-1.5">
-                <span className="rounded-lg border border-[#4A3525] bg-[#FFE7A0] px-2 py-0.5 text-xs font-black">
-                  {BAND_LABEL[band]}・階級 {raceMatchPreview.tier}
-                </span>
-                <span className="inline-flex items-center gap-1 rounded-lg border border-[#4A3525]/40 bg-[#F3E4CB] px-2 py-0.5 text-xs font-bold">
-                  {raceMatchPreview.isWeekendCup ? (
-                    <>
-                      <Trophy className="h-3.5 w-3.5 text-[#9E5B10]" />
-                      <span>週末計時盃賽</span>
-                    </>
-                  ) : (
-                    <>
-                      <Swords className="h-3.5 w-3.5 text-[#B84A39]" />
-                      <span>宗門打工檢定</span>
-                    </>
-                  )}
-                </span>
-              </div>
-              <h2 className="mt-1 text-lg font-black">巷口拚翻桌・檢定配對</h2>
+        <div className="space-y-3">
+          {/* Band / Rank Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <StampBadge tone="gold">
+                {BAND_LABEL[band]}・階級 {raceMatchPreview.tier}
+              </StampBadge>
+              <StampBadge tone={raceMatchPreview.isWeekendCup ? 'vermilion' : 'wood'}>
+                {raceMatchPreview.isWeekendCup ? '★ 週末計時盃賽' : '宗門打工檢定'}
+              </StampBadge>
             </div>
-            <div className="text-right text-xs font-bold tabular-nums">
-              <div className="inline-flex items-center gap-1">
-                <span className="rounded bg-[#F2DFC1] px-1.5 py-0.5 text-[11px] font-black text-[#6E4C32]">
-                  {rankTitle.badge}
-                </span>
-                <span>{rankTitle.title}</span>
-              </div>
-              <div className="text-[#7A593E]">
+            <div className="text-right text-xs font-bold text-[#5C3820] tabular-nums">
+              <span>
+                [{rankTitle.badge}] {rankTitle.title}
+              </span>
+              <span className="ml-1.5 text-[#75563E]">
                 {band === 'novice' ? '新手陪練（不計分）' : `積分 ${playerRating}`}
-              </div>
+              </span>
             </div>
           </div>
 
           {/* Opponent Standee Card */}
-          <div className="mt-3 flex items-center gap-3 rounded-xl border-2 border-[#4A3525] bg-[#FFFDF7] p-3">
-            <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border-2 border-[#4A3525] bg-[#F7E7C8]">
+          <div className="craft-card-washi flex items-center gap-3 p-3">
+            <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border-2 border-[#5C3820] bg-[#F7E7C8]">
               <img
                 src={getCharacterPortraitUrl(oppCharId)}
                 alt={oppMeta.name}
+                draggable={false}
                 className="h-full w-full object-contain"
               />
-              <span className="absolute right-0.5 bottom-0.5 rounded bg-[#4A3525] px-1 text-xs font-bold text-[#FFF8EB]">
+              <span className="absolute right-0.5 bottom-0.5 rounded bg-[#5C3820] px-1.5 py-0.5 text-xs font-black text-[#FFF7E8]">
                 電腦
               </span>
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-base font-black">{oppMeta.name}</span>
-                {oppProfile && (
-                  <span className="rounded-md bg-[#F2DFC1] px-1.5 py-0.5 text-xs font-bold text-[#6E4C32]">
-                    {oppProfile.personalityTag}
-                  </span>
-                )}
-                <span className="text-xs font-bold text-[#7A593E]">
+                <span className="text-base font-black text-[#4A3525]">{oppMeta.name}</span>
+                {oppProfile && <StampBadge tone="wood">{oppProfile.personalityTag}</StampBadge>}
+                <span className="text-xs font-bold text-[#75563E] tabular-nums">
                   造型 {equippedCount} 件
                 </span>
               </div>
-              <p className="mt-1 rounded-lg bg-[#FFF4DC] px-2 py-1 text-xs font-bold leading-snug text-[#4A3525]">
+              <p className="craft-card-washi-inset mt-1.5 px-2.5 py-1.5 text-xs font-bold leading-snug text-[#4A3525]">
                 「{openingLine}」
               </p>
             </div>
           </div>
 
           {/* Milestone Wooden Plaque */}
-          <div className="mt-3 rounded-xl border-2 border-[#4A3525] bg-[#F6E4C4] p-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-1 text-sm font-black">
-                <Target className="h-4 w-4 text-[#B84A39]" />
+          <div className="craft-order-slip space-y-2.5 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-sm font-black text-[#4A3525]">
+                <CraftIcon assetKey="ui_order_clip" alt="檢定目標" className="h-5 w-5" />
                 <span>{milestone?.name ?? '競速檢定'}</span>
               </div>
-              <span
-                data-testid="race-seed-commitment"
-                className="rounded-md border border-[#4A3525]/40 bg-[#FFF8EB] px-2 py-0.5 text-xs font-black tabular-nums"
-              >
-                編號 {raceMatchPreview.seedCommitment}
-              </span>
+              <StampBadge tone="wood" className="tabular-nums">
+                <span data-testid="race-seed-commitment">
+                  編號 {raceMatchPreview.seedCommitment}
+                </span>
+              </StampBadge>
             </div>
-            <p className="mt-1 text-xs font-medium text-[#6E4C32]">{milestone?.description}</p>
-            <div className="mt-2 grid grid-cols-3 gap-2 text-center">
-              <div className="rounded-lg border border-[#4A3525]/30 bg-[#FFFDF7] p-1.5">
-                <div className="text-xs font-bold text-[#7A593E]">目標值</div>
-                <div className="text-sm font-black tabular-nums">
+            <p className="text-xs font-bold text-[#75563E]">{milestone?.description}</p>
+            <div className="grid grid-cols-3 gap-2 text-center tabular-nums">
+              <div className="craft-card-washi-inset p-2">
+                <div className="text-xs font-bold text-[#75563E]">目標值</div>
+                <div className="mt-0.5 text-sm font-black text-[#4A3525]">
                   {targetVal} {milestone?.unitLabel}
                 </div>
               </div>
-              <div className="rounded-lg border border-[#4A3525]/30 bg-[#FFFDF7] p-1.5">
-                <div className="text-xs font-bold text-[#7A593E]">
+              <div className="craft-card-washi-inset p-2">
+                <div className="text-xs font-bold text-[#75563E]">
                   {raceMatchPreview.matchMode === 'timed' ? '限時' : '步數上限'}
                 </div>
-                <div className="text-sm font-black tabular-nums">
+                <div className="mt-0.5 text-sm font-black text-[#4A3525]">
                   {raceMatchPreview.matchMode === 'timed'
                     ? `${raceMatchPreview.timeLimitSec ?? RACE_TUNING.weekendTimeLimitSec} 秒`
                     : `${stepLimit} 步`}
                 </div>
               </div>
-              <div className="rounded-lg border border-[#4A3525]/30 bg-[#FFFDF7] p-1.5">
-                <div className="text-xs font-bold text-[#7A593E]">今日獎勵</div>
-                <div className="text-sm font-black tabular-nums">
+              <div className="craft-card-washi-inset p-2">
+                <div className="text-xs font-bold text-[#75563E]">今日獎勵</div>
+                <div className="mt-0.5 text-sm font-black text-[#4A3525]">
                   {Math.min(dailyUsed, RACE_TUNING.rewards.dailyRewardCap)}/
                   {RACE_TUNING.rewards.dailyRewardCap} 場
                 </div>
               </div>
             </div>
             {raceMatchPreview.matchMode === 'timed' && (
-              <p className="mt-2 flex items-center gap-1 rounded-lg bg-[#FCE5D8] px-2 py-1 text-xs font-bold text-[#8E3524]">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                <span>計時盃賽中斷或關閉視窗將視為棄賽，不補發獎勵。</span>
-              </p>
+              <div className="rounded-xl border-2 border-[#B83828]/50 bg-[#FDECE6] px-3 py-1.5 text-xs font-bold text-[#7B2216]">
+                ▲ 計時盃賽中斷或關閉視窗將視為棄賽，不補發獎勵。
+              </div>
             )}
           </div>
 
           {/* Weekend Cup Status Strip */}
           <div
             data-testid="race-weekend-status"
-            className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border-2 border-[#4A3525]/35 bg-[#FFFDF7] px-3 py-2 text-xs"
+            className="craft-card-washi flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
           >
-            <div className="flex flex-wrap items-center gap-1">
-              <span className="inline-flex items-center gap-1 font-black">
-                {weekendStatus.isWeekend ? (
-                  <>
-                    <Trophy className="h-3.5 w-3.5 text-[#9E5B10]" />
-                    <span>週末盃賽開放中</span>
-                  </>
-                ) : (
-                  <>
-                    <Calendar className="h-3.5 w-3.5 text-[#6E4C32]" />
-                    <span>週末盃賽公休中</span>
-                  </>
-                )}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <CraftIcon
+                assetKey={weekendStatus.isWeekend ? 'ui_stamp_deliver' : 'ui_day_plaque'}
+                alt="週末盃狀態"
+                className="h-4 w-4"
+              />
+              <span className="font-black text-[#4A3525]">
+                {weekendStatus.isWeekend ? '週末盃賽開放中' : '週末盃賽公休中'}
               </span>
-              <span className="font-medium text-[#6E4C32]">
-                （{weekendStatus.dayLabel}・{weekendStatus.isWeekend ? '週六日限時全巷同題' : '週六日開放'}）
+              <span className="font-bold text-[#75563E]">
+                （{weekendStatus.dayLabel}・
+                {weekendStatus.isWeekend ? '週六日限時全巷同題' : '週六日開放'}）
               </span>
             </div>
             {canEnterWeekend && !raceMatchPreview.isWeekendCup && (
-              <button
-                type="button"
+              <PaperButton
+                size="sm"
+                variant="gold"
                 onClick={() => openRaceLobby({ isWeekendCup: true })}
-                className="shrink-0 rounded-lg border-2 border-[#4A3525] bg-[#FFE082] px-2 py-1 text-xs font-black"
               >
                 切週末盃
-              </button>
+              </PaperButton>
             )}
             {raceMatchPreview.isWeekendCup && (
-              <button
-                type="button"
+              <PaperButton
+                size="sm"
+                variant="washi"
                 onClick={() => openRaceLobby({ isWeekendCup: false })}
-                className="shrink-0 rounded-lg border-2 border-[#4A3525] bg-[#F0DFC4] px-2 py-1 text-xs font-black"
               >
                 切一般賽
-              </button>
+              </PaperButton>
             )}
           </div>
 
-          {/* Season Record & Action Buttons */}
-          <div className="mt-2 flex items-center justify-between text-xs font-bold text-[#6E4C32] tabular-nums">
+          {/* Season Record */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[#75563E] tabular-nums">
             <span>
               本季戰績：{bandStats.wins} 勝 {bandStats.losses} 敗 {bandStats.draws} 平
             </span>
             <span>同種子・同手執照・不動主線</span>
           </div>
-
-          <div className="mt-3 flex items-center gap-2">
-            <button
-              type="button"
-              data-testid="race-cancel-match-btn"
-              onClick={cancelRaceMatchPreview}
-              className="flex-1 rounded-xl border-2 border-[#4A3525] bg-[#F0DFC4] py-2.5 text-sm font-black text-[#4A3525]"
-            >
-              先回茶舖
-            </button>
-            <button
-              type="button"
-              data-testid="race-confirm-match-btn"
-              onClick={confirmRaceMatchAndPickLicense}
-              className="flex-[1.5] rounded-xl border-2 border-[#4A3525] bg-[#E89B3C] py-2.5 text-sm font-black text-[#FFFDF7] shadow-[0_3px_0_#4A3525] active:translate-y-0.5"
-            >
-              開始檢定（選執照）
-            </button>
-          </div>
         </div>
-      </div>
+      </ModalFrame>
     );
   }
 
   // 3. Same-Offer License Pick Modal (`licensePick`)
   if (racePhase === 'licensePick' && activeSession) {
     return (
-      <div
-        data-testid="race-license-pick-modal"
-        className="fixed inset-0 z-50 flex items-center justify-center bg-[#362519]/75 p-3 backdrop-blur-[2px]"
-      >
-        <div className="max-h-[94dvh] w-full max-w-md overflow-y-auto rounded-2xl border-[3px] border-[#4A3525] bg-[#FFF8EB] p-4 text-[#4A3525] shadow-[0_14px_36px_rgba(74,53,37,0.48)]">
-          <div className="border-b-2 border-[#4A3525]/20 pb-2">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="inline-flex items-center gap-1.5 text-base font-black">
-                <ScrollText className="h-4 w-4 text-[#B84A39]" />
-                <span>檢定標準材料包：同手執照三選一</span>
-              </h2>
-              <span className="rounded bg-[#F3E4CB] px-2 py-0.5 text-xs font-black tabular-nums">
-                {activeSession.config.seedCommitment}
-              </span>
-            </div>
-            <p className="mt-1 text-xs font-medium text-[#6E4C32]">
-              你與對手拿到完全相同的三張執照候選，各自挑選一張後開局！
-            </p>
+      <ModalFrame
+        id="race-license-pick"
+        open
+        disableBackdropClose
+        disableEscapeClose
+        dialogTestId="race-license-pick-modal"
+        title="檢定標準材料包：同手執照三選一"
+        subtitle="你與對手拿到完全相同的三張執照候選，各自挑選一張後開局！"
+        maxWidthClass="max-w-lg"
+        headerIcon={
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl border-2 border-[#F3D9B4]/80 bg-[#FFF7E8] p-1 shadow-[0_2px_0_#3A200F]">
+            <CraftIcon assetKey="ui_recipe_scroll" alt="同手執照" className="h-9 w-9" />
           </div>
-
-          <div className="mt-3 space-y-2">
-            {activeSession.offeredLicenseIds.map((licId) => {
-              const lic = LICENSES_BY_ID[licId];
-              if (!lic) return null;
-              return (
-                <button
-                  key={licId}
-                  type="button"
-                  data-testid={`race-license-option-${licId}`}
-                  onClick={() => selectRaceLicense(licId)}
-                  className="w-full rounded-xl border-2 border-[#4A3525] bg-[#FFFDF7] p-3 text-left transition hover:bg-[#FFF2D4] active:translate-y-0.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-black">{lic.name}</span>
-                    <span className="rounded-md bg-[#F2DFC1] px-2 py-0.5 text-xs font-bold text-[#6E4C32]">
-                      {lic.axis}
-                    </span>
-                  </div>
-                  <div className="mt-1 text-xs font-bold text-[#2E7D5B]">＋ {lic.description}</div>
-                  <div className="mt-0.5 text-xs font-medium text-[#9E3728]">
-                    － {lic.costDescription}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="mt-3 flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-[#7A593E]">
+        }
+        headerAccessory={
+          <StampBadge tone="wood" className="tabular-nums">
+            {activeSession.config.seedCommitment}
+          </StampBadge>
+        }
+        footer={
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-[#75563E]">
               棄賽將計敗並消耗今日獎勵資格
             </span>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               {activeSession.config.matchMode !== 'timed' && (
-                <button
-                  type="button"
+                <PaperButton
+                  size="sm"
+                  variant="washi"
                   data-testid="race-license-defer-btn"
                   onClick={() => closeRaceLobby()}
-                  className="rounded-lg border-2 border-[#4A3525]/40 bg-[#F0DFC4] px-2.5 py-1.5 text-xs font-black text-[#4A3525]"
                 >
                   暫回茶舖
-                </button>
+                </PaperButton>
               )}
-              <button
-                type="button"
+              <PaperButton
+                size="sm"
+                variant="vermilion"
                 data-testid="race-license-abandon-btn"
                 onClick={() => abandonActiveRace()}
-                className="rounded-lg border-2 border-[#4A3525]/50 bg-[#FCE5D8] px-3 py-1.5 text-xs font-black text-[#8E3524]"
               >
                 棄賽
-              </button>
+              </PaperButton>
             </div>
           </div>
+        }
+      >
+        <div className="space-y-2.5">
+          {activeSession.offeredLicenseIds.map((licId) => {
+            const lic = LICENSES_BY_ID[licId];
+            if (!lic) return null;
+            return (
+              <button
+                key={licId}
+                type="button"
+                data-testid={`race-license-option-${licId}`}
+                onClick={() => {
+                  audioManager.playSfx('sfx_ui_click');
+                  selectRaceLicense(licId);
+                }}
+                className="craft-order-slip craft-press craft-focus-ring block w-full cursor-pointer p-3.5 text-left"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-black text-[#4A3525]">{lic.name}</span>
+                  <StampBadge tone="gold">{LICENSE_AXIS_LABELS[lic.axis] ?? lic.axis}</StampBadge>
+                </div>
+                <div className="mt-1.5 text-xs font-black text-[#2F6150]">＋ {lic.description}</div>
+                <div className="mt-0.5 text-xs font-bold text-[#B83828]">
+                  － {lic.costDescription}
+                </div>
+              </button>
+            );
+          })}
         </div>
-      </div>
+      </ModalFrame>
     );
   }
 
@@ -560,12 +558,28 @@ export function RaceModal() {
         : CPU_DIALOGUES[res.opponentCharacterId]?.win[0] ?? '這場我先達標囉！';
     const outcomeBanner =
       res.outcome === 'win'
-        ? { title: '檢定勝出！巷口翻桌王', icon: 'win' as const, bg: 'bg-[#DDF3E4] text-[#1F6347]' }
+        ? {
+            title: '✓ 檢定勝出！巷口翻桌王',
+            tone: 'jade' as const,
+            iconKey: 'ui_settle_bento',
+          }
         : res.outcome === 'draw'
-          ? { title: '難分軒輊！握手平手', icon: 'draw' as const, bg: 'bg-[#FFF0C2] text-[#7D5610]' }
+          ? {
+              title: '◈ 難分軒輊！握手平手',
+              tone: 'gold' as const,
+              iconKey: 'ui_stamp_deliver',
+            }
           : res.outcome === 'abandoned'
-            ? { title: '中途棄賽', icon: 'abandoned' as const, bg: 'bg-[#F5DFD7] text-[#8E3524]' }
-            : { title: '差一點點！下次再拚', icon: 'lose' as const, bg: 'bg-[#FCE5D8] text-[#8E3524]' };
+            ? {
+                title: '✕ 中途棄賽',
+                tone: 'vermilion' as const,
+                iconKey: 'ui_settle_bankrupt',
+              }
+            : {
+                title: '✕ 差一點點！下次再拚',
+                tone: 'vermilion' as const,
+                iconKey: 'ui_settle_bankrupt',
+              };
 
     const newRating = race.ratingByBand[res.band] ?? RACE_TUNING.ratingStart;
     const rankTitle = getRaceTitleForRating(newRating);
@@ -574,116 +588,142 @@ export function RaceModal() {
     const cpuLicName = res.cpuLicenseId ? LICENSES_BY_ID[res.cpuLicenseId]?.name : '未選';
 
     return (
-      <div
-        data-testid="race-settle-modal"
-        className="fixed inset-0 z-50 flex items-center justify-center bg-[#362519]/75 p-3 backdrop-blur-[2px]"
-      >
-        <div className="max-h-[94dvh] w-full max-w-md overflow-y-auto rounded-2xl border-[3px] border-[#4A3525] bg-[#FFF8EB] p-3.5 text-[#4A3525] shadow-[0_14px_36px_rgba(74,53,37,0.5)]">
-          {/* Outcome Header */}
-          <div
-            className={`rounded-xl border-2 border-[#4A3525] px-3 py-2 text-center ${outcomeBanner.bg}`}
-          >
-            <div className="inline-flex items-center justify-center gap-1.5 text-base font-black">
-              {outcomeBanner.icon === 'win' ? (
-                <Award className="h-4 w-4 shrink-0" />
-              ) : outcomeBanner.icon === 'draw' ? (
-                <Handshake className="h-4 w-4 shrink-0" />
-              ) : outcomeBanner.icon === 'abandoned' ? (
-                <Flag className="h-4 w-4 shrink-0" />
-              ) : (
-                <Swords className="h-4 w-4 shrink-0" />
-              )}
-              <span>{outcomeBanner.title}</span>
-            </div>
-            <div className="text-xs font-bold">
-              {milestone?.name} ・ {BAND_LABEL[res.band]} 階級 {res.tier}
-            </div>
+      <ModalFrame
+        id="race-settle"
+        open
+        onClose={dismissRaceResult}
+        dialogTestId="race-settle-modal"
+        closeLabel="返回"
+        title={outcomeBanner.title}
+        subtitle={`${milestone?.name ?? '競速檢定'} ・ ${BAND_LABEL[res.band]} 階級 ${res.tier}`}
+        maxWidthClass="max-w-lg"
+        headerIcon={
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl border-2 border-[#F3D9B4]/80 bg-[#FFF7E8] p-1 shadow-[0_2px_0_#3A200F]">
+            <CraftIcon assetKey={outcomeBanner.iconKey} alt="檢定結算" className="h-9 w-9" />
           </div>
-
+        }
+        footer={
+          <div className="flex items-center gap-2.5">
+            <PaperButton
+              size="md"
+              variant="washi"
+              data-testid="race-settle-close-btn"
+              onClick={dismissRaceResult}
+              className="flex-1"
+            >
+              返回茶舖
+            </PaperButton>
+            {season.band && (
+              <PaperButton
+                size="md"
+                variant="vermilion"
+                data-testid="race-rematch-btn"
+                onClick={() => {
+                  dismissRaceResult();
+                  openRaceLobby({ isWeekendCup: res.matchMode === 'timed' });
+                }}
+                className="flex-1"
+              >
+                再來一場
+              </PaperButton>
+            )}
+          </div>
+        }
+      >
+        <div className="space-y-3">
           {/* Opponent Reaction */}
-          <div className="mt-2.5 flex items-center gap-2.5 rounded-xl border-2 border-[#4A3525]/35 bg-[#FFFDF7] p-2">
+          <div className="craft-card-washi flex items-center gap-3 p-2.5">
             <img
               src={getCharacterPortraitUrl(res.opponentCharacterId)}
               alt={oppMeta.name}
-              className="h-12 w-12 shrink-0 rounded-lg border border-[#4A3525] bg-[#F7E7C8] object-contain"
+              decoding="async"
+              draggable={false}
+              className="h-14 w-14 shrink-0 rounded-xl border-2 border-[#5C3820] bg-[#F7E7C8] object-contain"
             />
             <div className="min-w-0 flex-1 text-xs">
-              <div className="font-black">{oppMeta.name}（電腦對手）</div>
-              <div className="mt-0.5 font-medium text-[#5E412C]">「{closingLine}」</div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-sm font-black text-[#4A3525]">
+                  {oppMeta.name}（電腦對手）
+                </span>
+                <StampBadge tone={outcomeBanner.tone}>
+                  {res.outcome === 'win'
+                    ? '勝出'
+                    : res.outcome === 'draw'
+                      ? '平手'
+                      : res.outcome === 'abandoned'
+                        ? '棄賽'
+                        : '惜敗'}
+                </StampBadge>
+              </div>
+              <div className="mt-1 font-bold text-[#75563E]">「{closingLine}」</div>
             </div>
           </div>
 
           {/* Comparison Grid */}
-          <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs tabular-nums">
-            <div className="rounded-xl border-2 border-[#2E7D5B] bg-[#F2FBF5] p-2">
-              <div className="font-black text-[#1F6347]">我方茶舖</div>
-              <div className="mt-1 text-sm font-black">
+          <div className="grid grid-cols-2 gap-2.5 text-xs tabular-nums">
+            <div className="rounded-xl border-2 border-[#366C59] bg-[#E8F4EE] p-2.5">
+              <div className="font-black text-[#2F6150]">我方茶舖</div>
+              <div className="mt-1 text-base font-black text-[#4A3525]">
                 {res.playerFinalValue} {milestone?.unitLabel}
               </div>
-              <div className="text-[#5E412C]">
+              <div className="font-bold text-[#5C3820]">
                 步數 {res.playerFinalStep}・操作 {res.playerActionCount}
               </div>
-              <div className="mt-0.5 truncate text-[#6E4C32]">執照：{playerLicName}</div>
+              <div className="mt-0.5 truncate font-bold text-[#75563E]">執照：{playerLicName}</div>
             </div>
-            <div className="rounded-xl border-2 border-[#C85A32] bg-[#FFF6F2] p-2">
-              <div className="font-black text-[#9E3728]">{oppMeta.name}</div>
-              <div className="mt-1 text-sm font-black">
+            <div className="rounded-xl border-2 border-[#B83828] bg-[#FDECE6] p-2.5">
+              <div className="font-black text-[#B83828]">{oppMeta.name}</div>
+              <div className="mt-1 text-base font-black text-[#4A3525]">
                 {res.opponentFinalValue} {milestone?.unitLabel}
               </div>
-              <div className="text-[#5E412C]">
+              <div className="font-bold text-[#5C3820]">
                 步數 {res.opponentFinalStep}・操作 {res.opponentActionCount}
               </div>
-              <div className="mt-0.5 truncate text-[#6E4C32]">執照：{cpuLicName}</div>
+              <div className="mt-0.5 truncate font-bold text-[#75563E]">執照：{cpuLicName}</div>
             </div>
           </div>
 
           {/* Dual Progress Curve */}
           {raceLastSettledSession && (
-            <div className="mt-2.5">
-              <RaceProgressCurveSvg
-                playerPoints={raceLastSettledSession.replay.progressTimeline}
-                cpuPoints={raceLastSettledSession.cpuTimeline}
-                stepLimit={raceLastSettledSession.stepLimit}
-                targetValue={raceLastSettledSession.targetMilestoneValue}
-              />
-            </div>
+            <RaceProgressCurveSvg
+              playerPoints={raceLastSettledSession.replay.progressTimeline}
+              cpuPoints={raceLastSettledSession.cpuTimeline}
+              stepLimit={raceLastSettledSession.stepLimit}
+              targetValue={raceLastSettledSession.targetMilestoneValue}
+            />
           )}
 
           {/* Rating & Rewards */}
-          <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs tabular-nums">
-            <div className="rounded-xl border-2 border-[#4A3525]/35 bg-[#FFFDF7] p-2">
-              <div className="font-bold text-[#7A593E]">賽季積分</div>
-              <div className="mt-0.5 text-sm font-black">
+          <div className="grid grid-cols-2 gap-2.5 text-xs tabular-nums">
+            <div className="craft-order-slip p-2.5">
+              <div className="font-bold text-[#75563E]">賽季積分</div>
+              <div className="mt-0.5 text-sm font-black text-[#4A3525]">
                 {res.band === 'novice' ? (
                   '新手檔不計分'
                 ) : (
                   <>
                     {newRating}{' '}
-                    <span
-                      className={
-                        res.ratingDelta >= 0 ? 'text-[#2E7D5B]' : 'text-[#9E3728]'
-                      }
-                    >
+                    <span className={res.ratingDelta >= 0 ? 'text-[#2F6150]' : 'text-[#B83828]'}>
                       ({res.ratingDelta >= 0 ? `+${res.ratingDelta}` : res.ratingDelta})
                     </span>
                   </>
                 )}
               </div>
-              <div className="text-[#6E4C32]">
+              <div className="mt-0.5 font-bold text-[#75563E]">
                 [{rankTitle.badge}] {rankTitle.title}
               </div>
             </div>
-            <div className="rounded-xl border-2 border-[#4A3525]/35 bg-[#FFFDF7] p-2">
-              <div className="font-bold text-[#7A593E]">檢定獎勵</div>
-              <div className="mt-0.5 inline-flex items-center gap-1 text-sm font-black text-[#B86A14]">
-                <Ticket className="h-4 w-4 shrink-0" />
+            <div className="craft-order-slip p-2.5">
+              <div className="font-bold text-[#75563E]">檢定獎勵</div>
+              <div className="mt-0.5 flex items-center gap-1 text-sm font-black text-[#8C5214]">
+                <CraftIcon assetKey="ui_stamp_deliver" alt="機緣券" className="h-4 w-4" />
                 <span>
                   {res.rewards.gachaTokens > 0
                     ? `+${res.rewards.gachaTokens} 張扭蛋券`
                     : '+0 張'}
                 </span>
               </div>
-              <div className="text-[#6E4C32]">
+              <div className="mt-0.5 font-bold text-[#75563E]">
                 今日 {Math.min(race.dailyRaceCount.count, RACE_TUNING.rewards.dailyRewardCap)}/
                 {RACE_TUNING.rewards.dailyRewardCap} 場
               </div>
@@ -693,58 +733,24 @@ export function RaceModal() {
           {!res.rewardGranted && res.rewardError && (
             <div
               data-testid="race-reward-error"
-              className="mt-2 flex items-center gap-1 rounded-lg border border-[#9E3728] bg-[#FCE5D8] px-2.5 py-1.5 text-xs font-bold text-[#8E3524]"
+              className="rounded-xl border-2 border-[#B83828] bg-[#FDECE6] px-3 py-2 text-xs font-bold text-[#7B2216]"
             >
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-              <span>{res.rewardError}</span>
+              ▲ {res.rewardError}
             </div>
           )}
 
           {/* Seed Reveal & Verification */}
-          <div className="mt-2 rounded-lg bg-[#F3E4CB] px-2.5 py-1.5 text-xs font-bold text-[#5E412C] tabular-nums">
-            <div className="flex items-center gap-1">
+          <div className="craft-card-washi-inset space-y-1 px-3 py-2 text-xs font-bold text-[#5C3820] tabular-nums">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
               <span>檢定編號：{res.seedCommitment}</span>
-              {seedVerified ? (
-                <span className="inline-flex items-center gap-0.5 text-[#1F6347]">
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                  <span>雜湊驗證一致</span>
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-0.5 text-[#9E3728]">
-                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                  <span>不一致</span>
-                </span>
-              )}
+              <StampBadge tone={seedVerified ? 'jade' : 'vermilion'}>
+                {seedVerified ? '✓ 雜湊驗證一致' : '✕ 不一致'}
+              </StampBadge>
             </div>
-            <div className="truncate">公開種子：{res.revealedSeed}</div>
-          </div>
-
-          {/* Actions */}
-          <div className="mt-3 flex items-center gap-2">
-            <button
-              type="button"
-              data-testid="race-settle-close-btn"
-              onClick={dismissRaceResult}
-              className="flex-1 rounded-xl border-2 border-[#4A3525] bg-[#F0DFC4] py-2 text-sm font-black"
-            >
-              返回茶舖
-            </button>
-            {season.band && (
-              <button
-                type="button"
-                data-testid="race-rematch-btn"
-                onClick={() => {
-                  dismissRaceResult();
-                  openRaceLobby({ isWeekendCup: res.matchMode === 'timed' });
-                }}
-                className="flex-1 rounded-xl border-2 border-[#4A3525] bg-[#E89B3C] py-2 text-sm font-black text-[#FFFDF7] shadow-[0_3px_0_#4A3525]"
-              >
-                再來一場
-              </button>
-            )}
+            <div className="truncate text-[#75563E]">公開種子：{res.revealedSeed}</div>
           </div>
         </div>
-      </div>
+      </ModalFrame>
     );
   }
 

@@ -84,6 +84,8 @@ export function App() {
         s.showGachaDressing ||
         s.showEventCodex ||
         s.showLeaderboardModal ||
+        s.showRaceShop ||
+        (s.showRaceModal && s.racePhase !== 'racing') ||
         s.phase === 'SHOP_PHASE' ||
         s.phase === 'STAGE_SETTLE')
   );
@@ -282,14 +284,17 @@ export function App() {
     });
 
     controllerRef.current = controller;
+    const initState = useGameStore.getState();
     controller.setBackgroundThrottled(
-      !useGameStore.getState().activeGachaTheater &&
-        (useGameStore.getState().showRecipeBook ||
-          useGameStore.getState().showGachaDressing ||
-          useGameStore.getState().showEventCodex ||
-          useGameStore.getState().showLeaderboardModal ||
-          useGameStore.getState().phase === 'SHOP_PHASE' ||
-          useGameStore.getState().phase === 'STAGE_SETTLE')
+      !initState.activeGachaTheater &&
+        (initState.showRecipeBook ||
+          initState.showGachaDressing ||
+          initState.showEventCodex ||
+          initState.showLeaderboardModal ||
+          initState.showRaceShop ||
+          (initState.showRaceModal && initState.racePhase !== 'racing') ||
+          initState.phase === 'SHOP_PHASE' ||
+          initState.phase === 'STAGE_SETTLE')
     );
 
     return () => {

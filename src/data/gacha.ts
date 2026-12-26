@@ -745,6 +745,16 @@ export const COSMETIC_ITEMS_BY_ID: Record<string, CosmeticItem> = Object.fromEnt
   COSMETIC_ITEMS.map((item) => [item.id, item])
 );
 
+/**
+ * Resolves a lightweight 160x160 UI thumbnail path for list/codex cards so modals
+ * avoid decoding dozens of 1024x1024 full-res textures simultaneously.
+ */
+export function getCosmeticThumbPath(assetPath: string): string {
+  return assetPath.startsWith('/assets/cosmetics/')
+    ? assetPath.replace('/assets/cosmetics/', '/assets/cosmetics/thumbs/')
+    : assetPath;
+}
+
 export function resolveCharacterStandeeAsset(
   characterId: string,
   loadout?: CharacterLoadout
