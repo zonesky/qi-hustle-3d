@@ -10,6 +10,7 @@ import {
   loadAssetTexture,
 } from '../papercraftFactory';
 import { MATERIAL_PBR_TIERS } from './lightingRig';
+import { applyMiniatureCraftShader } from './glbPropLoader';
 import {
   BOARD_Z_OFFSET,
   CELL_SIZE,
@@ -125,28 +126,32 @@ export function rebuildBoardFrame(params: {
 
   const frameMat = new THREE.MeshStandardMaterial({
     color: colors.frame,
-    roughness: MATERIAL_PBR_TIERS.matteWood.roughness,
+    roughness: MATERIAL_PBR_TIERS.matteWood.roughness - 0.06,
     metalness: MATERIAL_PBR_TIERS.matteWood.metalness,
     envMapIntensity: MATERIAL_PBR_TIERS.matteWood.envMapIntensity,
   });
+  applyMiniatureCraftShader(frameMat);
   const trimMat = new THREE.MeshStandardMaterial({
-    color: 0x3e2a1c,
-    roughness: 0.84,
-    metalness: 0.01,
-    envMapIntensity: MATERIAL_PBR_TIERS.matteWood.envMapIntensity * 0.85,
+    color: 0x5c3b24,
+    roughness: 0.78,
+    metalness: 0.02,
+    envMapIntensity: MATERIAL_PBR_TIERS.matteWood.envMapIntensity * 0.9,
   });
+  applyMiniatureCraftShader(trimMat);
   const rivetMat = new THREE.MeshStandardMaterial({
-    color: 0xd9a84e,
+    color: 0xe6b450,
     roughness: MATERIAL_PBR_TIERS.antiqueBrass.roughness,
     metalness: MATERIAL_PBR_TIERS.antiqueBrass.metalness,
     envMapIntensity: MATERIAL_PBR_TIERS.antiqueBrass.envMapIntensity,
   });
+  applyMiniatureCraftShader(rivetMat);
   const slotVisualMat = new THREE.MeshStandardMaterial({
-    color: colors.slot,
-    roughness: MATERIAL_PBR_TIERS.matteWood.roughness,
-    metalness: MATERIAL_PBR_TIERS.matteWood.metalness,
-    envMapIntensity: MATERIAL_PBR_TIERS.matteWood.envMapIntensity,
+    color: 0xf4e6ce,
+    roughness: MATERIAL_PBR_TIERS.mattePaper.roughness - 0.04,
+    metalness: 0.0,
+    envMapIntensity: MATERIAL_PBR_TIERS.mattePaper.envMapIntensity,
   });
+  applyMiniatureCraftShader(slotVisualMat);
 
   // Starter skin cell texture
   const skinKey = STARTERS_BY_ID[starterId]?.boardSkinId ?? 'skin_boba_king';
@@ -167,7 +172,8 @@ export function rebuildBoardFrame(params: {
   const slotVisualParts: THREE.BufferGeometry[] = [];
 
   // Shared per-rebuild hit-proxy & highlight geometries (disposed cleanly with boardGroup)
-  const slotHitGeo = new THREE.BoxGeometry(CELL_SIZE, 0.04, CELL_SIZE);
+  // Full CELL_STEP footprint eliminates dead gaps on thin wooden divider rims during drag/click picking.
+  const slotHitGeo = new THREE.BoxGeometry(CELL_STEP, 0.04, CELL_STEP);
   const slotHitMat = new THREE.MeshBasicMaterial({ visible: false });
   const sharedPadGeo = new THREE.PlaneGeometry(CELL_SIZE * 0.92, CELL_SIZE * 0.92);
   const sharedRingGeo = new THREE.RingGeometry(0.45, 0.56, 4);
@@ -372,23 +378,23 @@ export function rebuildBoardFrame(params: {
     slotVisualMat.dispose();
   }
 
-  // 5. Soft radial/rounded-rect Contact AO grounding shadow under the merge board bottom edge
+  // 5. Soft radial/rounded-rect Contact AO grounding shadow under the stepped merge board
   const spanW = maxX - minX + CELL_STEP + 0.32;
   const spanD = maxZ - minZ + CELL_STEP + 0.32;
   const centerX = (minX + maxX) * 0.5;
   const centerZ = (minZ + maxZ) * 0.5;
 
-  const boardAoGeo = new THREE.PlaneGeometry(spanW + 0.86, spanD + 0.86);
+  const boardAoGeo = new THREE.PlaneGeometry(spanW + 0.88, spanD + 0.86);
   const boardAoMat = new THREE.MeshBasicMaterial({
     map: createRectContactAOTexture(),
     transparent: true,
-    opacity: 0.62,
+    opacity: 0.56,
     depthWrite: false,
   });
   const boardAoMesh = new THREE.Mesh(boardAoGeo, boardAoMat);
   boardAoMesh.name = 'board_contact_ao';
   boardAoMesh.rotation.x = -Math.PI / 2;
-  boardAoMesh.position.set(centerX, 0.008, centerZ + 0.08);
+  boardAoMesh.position.set(centerX, 0.008, centerZ + 0.06);
   boardFrameGroup.add(boardAoMesh);
 }
 
@@ -416,22 +422,25 @@ export function rebuildJokerShelf(params: {
 
   const woodFrameMat = new THREE.MeshStandardMaterial({
     color: colors.frame,
-    roughness: MATERIAL_PBR_TIERS.matteWood.roughness - 0.04,
+    roughness: MATERIAL_PBR_TIERS.matteWood.roughness - 0.06,
     metalness: MATERIAL_PBR_TIERS.matteWood.metalness + 0.02,
     envMapIntensity: MATERIAL_PBR_TIERS.matteWood.envMapIntensity,
   });
+  applyMiniatureCraftShader(woodFrameMat);
   const darkTrimMat = new THREE.MeshStandardMaterial({
-    color: 0x3b2618,
-    roughness: 0.84,
-    metalness: 0.01,
-    envMapIntensity: MATERIAL_PBR_TIERS.matteWood.envMapIntensity * 0.85,
+    color: 0x563722,
+    roughness: 0.80,
+    metalness: 0.02,
+    envMapIntensity: MATERIAL_PBR_TIERS.matteWood.envMapIntensity * 0.9,
   });
+  applyMiniatureCraftShader(darkTrimMat);
   const brassRimMat = new THREE.MeshStandardMaterial({
-    color: 0xc9963b,
-    roughness: MATERIAL_PBR_TIERS.antiqueBrass.roughness + 0.06,
-    metalness: MATERIAL_PBR_TIERS.antiqueBrass.metalness - 0.14,
+    color: 0xdca746,
+    roughness: MATERIAL_PBR_TIERS.antiqueBrass.roughness + 0.04,
+    metalness: MATERIAL_PBR_TIERS.antiqueBrass.metalness - 0.12,
     envMapIntensity: MATERIAL_PBR_TIERS.antiqueBrass.envMapIntensity,
   });
+  applyMiniatureCraftShader(brassRimMat);
 
   // Merge wooden plinth, front/back lips, and all 6 vertical slot dividers into 1 static mesh
   const woodParts: THREE.BufferGeometry[] = [];

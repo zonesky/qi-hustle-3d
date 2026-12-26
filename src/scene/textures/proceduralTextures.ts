@@ -6,48 +6,48 @@ export function createStoneFlagstoneTexture(): THREE.CanvasTexture {
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    // Warm cream-stone base grout
-    ctx.fillStyle = '#C9BCA8';
+    // Soft warm clay-mortar base matching the Q-style miniature diorama palette (no harsh dark cracks)
+    ctx.fillStyle = '#B8A288';
     ctx.fillRect(0, 0, 512, 512);
 
-    const rows = 4;
-    const cols = 4;
+    const rows = 6;
+    const cols = 6;
     const tileH = 512 / rows;
     const tileW = 512 / cols;
-    const shades = ['#E4DAC9', '#DDD2BF', '#E8DFCF', '#D7CBB7', '#E0D5C3'];
+    // Calm, low-contrast matte warm-sandstone & cream-terracotta pavers so the board & props pop
+    const shades = ['#DFD0BA', '#D9C7AF', '#E4D6C1', '#D3C0A7', '#DCD0BC', '#E1D2BC'];
 
     for (let r = 0; r < rows; r++) {
       const offsetX = r % 2 === 1 ? tileW * 0.5 : 0;
       for (let c = -1; c <= cols; c++) {
         const x = c * tileW + offsetX;
         const y = r * tileH;
-        const shade = shades[(r * 5 + c + 7) % shades.length];
+        const shade = shades[((r * 7 + c * 3) % shades.length + shades.length) % shades.length];
         ctx.fillStyle = shade;
-        roundRect(ctx, x + 4, y + 4, tileW - 8, tileH - 8, 8);
+        roundRect(ctx, x + 3, y + 3, tileW - 6, tileH - 6, 10);
         ctx.fill();
 
-        // Subtle inner highlight along top-left edge
-        ctx.strokeStyle = 'rgba(255, 250, 240, 0.45)';
+        // Soft pillowed clay top-left bevel highlight (echoing notice board & gacha machine smoothness)
+        ctx.strokeStyle = 'rgba(255, 249, 238, 0.34)';
         ctx.lineWidth = 2;
-        roundRect(ctx, x + 6, y + 6, tileW - 12, tileH - 12, 6);
+        roundRect(ctx, x + 5, y + 5, tileW - 10, tileH - 10, 8);
         ctx.stroke();
 
-        // Subtle warm taupe stone bevel bottom-right
-        ctx.strokeStyle = 'rgba(96, 78, 60, 0.22)';
+        // Gentle warm umber lower-edge bevel (no thick cartoon outline)
+        ctx.strokeStyle = 'rgba(116, 88, 64, 0.16)';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(x + 10, y + tileH - 6);
-        ctx.lineTo(x + tileW - 6, y + tileH - 6);
-        ctx.lineTo(x + tileW - 6, y + 10);
+        ctx.moveTo(x + 9, y + tileH - 5);
+        ctx.lineTo(x + tileW - 9, y + tileH - 5);
         ctx.stroke();
       }
     }
 
-    // Subtle paper-stone grain speckles
-    for (let i = 0; i < 900; i++) {
-      const x = (i * 131) % 512;
-      const y = (i * 211) % 512;
-      ctx.fillStyle = i % 3 === 0 ? 'rgba(255, 252, 244, 0.14)' : 'rgba(92, 74, 58, 0.08)';
+    // Fine matte ceramic/clay micro-speckle matching Blender clay_atlas_tex
+    for (let i = 0; i < 1400; i++) {
+      const x = (i * 131 + 17) % 512;
+      const y = (i * 211 + 43) % 512;
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(255, 250, 240, 0.12)' : 'rgba(104, 78, 56, 0.065)';
       ctx.fillRect(x, y, 2, 2);
     }
   }
@@ -56,7 +56,56 @@ export function createStoneFlagstoneTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(10, 8);
+  tex.repeat.set(9.5, 7.6);
+  return tex;
+}
+
+/**
+ * Clean warm terracotta-and-sandstone veranda tile strip texture for the shopfront porch zone.
+ */
+export function createVerandaDeckTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#A8896D';
+    ctx.fillRect(0, 0, 512, 256);
+
+    const rows = 4;
+    const cols = 8;
+    const tileH = 256 / rows;
+    const tileW = 512 / cols;
+    const shades = ['#D4B799', '#CBAB8C', '#DAC0A4', '#C5A485'];
+
+    for (let r = 0; r < rows; r++) {
+      const offX = r % 2 === 1 ? tileW * 0.5 : 0;
+      for (let c = -1; c <= cols; c++) {
+        const x = c * tileW + offX;
+        const y = r * tileH;
+        ctx.fillStyle = shades[((r * 5 + c) % shades.length + shades.length) % shades.length];
+        roundRect(ctx, x + 2.5, y + 2.5, tileW - 5, tileH - 5, 7);
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(255, 248, 234, 0.28)';
+        ctx.lineWidth = 1.5;
+        roundRect(ctx, x + 4.5, y + 4.5, tileW - 9, tileH - 9, 5);
+        ctx.stroke();
+      }
+    }
+
+    for (let i = 0; i < 800; i++) {
+      const x = (i * 157 + 11) % 512;
+      const y = (i * 97 + 29) % 256;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 248, 235, 0.10)' : 'rgba(90, 62, 42, 0.06)';
+      ctx.fillRect(x, y, 2, 2);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(5.5, 1.3);
   return tex;
 }
 
@@ -161,17 +210,52 @@ export function createShopSignTexture(): THREE.CanvasTexture {
  */
 export function createSkyGradientTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 64;
+  canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
   if (ctx) {
+    // Cozy warm Taiwanese golden-hour dusk sky harmonizing with Q-style terracotta clay village
     const grad = ctx.createLinearGradient(0, 0, 0, 512);
-    grad.addColorStop(0.0, '#7E6A7C');
-    grad.addColorStop(0.38, '#C89982');
-    grad.addColorStop(0.72, '#F2C799');
-    grad.addColorStop(1.0, '#F8DEC0');
+    grad.addColorStop(0.0, '#49425E');
+    grad.addColorStop(0.28, '#7A5B6B');
+    grad.addColorStop(0.56, '#C4846E');
+    grad.addColorStop(0.80, '#E8B488');
+    grad.addColorStop(1.0, '#F3D6B0');
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 64, 512);
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Soft painterly twilight cloud bands & warm lantern-hour glow
+    const clouds: Array<[number, number, number, number, string]> = [
+      [110, 140, 120, 28, 'rgba(255, 224, 188, 0.16)'],
+      [390, 118, 130, 30, 'rgba(255, 220, 182, 0.15)'],
+      [256, 225, 190, 38, 'rgba(255, 228, 190, 0.18)'],
+      [96, 305, 150, 32, 'rgba(255, 232, 198, 0.22)'],
+      [410, 290, 145, 30, 'rgba(255, 226, 192, 0.20)'],
+    ];
+    for (const [cx, cy, rx, ry, col] of clouds) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(1, ry / rx);
+      const rg = ctx.createRadialGradient(0, 0, rx * 0.1, 0, 0, rx);
+      rg.addColorStop(0, col);
+      rg.addColorStop(1, 'rgba(255, 224, 188, 0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Tiny soft twilight starlight specks in upper sky
+    for (let i = 0; i < 28; i++) {
+      const sx = (i * 97 + 31) % 512;
+      const sy = (i * 53 + 19) % 190;
+      const sr = i % 3 === 0 ? 2.2 : 1.4;
+      ctx.fillStyle = 'rgba(255, 246, 222, 0.42)';
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

@@ -36,6 +36,8 @@ const GLB_PROP_BUDGETS = {
   prop_tea_counter: { tier: 2, fileName: 'prop_tea_counter.glb', maxTris: 950, maxDrawCalls: 2, maxBytes: 409_600 },
   prop_lantern_pair: { tier: 2, fileName: 'prop_lantern_pair.glb', maxTris: 450, maxDrawCalls: 2, maxBytes: 262_144 },
   prop_planter_bonsai: { tier: 2, fileName: 'prop_planter_bonsai.glb', maxTris: 450, maxDrawCalls: 2, maxBytes: 262_144 },
+  prop_teashop_pavilion: { tier: 2, fileName: 'prop_teashop_pavilion.glb', maxTris: 1850, maxDrawCalls: 2, maxBytes: 409_600 },
+  prop_alley_backdrop: { tier: 2, fileName: 'prop_alley_backdrop.glb', maxTris: 1750, maxDrawCalls: 2, maxBytes: 409_600 },
 };
 
 function parseGlbJson(buffer) {

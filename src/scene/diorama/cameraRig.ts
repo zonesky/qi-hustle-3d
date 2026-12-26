@@ -132,9 +132,9 @@ export class DioramaCameraRig {
 
     let pitchDeg: number;
     if (isPortrait) {
-      // Steeper portrait diorama angle compresses excess top sky/roof whitespace
-      // and expands vertical separation across Bobo, customers, order slips, and the board.
-      pitchDeg = 50.5;
+      // Steeper portrait diorama angle frames the 3D village roofs naturally
+      // and keeps Bobo's face & hat 100% clear above customer order slips on 360x800 / 390x844.
+      pitchDeg = 53.5;
     } else if (aspect <= 1.78) {
       const tAspect = THREE.MathUtils.clamp((aspect - 1.0) / (1.78 - 1.0), 0, 1);
       pitchDeg = THREE.MathUtils.lerp(38.0, 33.4, tAspect);
@@ -157,11 +157,11 @@ export class DioramaCameraRig {
 
     const projTmp = new THREE.Vector3();
     const roofCheckPt = new THREE.Vector3(0, STAGE_METRICS.roofTopY, -4.45);
-    // Top center edge of the tilted alley skyline backdrop in stageBuilder.ts (PlaneGeometry 26x14.5 at y=5.15, z=-6.9, rx=-0.22)
+    // Top center edge of the twilight sky backdrop in stageBuilder.ts (PlaneGeometry 38x22 at y=6.4, z=-11.4, rx=-0.10)
     const skyTopCheckPt = new THREE.Vector3(
       0,
-      5.15 + 7.25 * Math.cos(0.22),
-      -6.9 + 7.25 * Math.sin(0.22)
+      6.4 + 11.0 * Math.cos(0.10),
+      -11.4 + 11.0 * Math.sin(0.10)
     );
 
     const solveForPitch = (pDeg: number, boardVw: number) => {

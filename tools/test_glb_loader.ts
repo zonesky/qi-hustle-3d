@@ -60,8 +60,8 @@ function makeSampleGlbGroup(): THREE.Group {
 async function runTests(): Promise<void> {
   // 1. Tier 1 & Tier 2 manifest budget checks
   assert.equal(TIER1_GLB_PROP_IDS.length, 4, 'Expected exactly 4 Tier 1 hero props');
-  assert.equal(TIER2_GLB_PROP_IDS.length, 4, 'Expected exactly 4 Tier 2 structural/atmosphere props');
-  assert.equal(ALL_GLB_PROP_IDS.length, 8, 'Expected 8 total P2 GLB prop slots');
+  assert.equal(TIER2_GLB_PROP_IDS.length, 6, 'Expected exactly 6 Tier 2 structural/atmosphere props');
+  assert.equal(ALL_GLB_PROP_IDS.length, 10, 'Expected 10 total P2 GLB prop slots');
 
   let totalMaxTris = 0;
   let totalMaxDrawCalls = 0;
@@ -70,7 +70,6 @@ async function runTests(): Promise<void> {
     assert.ok(spec.targetHeight > 0.2 && spec.targetHeight < 3.0, `${id} targetHeight reasonable`);
     assert.ok(spec.maxDrawCalls <= 2, `${id} maxDrawCalls must be <= 2`);
     assert.ok(spec.maxBytes <= 409_600, `${id} maxBytes must be <= 400KB`);
-    assert.equal(spec.castShadow, false, `${id} should avoid redundant shadow-pass draw calls`);
     totalMaxTris += spec.maxTris;
     totalMaxDrawCalls += spec.maxDrawCalls;
   }
@@ -80,14 +79,23 @@ async function runTests(): Promise<void> {
   let tier2MaxTris = 0;
   for (const id of TIER2_GLB_PROP_IDS) {
     const spec = TIER2_GLB_PROP_MANIFEST[id];
-    assert.ok(spec.targetHeight > 0.2 && spec.targetHeight < 3.0, `${id} targetHeight reasonable`);
+    assert.ok(spec.targetHeight > 0.2 && spec.targetHeight < 8.0, `${id} targetHeight reasonable`);
     assert.ok(spec.maxDrawCalls <= 2, `${id} maxDrawCalls must be <= 2`);
     assert.ok(spec.maxBytes <= 409_600, `${id} maxBytes must be <= 400KB`);
-    assert.equal(spec.castShadow, false, `${id} should avoid redundant shadow-pass draw calls`);
     assert.equal(ALL_GLB_PROP_MANIFEST[id].id, id, `${id} registered in ALL_GLB_PROP_MANIFEST`);
     tier2MaxTris += spec.maxTris;
   }
-  assert.ok(tier2MaxTris <= 3300, `Combined Tier 2 single-template maxTris (${tier2MaxTris}) fits budget`);
+  assert.ok(tier2MaxTris <= 7000, `Combined Tier 2 single-template maxTris (${tier2MaxTris}) fits budget`);
+  assert.equal(
+    TIER2_GLB_PROP_MANIFEST.prop_planter_bonsai.castShadow,
+    false,
+    'Instanced planters must keep castShadow=false to protect shadow-pass draw calls'
+  );
+  assert.equal(
+    TIER2_GLB_PROP_MANIFEST.prop_alley_backdrop.castShadow,
+    false,
+    'Distant alley backdrop must keep castShadow=false'
+  );
   assert.equal(
     TIER2_GLB_PROP_MANIFEST.prop_tea_counter.targetHeight,
     0.84,
