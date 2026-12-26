@@ -202,6 +202,7 @@ def make_textured_material(
     tint=(1.0, 1.0, 1.0, 1.0),
     emissive=None,
     emissive_strength: float = 0.0,
+    alpha: float = 1.0,
 ):
     mat = bpy.data.materials.new(name=name)
     mat.use_nodes = True
@@ -237,7 +238,93 @@ def make_textured_material(
             if "Emission Strength" in bsdf.inputs:
                 bsdf.inputs["Emission Strength"].default_value = emissive_strength
 
+    if alpha < 0.999:
+        if "Alpha" in bsdf.inputs:
+            bsdf.inputs["Alpha"].default_value = alpha
+        if hasattr(mat, "blend_method"):
+            mat.blend_method = "BLEND"
+
     return mat
+
+
+def gen_clay_atlas_tex(name: str, swatches_rgb: list[tuple[int, int, int]], seed: int = 707):
+    """
+    Generate a 512x256 (4 cols x 2 rows, each 128x128) matte miniature clay swatch atlas.
+    Each tile carries soft hand-painted clay micro-grain and subtle vertical shading
+    so smooth-shaded figurine parts have rich organic finish with zero mipmap bleed.
+    """
+    rng = np.random.default_rng(seed)
+    tile = 128
+    cols, rows = 4, 2
+    img = np.zeros((rows * tile, cols * tile, 4), dtype=np.uint8)
+    img[:, :, 3] = 255
+    y = np.linspace(0.0, 1.0, tile)[:, None]
+    x = np.linspace(0.0, 1.0, tile)[None, :]
+    for idx, (cr, cg, cb) in enumerate(swatches_rgb[:8]):
+        r_idx = idx // cols
+        c_idx = idx % cols
+        grain = (
+            rng.normal(0.0, 0.018, (tile, tile))
+            + 0.012 * np.sin(x * math.tau * 6.0 + np.cos(y * math.tau * 5.0))
+        )
+        # Gentle vertical gradient (bottom slightly deeper warm shadow, top softly lit)
+        shade = np.clip(0.88 + 0.16 * y + grain, 0.72, 1.10)
+        y0, y1 = r_idx * tile, (r_idx + 1) * tile
+        x0, x1 = c_idx * tile, (c_idx + 1) * tile
+        img[y0:y1, x0:x1, 0] = np.clip(cr * shade, 0, 255).astype(np.uint8)
+        img[y0:y1, x0:x1, 1] = np.clip(cg * shade, 0, 255).astype(np.uint8)
+        img[y0:y1, x0:x1, 2] = np.clip(cb * shade, 0, 255).astype(np.uint8)
+    return make_numpy_image(name, img)
+
+
+def gen_cork_tex(name: str, size: int = 256):
+    """Warm speckled Taiwanese corkboard texture matching prop_race_board.webp."""
+    rng = np.random.default_rng(808)
+    y = np.linspace(0.0, 1.0, size)[:, None]
+    x = np.linspace(0.0, 1.0, size)[None, :]
+    coarse = (
+        0.5 * np.sin(x * math.tau * 15.0 + np.sin(y * math.tau * 13.0) * 1.6)
+        + 0.5 * np.cos(y * math.tau * 17.0 + np.cos(x * math.tau * 11.0) * 1.4)
+    )
+    speck = rng.normal(0.0, 0.085, (size, size))
+    pores = (rng.random((size, size)) > 0.90).astype(np.float32) * -0.18
+    # Soft recessed inner-frame shadow vignette around cork border
+    edge_x = np.minimum(x, 1.0 - x)
+    edge_y = np.minimum(y, 1.0 - y)
+    vign = 0.84 + 0.16 * np.clip(np.minimum(edge_x, edge_y) / 0.14, 0.0, 1.0)
+    shade = np.clip((0.96 + 0.08 * coarse + speck + pores) * vign, 0.58, 1.15)
+    r = np.clip(206 * shade, 0, 255)
+    g = np.clip(144 * shade, 0, 255)
+    b = np.clip(84 * shade, 0, 255)
+    rgba = np.stack([r, g, b, np.full((size, size), 255)], axis=-1).astype(np.uint8)
+    return make_numpy_image(name, rgba)
+
+
+def tag_faces_swatch(bm, verts, mat_index: int, swatch_idx: int, smooth: bool = True):
+    """Map faces safely into tile swatch_idx (0..7) of a 4x2 clay atlas with vertical Z shading."""
+    vset = set(verts)
+    uv_layer = bm.loops.layers.uv.verify()
+    zs = [v.co.z for v in vset]
+    zmin = min(zs) if zs else 0.0
+    zspan = max(1e-4, (max(zs) - zmin) if zs else 1.0)
+
+    col = swatch_idx % 4
+    row = swatch_idx // 4
+    # Safe inner margin [0.14..0.86] prevents bilinear/mipmap bleed between neighboring tiles
+    u0 = (col + 0.14) / 4.0
+    u1 = (col + 0.86) / 4.0
+    v0 = (row + 0.14) / 2.0
+    v1 = (row + 0.86) / 2.0
+
+    for f in bm.faces:
+        if all(v in vset for v in f.verts):
+            f.material_index = mat_index
+            f.smooth = smooth
+            for loop in f.loops:
+                co = loop.vert.co
+                tz = max(0.0, min(1.0, (co.z - zmin) / zspan))
+                tu = 0.5 + 0.35 * math.sin(co.x * 3.1 + co.y * 2.3)
+                loop[uv_layer].uv = (u0 + (u1 - u0) * tu, v0 + (v1 - v0) * tz)
 
 
 def add_beveled_box(bm, size, center, rot_euler=(0, 0, 0), bevel_width=0.0, segments=2):
@@ -678,12 +765,292 @@ def build_planter_bonsai(out_dir: str):
     finalize_and_export("prop_planter_bonsai", bm, mats, 1.05, os.path.join(out_dir, "prop_planter_bonsai.glb"), 55.0)
 
 
+def build_gacha_machine(out_dir: str):
+    """
+    Sculpted Pixar/Animal-Crossing Q-style miniature Gacha Machine matching prop_gacha_machine.webp:
+    - Chunky rounded cocoa base + smooth vermilion red drum + golden turn-knob
+    - Smooth cream-ivory rounded upper housing + translucent curved glass dome + plump pastel capsules inside
+    - Red crown dome + golden finial sphere on top
+    """
+    reset_scene()
+    bm = bmesh.new()
+    bm.loops.layers.uv.new("UVMap")
+
+    # Swatches (4x2): 0=cocoa, 1=vermilion, 2=cream, 3=gold, 4=mint, 5=pink, 6=lemon, 7=peach
+    swatches = [
+        (114, 74, 46),
+        (222, 78, 56),
+        (250, 239, 214),
+        (238, 184, 74),
+        (132, 218, 196),
+        (244, 152, 174),
+        (246, 216, 108),
+        (244, 174, 122),
+    ]
+
+    # 1. Chunky bulbous cocoa-brown pedestal foot (14-seg smooth Lathe)
+    base_profile = [
+        (0.0, 0.0),
+        (0.45, 0.0),
+        (0.52, 0.035),
+        (0.51, 0.085),
+        (0.44, 0.125),
+        (0.41, 0.140),
+        (0.0, 0.140),
+    ]
+    v = add_lathe(bm, base_profile, 14)
+    tag_faces_swatch(bm, v, 0, 0, smooth=True)
+
+    # 2. Plump vermilion-red lower cylindrical drum (14-seg smooth Lathe)
+    drum_profile = [
+        (0.0, 0.135),
+        (0.415, 0.135),
+        (0.425, 0.165),
+        (0.425, 0.680),
+        (0.415, 0.715),
+        (0.0, 0.715),
+    ]
+    v = add_lathe(bm, drum_profile, 14)
+    tag_faces_swatch(bm, v, 0, 1, smooth=True)
+
+    # 3. Rounded cocoa waist collar ring separating lower red drum & upper cream chamber
+    v = add_torus(bm, 0.415, 0.030, 14, 6, (0.0, 0.0, 0.725))
+    tag_faces_swatch(bm, v, 0, 0, smooth=True)
+
+    # 4. Chunky golden front knob plate + round brass knob (-Y faces camera!)
+    v = add_beveled_box(bm, (0.24, 0.09, 0.28), (0.0, -0.415, 0.44), bevel_width=0.025, segments=1)
+    tag_faces_swatch(bm, v, 0, 3, smooth=True)
+    v = add_uvsphere(bm, 0.088, 8, 5, (0.0, -0.475, 0.455))
+    tag_faces_swatch(bm, v, 0, 3, smooth=True)
+
+    # 5. Upper cream-ivory rounded capsule chamber back wall + crown shoulder
+    v = add_cylinder(bm, 0.405, 0.405, 0.06, 14, (0.0, 0.0, 0.755))
+    tag_faces_swatch(bm, v, 0, 2, smooth=True)
+    v = add_cylinder(bm, 0.405, 0.375, 0.11, 14, (0.0, 0.0, 1.445))
+    tag_faces_swatch(bm, v, 0, 2, smooth=True)
+    v = add_beveled_box(bm, (0.76, 0.38, 0.68), (0.0, 0.18, 1.09), bevel_width=0.06, segments=1)
+    tag_faces_swatch(bm, v, 0, 2, smooth=True)
+
+    # Rounded cocoa window bezel rim framing the front glass opening
+    v = add_beveled_box(bm, (0.64, 0.05, 0.055), (0.0, -0.37, 1.41), bevel_width=0.0)
+    tag_faces_swatch(bm, v, 0, 0, smooth=False)
+    v = add_beveled_box(bm, (0.64, 0.05, 0.055), (0.0, -0.37, 0.78), bevel_width=0.0)
+    tag_faces_swatch(bm, v, 0, 0, smooth=False)
+    for sx in (-0.30, 0.30):
+        v = add_beveled_box(bm, (0.055, 0.05, 0.66), (sx, -0.37, 1.095), bevel_width=0.0)
+        tag_faces_swatch(bm, v, 0, 0, smooth=False)
+
+    # 6. Plump pastel matte pearl-tea capsules clustered visibly inside the front chamber!
+    capsules = [
+        ((-0.14, -0.14, 0.92), 0.135, 5),  # pastel pink
+        ((0.12, -0.16, 0.93), 0.140, 4),   # pastel mint
+        ((-0.02, -0.20, 0.90), 0.130, 6),  # pastel lemon
+        ((-0.16, -0.06, 1.13), 0.135, 6),  # lemon upper-left
+        ((0.06, -0.12, 1.15), 0.145, 4),   # mint hero center
+        ((0.18, -0.04, 1.08), 0.125, 7),   # peach right
+    ]
+    for pos, rad, sw in capsules:
+        v = add_uvsphere(bm, rad, 8, 5, pos)
+        tag_faces_swatch(bm, v, 0, sw, smooth=True)
+
+    # 7. Red rounded dome cap + chunky golden finial sphere on top (14-seg smooth Lathe)
+    cap_profile = [
+        (0.0, 1.49),
+        (0.30, 1.49),
+        (0.28, 1.56),
+        (0.21, 1.63),
+        (0.10, 1.675),
+        (0.0, 1.685),
+    ]
+    v = add_lathe(bm, cap_profile, 14)
+    tag_faces_swatch(bm, v, 0, 1, smooth=True)
+    v = add_uvsphere(bm, 0.115, 10, 6, (0.0, 0.0, 1.795))
+    tag_faces_swatch(bm, v, 0, 3, smooth=True)
+
+    # 8. Material 1: Smooth translucent curved glass dome window over the front chamber
+    v = add_cylinder(bm, 0.385, 0.385, 0.65, 14, (0.0, -0.01, 1.095))
+    tag_faces_uv(bm, v, 1, "cyl", 1.0, smooth=True)
+
+    atlas_img = gen_clay_atlas_tex("gacha_clay_atlas", swatches, seed=901)
+    mats = [
+        make_textured_material("gacha_clay_body", atlas_img, roughness=0.58, metallic=0.04),
+        make_textured_material(
+            "gacha_glass_dome",
+            None,
+            roughness=0.18,
+            metallic=0.02,
+            tint=(1.0, 0.96, 0.88, 1.0),
+            alpha=0.24,
+        ),
+    ]
+    finalize_and_export("prop_gacha_machine", bm, mats, 1.92, os.path.join(out_dir, "prop_gacha_machine.glb"), 56.0)
+
+
+def build_notice_board(out_dir: str):
+    """
+    Sculpted Q-style Taiwanese Notice Board matching prop_race_board.webp:
+    - Chunky rounded cocoa wooden posts with adorable bulbous ball feet
+    - Thick soft-beveled wood frame enclosing a genuine speckled warm cork panel
+    - 7 scalloped rounded terracotta clay roof tiles + ridge beam
+    - 2 plump cream washi flyers with subtle tilt + 2 bright cherry-red round pushpins
+    """
+    reset_scene()
+    bm = bmesh.new()
+    bm.loops.layers.uv.new("UVMap")
+
+    # Swatches (4x2): 0=cocoa_wood, 1=terracotta_tile, 2=washi_cream, 3=cherry_pin, 4=brass_pin_stem, 5=dark_cocoa, 6=warm_cream2, 7=tile_ridge
+    swatches = [
+        (124, 80, 50),
+        (220, 102, 62),
+        (252, 240, 206),
+        (224, 62, 48),
+        (236, 186, 78),
+        (102, 65, 40),
+        (246, 231, 192),
+        (232, 114, 70),
+    ]
+
+    # 1. Bulbous ball feet + chunky cylindrical wooden legs
+    for sx in (-0.48, 0.48):
+        v = add_uvsphere(bm, 0.135, 10, 6, (sx, 0.0, 0.135))
+        tag_faces_swatch(bm, v, 0, 0, smooth=True)
+        v = add_cylinder(bm, 0.095, 0.095, 0.48, 12, (sx, 0.0, 0.39))
+        tag_faces_swatch(bm, v, 0, 0, smooth=True)
+
+    # 2. Thick soft-beveled dark cocoa frame rails around the corkboard
+    # Bottom & top beams
+    v = add_beveled_box(bm, (1.32, 0.20, 0.145), (0.0, 0.0, 0.62), bevel_width=0.025, segments=2)
+    tag_faces_swatch(bm, v, 0, 0, smooth=True)
+    v = add_beveled_box(bm, (1.32, 0.20, 0.145), (0.0, 0.0, 1.66), bevel_width=0.025, segments=2)
+    tag_faces_swatch(bm, v, 0, 0, smooth=True)
+    # Left & right side frame stiles
+    for sx in (-0.58, 0.58):
+        v = add_beveled_box(bm, (0.15, 0.20, 1.12), (sx, 0.0, 1.14), bevel_width=0.025, segments=2)
+        tag_faces_swatch(bm, v, 0, 0, smooth=True)
+    # Solid dark cocoa back plate
+    v = add_beveled_box(bm, (1.10, 0.06, 0.98), (0.0, 0.045, 1.14), bevel_width=0.0)
+    tag_faces_swatch(bm, v, 0, 5, smooth=False)
+
+    # 3. Scalloped terracotta clay roof tiles (7 plump rounded barrel tiles sloping forward at -Y!)
+    tile_xs = [-0.63, -0.42, -0.21, 0.0, 0.21, 0.42, 0.63]
+    for tx in tile_xs:
+        v = add_cylinder(bm, 0.108, 0.108, 0.36, 10, (tx, -0.10, 1.81), (0.58, 0.0, 0.0))
+        tag_faces_swatch(bm, v, 0, 1, smooth=True)
+    # Back roof backing & rounded top ridge bar
+    v = add_beveled_box(bm, (1.46, 0.26, 0.09), (0.0, 0.04, 1.84), rot_euler=(0.40, 0.0, 0.0), bevel_width=0.02, segments=1)
+    tag_faces_swatch(bm, v, 0, 1, smooth=True)
+    v = add_cylinder(bm, 0.082, 0.082, 1.50, 12, (0.0, 0.01, 1.94), (0.0, math.pi / 2.0, 0.0))
+    tag_faces_swatch(bm, v, 0, 7, smooth=True)
+
+    # 4. Two adorable cream washi flyers on the front cork face (-Y) + glossy cherry-red pushpins!
+    flyers = [
+        ((-0.21, -0.052, 1.11), (0.0, 0.035, 0.0), (0.37, 0.022, 0.44), 2, (-0.19, -0.088, 1.29)),
+        ((0.20, -0.054, 1.19), (0.0, -0.030, 0.0), (0.37, 0.022, 0.44), 6, (0.21, -0.090, 1.37)),
+    ]
+    for pos, rot, sz, sw, pin_pos in flyers:
+        v = add_beveled_box(bm, sz, pos, rot_euler=rot, bevel_width=0.006, segments=1)
+        tag_faces_swatch(bm, v, 0, sw, smooth=True)
+        # Plump round cherry-red pushpin head + tiny brass stem
+        v = add_uvsphere(bm, 0.068, 10, 6, pin_pos)
+        tag_faces_swatch(bm, v, 0, 3, smooth=True)
+        v = add_cylinder(bm, 0.018, 0.018, 0.045, 6, (pin_pos[0], pin_pos[1] + 0.03, pin_pos[2] - 0.015), (math.pi / 2.0, 0.0, 0.0))
+        tag_faces_swatch(bm, v, 0, 4, smooth=True)
+
+    # 5. Material 1: Dedicated crisp speckled warm corkboard panel
+    v = add_beveled_box(bm, (1.04, 0.06, 0.94), (0.0, -0.012, 1.14), bevel_width=0.0)
+    tag_faces_uv(bm, v, 1, "front", 0.95, smooth=False)
+
+    atlas_img = gen_clay_atlas_tex("notice_clay_atlas", swatches, seed=902)
+    cork_img = gen_cork_tex("notice_cork_panel", 256)
+    mats = [
+        make_textured_material("notice_wood_clay_body", atlas_img, roughness=0.62, metallic=0.03),
+        make_textured_material("notice_cork_wood_panel", cork_img, roughness=0.86, metallic=0.0),
+    ]
+    finalize_and_export("prop_notice_board", bm, mats, 2.02, os.path.join(out_dir, "prop_notice_board.glb"), 52.0)
+
+
+def build_cash_register(out_dir: str):
+    """
+    Sculpted Q-style Vintage Cash Register matching prop_cash_register.webp:
+    - Chunky rounded cocoa-wood base + smooth sloped retro body + warm cream display window
+    - Protruding lower cash drawer with round brass knob + 9 plump honey-yellow tactile keys
+    - Top sign frame with brass plate + side crank lever with golden ball knob
+    """
+    reset_scene()
+    bm = bmesh.new()
+    bm.loops.layers.uv.new("UVMap")
+
+    # Swatches (4x2): 0=cocoa_body, 1=cocoa_dark, 2=cream_screen, 3=honey_key, 4=cocoa_drawer, 5=warm_trim
+    swatches = [
+        (146, 94, 58),
+        (114, 72, 44),
+        (250, 240, 198),
+        (246, 198, 86),
+        (158, 104, 66),
+        (130, 82, 50),
+        (244, 212, 120),
+        (168, 114, 72),
+    ]
+
+    # 1. Chunky rounded plinth base
+    v = add_beveled_box(bm, (0.64, 0.56, 0.085), (0.0, 0.0, 0.0425), bevel_width=0.025, segments=2)
+    tag_faces_swatch(bm, v, 0, 0, smooth=True)
+
+    # 2. Main retro stepped cocoa body + protruding front cash drawer (-Y)
+    v = add_beveled_box(bm, (0.50, 0.38, 0.30), (0.0, 0.05, 0.23), bevel_width=0.038, segments=2)
+    tag_faces_swatch(bm, v, 0, 0, smooth=True)
+
+    # Sloped front keypad deck
+    v = add_beveled_box(bm, (0.48, 0.24, 0.14), (0.0, -0.10, 0.19), rot_euler=(-0.48, 0.0, 0.0), bevel_width=0.025, segments=2)
+    tag_faces_swatch(bm, v, 0, 5, smooth=True)
+
+    # Protruding front cash drawer
+    v = add_beveled_box(bm, (0.44, 0.14, 0.11), (0.0, -0.17, 0.115), bevel_width=0.020, segments=2)
+    tag_faces_swatch(bm, v, 0, 4, smooth=True)
+
+    # Upper cream display window + top raised sign housing
+    v = add_beveled_box(bm, (0.34, 0.05, 0.09), (0.0, -0.135, 0.32), bevel_width=0.010, segments=1)
+    tag_faces_swatch(bm, v, 0, 2, smooth=True)
+    v = add_beveled_box(bm, (0.36, 0.09, 0.11), (0.0, 0.06, 0.425), bevel_width=0.018, segments=2)
+    tag_faces_swatch(bm, v, 0, 1, smooth=True)
+
+    # 3. 9 plump rounded honey-yellow tactile keys (3x3 grid on sloped deck)
+    for r_idx in range(3):
+        for c_idx in (-1, 0, 1):
+            kx = c_idx * 0.105
+            ky = -0.175 + r_idx * 0.062
+            kz = 0.210 + r_idx * 0.036
+            v = add_beveled_box(bm, (0.078, 0.048, 0.036), (kx, ky, kz), rot_euler=(-0.48, 0.0, 0.0), bevel_width=0.012, segments=1)
+            tag_faces_swatch(bm, v, 0, 3, smooth=True)
+
+    # 4. Material 1: Satin antique brass top price plate, drawer pull ball & side crank handle
+    v = add_beveled_box(bm, (0.28, 0.025, 0.062), (0.0, 0.012, 0.425), bevel_width=0.006, segments=1)
+    tag_faces_uv(bm, v, 1, "front", 1.0, smooth=True)
+    v = add_uvsphere(bm, 0.034, 10, 6, (0.0, -0.252, 0.115))
+    tag_faces_uv(bm, v, 1, "box", 1.0, smooth=True)
+    # Right side crank arm + golden ball knob
+    v = add_cylinder(bm, 0.018, 0.018, 0.11, 8, (0.285, 0.02, 0.32), (0.0, math.pi / 2.0, 0.0))
+    tag_faces_uv(bm, v, 1, "cyl", 1.0, smooth=True)
+    v = add_uvsphere(bm, 0.048, 10, 6, (0.355, 0.02, 0.32))
+    tag_faces_uv(bm, v, 1, "box", 1.0, smooth=True)
+
+    atlas_img = gen_clay_atlas_tex("register_clay_atlas", swatches, seed=903)
+    mats = [
+        make_textured_material("register_cocoa_wood_body", atlas_img, roughness=0.58, metallic=0.03),
+        make_textured_material("antique_brass_register_trim", None, roughness=0.34, metallic=0.70, tint=(0.94, 0.74, 0.34, 1.0)),
+    ]
+    finalize_and_export("prop_cash_register", bm, mats, 0.48, os.path.join(out_dir, "prop_cash_register.glb"), 52.0)
+
+
 def main():
     out_dir, assets_dir = parse_args()
     os.makedirs(out_dir, exist_ok=True)
-    print(f"=== Blender {bpy.app.version_string} Studio-Craft GLB Builder -> {out_dir} ===")
+    print(f"=== Blender {bpy.app.version_string} Studio-Craft All-8 GLB Builder -> {out_dir} ===")
     build_tea_cauldron(out_dir)
+    build_gacha_machine(out_dir)
     build_recycle_basin(out_dir)
+    build_cash_register(out_dir)
+    build_notice_board(out_dir)
     build_tea_counter(out_dir, assets_dir)
     build_lantern_pair(out_dir)
     build_planter_bonsai(out_dir)

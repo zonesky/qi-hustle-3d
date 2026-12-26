@@ -7,56 +7,56 @@
       "tris": 848,
       "drawCalls": 2,
       "bytes": 50036,
-      "updatedAt": "2026-12-26T05:02:42.061Z"
+      "updatedAt": "2026-12-26T05:16:21.898Z"
     },
     "prop_gacha_machine": {
       "url": "/models/prop_gacha_machine.glb",
-      "tris": 1296,
-      "drawCalls": 1,
-      "bytes": 125256,
-      "updatedAt": "2026-12-26T05:02:42.061Z"
+      "tris": 1372,
+      "drawCalls": 2,
+      "bytes": 59940,
+      "updatedAt": "2026-12-26T05:16:21.899Z"
     },
     "prop_recycle_basin": {
       "url": "/models/prop_recycle_basin.glb",
       "tris": 608,
       "drawCalls": 2,
       "bytes": 33060,
-      "updatedAt": "2026-12-26T05:02:42.061Z"
+      "updatedAt": "2026-12-26T05:16:21.899Z"
     },
     "prop_cash_register": {
       "url": "/models/prop_cash_register.glb",
-      "tris": 1008,
-      "drawCalls": 1,
-      "bytes": 105724,
-      "updatedAt": "2026-12-26T05:02:42.062Z"
+      "tris": 1012,
+      "drawCalls": 2,
+      "bytes": 57932,
+      "updatedAt": "2026-12-26T05:16:21.900Z"
     },
     "prop_notice_board": {
       "url": "/models/prop_notice_board.glb",
-      "tris": 1104,
-      "drawCalls": 1,
-      "bytes": 118252,
-      "updatedAt": "2026-12-26T05:02:42.062Z"
+      "tris": 1220,
+      "drawCalls": 2,
+      "bytes": 93804,
+      "updatedAt": "2026-12-26T05:16:21.900Z"
     },
     "prop_tea_counter": {
       "url": "/models/prop_tea_counter.glb",
       "tris": 856,
       "drawCalls": 2,
       "bytes": 311552,
-      "updatedAt": "2026-12-26T05:02:42.062Z"
+      "updatedAt": "2026-12-26T05:16:21.900Z"
     },
     "prop_lantern_pair": {
       "url": "/models/prop_lantern_pair.glb",
       "tris": 360,
       "drawCalls": 2,
       "bytes": 28696,
-      "updatedAt": "2026-12-26T05:02:42.063Z"
+      "updatedAt": "2026-12-26T05:16:21.900Z"
     },
     "prop_planter_bonsai": {
       "url": "/models/prop_planter_bonsai.glb",
       "tris": 380,
       "drawCalls": 2,
       "bytes": 43864,
-      "updatedAt": "2026-12-26T05:02:42.063Z"
+      "updatedAt": "2026-12-26T05:16:21.901Z"
     }
   }
 }
