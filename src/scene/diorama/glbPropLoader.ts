@@ -4,8 +4,8 @@ import type { DisposalRegistry } from '../core/disposalRegistry';
 import { disposeObject3D } from '../papercraftFactory';
 import { MATERIAL_PBR_TIERS } from './lightingRig';
 import {
+  ALL_GLB_PROP_MANIFEST,
   GLB_MANIFEST_URL,
-  TIER1_GLB_PROP_MANIFEST,
   resolveMaterialTierForName,
   type GlbPropId,
   type GlbPropSpec,
@@ -31,6 +31,24 @@ export interface GlbMountOptions {
   overrideUrl?: string;
   /** Optional callback after the GLB model has replaced the procedural fallback. */
   onMounted?: (model: THREE.Group, report: GlbNormalizationReport) => void;
+}
+
+export interface GlbInstanceTransform {
+  position: THREE.Vector3;
+  rotationY?: number;
+  scale?: number | THREE.Vector3;
+}
+
+export interface GlbInstancedMountOptions {
+  id: GlbPropId;
+  hostGroup: THREE.Group;
+  fallbackGroup: THREE.Object3D;
+  instances: GlbInstanceTransform[];
+  disposals?: DisposalRegistry;
+  /** Optional explicit URL (e.g. unit test / debug preview), bypassing manifest lookup. */
+  overrideUrl?: string;
+  /** Optional callback after the instanced GLB meshes have replaced the procedural fallback. */
+  onMounted?: (group: THREE.Group, report: GlbNormalizationReport) => void;
 }
 
 export interface GlbMountHandle {
@@ -280,7 +298,7 @@ export class GlbPropLoader {
     const existing = this.inflightLoads.get(cacheKey);
     if (existing) return existing;
 
-    const spec = TIER1_GLB_PROP_MANIFEST[id];
+    const spec = ALL_GLB_PROP_MANIFEST[id];
     const promise = (async (): Promise<THREE.Group | null> => {
       try {
         const raw = await this.loadRawScene(url);
@@ -342,6 +360,120 @@ export class GlbPropLoader {
       hostGroup.add(mounted);
       onMounted?.(mounted, {
         scale: mounted.scale.y,
+        boundsSize,
+        triangleCount,
+        drawCallCount,
+      });
+      return true;
+    })();
+
+    return { cancel, promise };
+  }
+
+  /**
+   * Mounts a `.glb` prop across multiple world transforms using `THREE.InstancedMesh`
+   * (1 draw call per GLB primitive across all instances), keeping `fallbackGroup` visible
+   * with zero 404s when un-authored and cleanly disposing instance buffers on teardown.
+   */
+  public mountInstancedPropWithFallback(options: GlbInstancedMountOptions): GlbMountHandle {
+    const { id, hostGroup, fallbackGroup, instances, disposals, overrideUrl, onMounted } = options;
+    let cancelled = false;
+
+    const cancel = () => {
+      cancelled = true;
+    };
+    disposals?.onDispose(cancel);
+
+    const promise = (async (): Promise<boolean> => {
+      if (instances.length === 0) return false;
+      const url = await this.resolvePropUrl(id, overrideUrl);
+      if (cancelled || !url) return false;
+
+      const template = await this.loadPreparedTemplate(id, url);
+      if (cancelled || !template) return false;
+
+      template.updateMatrixWorld(true);
+      const spec = ALL_GLB_PROP_MANIFEST[id];
+      const instancedGroup = new THREE.Group();
+      instancedGroup.name = `${id}_glb_instanced_group`;
+      instancedGroup.userData = {
+        glbPropId: id,
+        glbSourceUrl: url,
+        instanceCount: instances.length,
+      };
+
+      const dummy = new THREE.Object3D();
+      const instanceMat = new THREE.Matrix4();
+      const createdInstancedMeshes: THREE.InstancedMesh[] = [];
+
+      template.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.geometry) return;
+
+        // Mark template geometry/material/textures as shared cache references
+        mesh.geometry.userData = { ...(mesh.geometry.userData ?? {}), __sharedCache: true };
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const mat of mats) {
+          if (!mat) continue;
+          mat.userData = { ...(mat.userData ?? {}), __sharedCache: true };
+          const std = mat as THREE.MeshStandardMaterial;
+          for (const tex of [std.map, std.normalMap, std.roughnessMap, std.metalnessMap, std.aoMap, std.emissiveMap]) {
+            if (tex) {
+              tex.userData = { ...(tex.userData ?? {}), __sharedCache: true };
+            }
+          }
+        }
+
+        const im = new THREE.InstancedMesh(mesh.geometry, mesh.material, instances.length);
+        im.name = `${id}_inst_${mesh.name || createdInstancedMeshes.length}`;
+        im.castShadow = spec.castShadow;
+        im.receiveShadow = spec.receiveShadow;
+
+        for (let i = 0; i < instances.length; i++) {
+          const t = instances[i];
+          dummy.position.copy(t.position);
+          dummy.rotation.set(0, t.rotationY ?? 0, 0);
+          if (typeof t.scale === 'number') {
+            dummy.scale.setScalar(t.scale);
+          } else if (t.scale instanceof THREE.Vector3) {
+            dummy.scale.copy(t.scale);
+          } else {
+            dummy.scale.set(1, 1, 1);
+          }
+          dummy.updateMatrix();
+          instanceMat.multiplyMatrices(dummy.matrix, mesh.matrixWorld);
+          im.setMatrixAt(i, instanceMat);
+        }
+        im.instanceMatrix.needsUpdate = true;
+        im.computeBoundingSphere();
+
+        createdInstancedMeshes.push(im);
+        instancedGroup.add(im);
+      });
+
+      if (createdInstancedMeshes.length === 0) return false;
+
+      disposals?.onDispose(() => {
+        for (const im of createdInstancedMeshes) {
+          im.dispose();
+        }
+      });
+
+      const { triangleCount, drawCallCount } = countObject3DStats(instancedGroup);
+      const box = new THREE.Box3().setFromObject(template);
+      const boundsSize = new THREE.Vector3();
+      box.getSize(boundsSize);
+
+      // Atomic visual swap: hide & dispose procedural fallback, mount instanced group
+      fallbackGroup.visible = false;
+      if (fallbackGroup.parent === hostGroup) {
+        hostGroup.remove(fallbackGroup);
+      }
+      disposeObject3D(fallbackGroup);
+
+      hostGroup.add(instancedGroup);
+      onMounted?.(instancedGroup, {
+        scale: 1,
         boundsSize,
         triangleCount,
         drawCallCount,

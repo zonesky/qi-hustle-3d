@@ -25,11 +25,17 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 const MODELS_DIR = path.join(REPO_ROOT, 'public', 'models');
 const MANIFEST_PATH = path.join(MODELS_DIR, 'manifest.json');
 
-const TIER1_BUDGETS = {
-  prop_tea_cauldron: { fileName: 'prop_tea_cauldron.glb', maxTris: 750, maxDrawCalls: 2, maxBytes: 153_600 },
-  prop_gacha_machine: { fileName: 'prop_gacha_machine.glb', maxTris: 950, maxDrawCalls: 2, maxBytes: 153_600 },
-  prop_recycle_basin: { fileName: 'prop_recycle_basin.glb', maxTris: 550, maxDrawCalls: 2, maxBytes: 153_600 },
-  prop_cash_register: { fileName: 'prop_cash_register.glb', maxTris: 650, maxDrawCalls: 2, maxBytes: 153_600 },
+const GLB_PROP_BUDGETS = {
+  // Tier 1: Hero Focal Props
+  prop_tea_cauldron: { tier: 1, fileName: 'prop_tea_cauldron.glb', maxTris: 750, maxDrawCalls: 2, maxBytes: 153_600 },
+  prop_gacha_machine: { tier: 1, fileName: 'prop_gacha_machine.glb', maxTris: 950, maxDrawCalls: 2, maxBytes: 153_600 },
+  prop_recycle_basin: { tier: 1, fileName: 'prop_recycle_basin.glb', maxTris: 550, maxDrawCalls: 2, maxBytes: 153_600 },
+  prop_cash_register: { tier: 1, fileName: 'prop_cash_register.glb', maxTris: 650, maxDrawCalls: 2, maxBytes: 153_600 },
+  // Tier 2: Structural & Atmosphere Props
+  prop_notice_board: { tier: 2, fileName: 'prop_notice_board.glb', maxTris: 600, maxDrawCalls: 2, maxBytes: 153_600 },
+  prop_tea_counter: { tier: 2, fileName: 'prop_tea_counter.glb', maxTris: 950, maxDrawCalls: 2, maxBytes: 153_600 },
+  prop_lantern_pair: { tier: 2, fileName: 'prop_lantern_pair.glb', maxTris: 400, maxDrawCalls: 2, maxBytes: 153_600 },
+  prop_planter_bonsai: { tier: 2, fileName: 'prop_planter_bonsai.glb', maxTris: 450, maxDrawCalls: 2, maxBytes: 153_600 },
 };
 
 function parseGlbJson(buffer) {
@@ -130,11 +136,11 @@ function main() {
   let failed = 0;
   let presentCount = 0;
 
-  console.log('=== P2 Low-Poly GLB Props Audit ===');
-  for (const [id, spec] of Object.entries(TIER1_BUDGETS)) {
+  console.log('=== P2 Low-Poly GLB Props Audit (Tier 1 + Tier 2) ===');
+  for (const [id, spec] of Object.entries(GLB_PROP_BUDGETS)) {
     const filePath = path.join(MODELS_DIR, spec.fileName);
     if (!fs.existsSync(filePath)) {
-      console.log(`  [PENDING] ${id} (${spec.fileName}) -> using procedural fallback (budget <=${spec.maxTris} tris, <=${spec.maxDrawCalls} calls)`);
+      console.log(`  [PENDING] T${spec.tier} ${id} (${spec.fileName}) -> using procedural fallback (budget <=${spec.maxTris} tris, <=${spec.maxDrawCalls} calls)`);
       continue;
     }
 
@@ -143,10 +149,10 @@ function main() {
       const res = inspectGlbFile(filePath, spec);
       if (res.errors.length > 0) {
         failed += 1;
-        console.error(`  [FAIL]    ${id}: ${res.errors.join('; ')}`);
+        console.error(`  [FAIL]    T${spec.tier} ${id}: ${res.errors.join('; ')}`);
       } else {
         console.log(
-          `  [PASS]    ${id}: ${res.tris}/${spec.maxTris} tris | ${res.drawCalls}/${spec.maxDrawCalls} calls | ${(res.bytes / 1024).toFixed(1)}KB`
+          `  [PASS]    T${spec.tier} ${id}: ${res.tris}/${spec.maxTris} tris | ${res.drawCalls}/${spec.maxDrawCalls} calls | ${(res.bytes / 1024).toFixed(1)}KB`
         );
         nextProps[id] = {
           url: `/models/${spec.fileName}`,
@@ -177,7 +183,7 @@ function main() {
     fs.writeFileSync(MANIFEST_PATH, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
     console.log(`\n✅ Synced ${MANIFEST_PATH} (${Object.keys(nextProps).length} active GLB prop(s)).`);
   } else {
-    console.log(`\n✅ GLB audit passed (${presentCount} authored / ${Object.keys(TIER1_BUDGETS).length} Tier 1 slots).`);
+    console.log(`\n✅ GLB audit passed (${presentCount} authored / ${Object.keys(GLB_PROP_BUDGETS).length} Tier 1+2 slots).`);
   }
 }
 
