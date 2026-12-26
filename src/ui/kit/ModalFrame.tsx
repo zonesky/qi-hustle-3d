@@ -20,6 +20,8 @@ export interface ModalFrameProps {
   backdropClassName?: string;
   disableBackdropClose?: boolean;
   disableEscapeClose?: boolean;
+  dialogTestId?: string;
+  closeButtonTestId?: string;
 }
 
 const FOCUSABLE_SELECTOR =
@@ -50,6 +52,8 @@ export function ModalFrame({
   backdropClassName = '',
   disableBackdropClose = false,
   disableEscapeClose = false,
+  dialogTestId,
+  closeButtonTestId,
 }: ModalFrameProps) {
   const { depth } = useModalStack(id, open, disableEscapeClose ? undefined : onClose);
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -99,7 +103,7 @@ export function ModalFrame({
 
   return (
     <div
-      className={`fixed inset-0 flex items-center justify-center bg-[#2E1E13]/60 backdrop-blur-[2px] ${backdropClassName}`}
+      className={`fixed inset-0 flex items-center justify-center bg-[#2B1B11]/68 ${backdropClassName}`}
       style={{
         zIndex,
         paddingTop: 'max(12px, env(safe-area-inset-top))',
@@ -119,15 +123,16 @@ export function ModalFrame({
         aria-modal="true"
         aria-label={ariaLabel ?? (titleId ? undefined : id)}
         aria-labelledby={ariaLabel ? undefined : titleId}
+        data-testid={dialogTestId}
         tabIndex={-1}
-        className={`ui-modal-scale craft-hinoki-modal relative flex w-full flex-col overflow-hidden ${maxWidthClass} ${className}`}
+        className={`ui-modal-scale craft-hinoki-modal craft-washi-surface relative flex w-full flex-col overflow-hidden ${maxWidthClass} ${className}`}
         style={{
           maxHeight:
             'min(calc(92dvh / var(--ui-scale)), calc(100dvh - max(24px, env(safe-area-inset-top) + env(safe-area-inset-bottom))))',
         }}
       >
         {showHeader && (
-          <div className="craft-hinoki-header flex items-center justify-between gap-3 px-4 py-2.5 sm:px-5 sm:py-3">
+          <div className="craft-hinoki-header flex shrink-0 items-center justify-between gap-3 px-4 py-2.5 sm:px-5 sm:py-3">
             <div className="flex min-w-0 items-center gap-2.5">
               {headerIcon && <div className="shrink-0">{headerIcon}</div>}
               <div className="min-w-0">
@@ -149,6 +154,7 @@ export function ModalFrame({
               {onClose && (
                 <button
                   type="button"
+                  data-testid={closeButtonTestId}
                   onClick={onClose}
                   aria-label={closeLabel}
                   className="craft-stamp-close craft-press craft-focus-ring inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center gap-1 px-3 py-1.5 text-sm font-black"
@@ -161,12 +167,12 @@ export function ModalFrame({
           </div>
         )}
         <div
-          className={`craft-washi-surface flex-1 overflow-y-auto p-4 sm:p-5 ${bodyClassName}`}
+          className={`craft-scroll-body flex-1 overflow-y-auto p-4 sm:p-5 ${bodyClassName}`}
         >
           {children}
         </div>
         {footer && (
-          <div className="craft-hinoki-footer border-t-2 border-[#C89B6E]/55 px-4 py-3 sm:px-5">
+          <div className="craft-hinoki-footer shrink-0 border-t-2 border-[#C89B6E]/55 px-4 py-3 sm:px-5">
             {footer}
           </div>
         )}

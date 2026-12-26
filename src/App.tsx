@@ -77,6 +77,16 @@ export function App() {
   const hintPair = useGameStore((s) => s.hintPair);
   const selectedOrderId = useGameStore((s) => s.selectedOrderId);
   const showGachaDressing = useGameStore((s) => s.showGachaDressing);
+  const hasBlockingModalOpen = useGameStore(
+    (s) =>
+      !s.activeGachaTheater &&
+      (s.showRecipeBook ||
+        s.showGachaDressing ||
+        s.showEventCodex ||
+        s.showLeaderboardModal ||
+        s.phase === 'SHOP_PHASE' ||
+        s.phase === 'STAGE_SETTLE')
+  );
   const activeGachaTheater = useGameStore((s) => s.activeGachaTheater);
   const characterLoadouts = useGameStore((s) => s.characterLoadouts);
   const activeEpisode = useGameStore((s) => s.activeEpisode);
@@ -272,12 +282,25 @@ export function App() {
     });
 
     controllerRef.current = controller;
+    controller.setBackgroundThrottled(
+      !useGameStore.getState().activeGachaTheater &&
+        (useGameStore.getState().showRecipeBook ||
+          useGameStore.getState().showGachaDressing ||
+          useGameStore.getState().showEventCodex ||
+          useGameStore.getState().showLeaderboardModal ||
+          useGameStore.getState().phase === 'SHOP_PHASE' ||
+          useGameStore.getState().phase === 'STAGE_SETTLE')
+    );
 
     return () => {
       controller.dispose();
       controllerRef.current = null;
     };
   }, [handleAnchorsUpdate, handleJuiceFlyEvent]);
+
+  useEffect(() => {
+    controllerRef.current?.setBackgroundThrottled(hasBlockingModalOpen);
+  }, [hasBlockingModalOpen]);
 
   // Sync game state to 3D diorama scene (automatically switches to isolated Race board when racing)
   useEffect(() => {
