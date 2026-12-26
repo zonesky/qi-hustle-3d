@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import {
   CHARACTER_DISPLAY_NAMES,
   CHARACTER_RIGS,
@@ -19,7 +19,7 @@ const SLOT_PREVIEW_Z: Record<CosmeticSlot, number> = {
   pet_follower: 9,
 };
 
-export function PaperDollPreview({
+export const PaperDollPreview = memo(function PaperDollPreview({
   charId,
   equipped,
 }: {
@@ -56,13 +56,24 @@ export function PaperDollPreview({
   return (
     <div
       data-testid="wardrobe-doll-preview"
-      className="relative mx-auto h-44 w-44 shrink-0 overflow-hidden rounded-2xl border-2 border-[#7A4E2D] bg-gradient-to-b from-[#F9EEDB] to-[#EAD7BA] shadow-[inset_0_2px_6px_rgba(74,53,37,0.18)] sm:h-52 sm:w-52"
+      className="craft-wood-plaque relative mx-auto h-44 w-44 shrink-0 overflow-hidden sm:h-52 sm:w-52"
     >
+      {/* Warm handcrafted stage vignette */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(circle at 50% 42%, rgba(255,250,240,0.85) 0%, rgba(235,217,191,0.55) 72%, rgba(200,155,110,0.35) 100%)',
+        }}
+      />
       <div className="pointer-events-none absolute inset-2.5">
         <div className="relative h-full w-full">
           <img
             src={baseSrc}
             alt={CHARACTER_DISPLAY_NAMES[charId] ?? charId}
+            decoding="async"
+            draggable={false}
             onError={() => {
               if (usingVariant) setVariantFailed(true);
             }}
@@ -110,6 +121,8 @@ export function PaperDollPreview({
                   key={`${slot}-${item.id}`}
                   src={item.assetPath}
                   alt={item.name}
+                  decoding="async"
+                  draggable={false}
                   style={{
                     left: `${leftPct}%`,
                     top: `${topPct}%`,
@@ -134,6 +147,8 @@ export function PaperDollPreview({
                 key={`${slot}-${item.id}`}
                 src={item.assetPath}
                 alt={item.name}
+                decoding="async"
+                draggable={false}
                 style={{
                   left: `${leftPct}%`,
                   top: `${topPct}%`,
@@ -148,9 +163,9 @@ export function PaperDollPreview({
           })}
         </div>
       </div>
-      <div className="absolute bottom-1 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-md border border-[#7A4E2D] bg-[#F7EFE2]/95 px-2 py-0.5 text-xs font-black text-[#4A3525]">
+      <div className="craft-wood-tag absolute bottom-1.5 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap px-2.5 py-0.5 text-xs font-black">
         {CHARACTER_DISPLAY_NAMES[charId] ?? charId}
       </div>
     </div>
   );
-}
+});

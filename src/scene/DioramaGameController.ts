@@ -119,6 +119,8 @@ export class DioramaGameController {
   private reducedMotion = false;
   private isSoftwareRenderer = false;
   private lastSoftwareRenderMs = 0;
+  private backgroundThrottled = false;
+  private throttledSceneDirty = false;
   private deliveryFlightSeq = 0;
   private lastOrderReward: {
     orderId: string;
@@ -422,8 +424,17 @@ export class DioramaGameController {
     this.positionSideProps();
   }
 
+  public setBackgroundThrottled(throttled: boolean): void {
+    if (this.backgroundThrottled === throttled) return;
+    this.backgroundThrottled = throttled;
+    if (!throttled) {
+      this.throttledSceneDirty = true;
+    }
+  }
+
   public syncState(params: DioramaSyncParams): void {
     if (this.disposed || !this.renderer) return;
+    this.throttledSceneDirty = true;
 
     const {
       board,
@@ -1365,6 +1376,18 @@ export class DioramaGameController {
         return;
       }
 
+      // While a full-screen UI modal (圖鑑/衣櫃/夜市/排行榜) covers the stage, pause idle
+      // background 3D + HDR post-processing frames and render strictly on demand (e.g. when
+      // syncState updates a wardrobe outfit, resize happens, or the modal closes) so UI
+      // scrolling and tab switching get 100% of GPU & main-thread headroom with zero spikes.
+      const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (this.backgroundThrottled) {
+        if (!this.throttledSceneDirty && !this.anchorsDirty) {
+          return;
+        }
+        this.throttledSceneDirty = false;
+      }
+
       const feelStep = this.gameFeel.step(realDt);
       this.simElapsed += feelStep.simDt;
 
@@ -1413,7 +1436,6 @@ export class DioramaGameController {
       // On CPU software WebGL (SwiftShader/llvmpipe), pace full-frame rasterization (~15 FPS)
       // unless camera/anchors changed so the browser compositor & screenshots never starve.
       // Hardware GPUs always render every frame at full 60+ FPS.
-      const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
       const shouldRender =
         !this.isSoftwareRenderer ||
         this.lastSoftwareRenderMs === 0 ||
