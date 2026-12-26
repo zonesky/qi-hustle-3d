@@ -728,22 +728,21 @@ def build_planter_bonsai(out_dir: str):
     bm = bmesh.new()
     bm.loops.layers.uv.new("UVMap")
 
-    # 1. Silky smooth curved celadon ceramic planter pot (16-seg Lathe)
+    # 1. Silky smooth curved celadon ceramic planter pot (10-seg Lathe, ~120 tris)
     pot_profile = [
         (0.0, 0.0),
         (0.22, 0.0),
-        (0.295, 0.15),
-        (0.325, 0.31),
-        (0.355, 0.365),
-        (0.350, 0.42),
-        (0.285, 0.42),
-        (0.270, 0.36),
+        (0.30, 0.17),
+        (0.33, 0.32),
+        (0.355, 0.38),
+        (0.345, 0.42),
+        (0.280, 0.42),
         (0.0, 0.36),
     ]
-    v = add_lathe(bm, pot_profile, 12)
+    v = add_lathe(bm, pot_profile, 10)
     tag_faces_uv(bm, v, 0, "cyl", 1.0, smooth=True)
 
-    # 2. Smooth gnarled trunk + 3 plump smooth tea-bonsai canopy clouds (UV spheres, smooth shaded!)
+    # 2. Smooth gnarled trunk + 3 plump smooth tea-bonsai canopy clouds (lean UV spheres, smooth shaded!)
     v = add_cylinder(bm, 0.056, 0.036, 0.34, 6, (-0.015, 0.0, 0.53), (0.08, -0.16, 0.0))
     tag_faces_uv(bm, v, 1, "cyl", 1.0, smooth=True)
 
@@ -753,7 +752,7 @@ def build_planter_bonsai(out_dir: str):
         ((-0.20, -0.06, 0.68), 0.190, (1.14, 1.04, 0.72), 2.5),
     ]
     for pos, rad, scl, rz in clouds:
-        v = add_uvsphere(bm, rad, u_seg=8, v_seg=5, center=pos, scale=scl, rot_z=rz)
+        v = add_uvsphere(bm, rad, u_seg=6, v_seg=4, center=pos, scale=scl, rot_z=rz)
         tag_faces_uv(bm, v, 1, "box", 1.4, smooth=True)
 
     celadon_img = gen_celadon_pot_tex("celadon_glaze_pot", 256)
@@ -1042,10 +1041,337 @@ def build_cash_register(out_dir: str):
     finalize_and_export("prop_cash_register", bm, mats, 0.48, os.path.join(out_dir, "prop_cash_register.glb"), 52.0)
 
 
+def build_teashop_pavilion(out_dir: str):
+    """
+    True 3D Q-Style Sculpted Clay & Hinoki Taiwanese Tea Shop Pavilion:
+    Matches `prop_notice_board.glb` and `prop_gacha_machine.glb` 1:1 in geometry roundness,
+    terracotta scalloped barrel roof tiles, warm cocoa timber beams, vermilion/cream awning,
+    cozy recessed back shelves with celadon/amber tea canisters, and glowing shoji interior panels.
+    Front faces -Y in Blender (+Z in Three.js). Total height normalized to 3.92m.
+    """
+    reset_scene()
+    bm = bmesh.new()
+    bm.loops.layers.uv.new("UVMap")
+
+    # Swatches (4x2):
+    # 0=cocoa_wood, 1=terracotta_tile, 2=cream_plaster, 3=vermilion_awning,
+    # 4=gold_brass, 5=dark_cedar, 6=celadon_jar, 7=tile_ridge_terracotta
+    swatches = [
+        (124, 80, 50),
+        (220, 102, 62),
+        (248, 236, 206),
+        (218, 76, 54),
+        (238, 186, 76),
+        (92, 58, 36),
+        (122, 188, 162),
+        (234, 122, 74),
+    ]
+
+    # 1. Raised wooden floor deck inside the shop pavilion + 4 chunky rounded cocoa timber pillars
+    v = add_beveled_box(bm, (6.80, 1.56, 0.10), (0.0, 0.12, 0.05), bevel_width=0.0)
+    tag_faces_swatch(bm, v, 0, 5, smooth=False)
+
+    pillar_coords = [(-3.26, -0.46), (3.26, -0.46), (-3.26, 0.72), (3.26, 0.72)]
+    for px, py in pillar_coords:
+        # Rounded stone/cocoa plinth base
+        v = add_cylinder(bm, 0.19, 0.17, 0.24, 8, (px, py, 0.12))
+        tag_faces_swatch(bm, v, 0, 5, smooth=True)
+        # Main chunky rounded cocoa timber column
+        v = add_cylinder(bm, 0.135, 0.130, 2.52, 8, (px, py, 1.48))
+        tag_faces_swatch(bm, v, 0, 0, smooth=True)
+
+    # Top perimeter lintel beams + middle back shelf framing
+    v = add_beveled_box(bm, (6.96, 0.24, 0.22), (0.0, -0.46, 2.74), bevel_width=0.0)
+    tag_faces_swatch(bm, v, 0, 0, smooth=False)
+    v = add_beveled_box(bm, (6.96, 0.22, 0.22), (0.0, 0.72, 2.74), bevel_width=0.0)
+    tag_faces_swatch(bm, v, 0, 5, smooth=False)
+    for sx in (-3.26, 3.26):
+        v = add_beveled_box(bm, (0.22, 1.42, 0.20), (sx, 0.13, 2.74), bevel_width=0.0)
+        tag_faces_swatch(bm, v, 0, 0, smooth=False)
+        # Half-height wooden side wing counter-walls framing the interior
+        v = add_beveled_box(bm, (0.14, 1.16, 1.15), (sx, 0.13, 0.68), bevel_width=0.0)
+        tag_faces_swatch(bm, v, 0, 2, smooth=False)
+        v = add_beveled_box(bm, (0.18, 1.20, 0.08), (sx, 0.13, 1.28), bevel_width=0.0)
+        tag_faces_swatch(bm, v, 0, 0, smooth=False)
+
+    # 2. Cozy recessed rear wall: warm cream plaster + recessed wooden tea-jar apothecary shelving
+    v = add_beveled_box(bm, (6.52, 0.12, 2.66), (0.0, 0.72, 1.42), bevel_width=0.0)
+    tag_faces_swatch(bm, v, 0, 2, smooth=False)
+    # Dark cedar back cabinet housing in the center behind the counter
+    v = add_beveled_box(bm, (3.64, 0.26, 2.24), (0.0, 0.56, 1.38), bevel_width=0.0)
+    tag_faces_swatch(bm, v, 0, 5, smooth=False)
+    # 3 horizontal hinoki display shelves
+    for sz in (1.18, 1.66, 2.14):
+        v = add_beveled_box(bm, (3.50, 0.34, 0.07), (0.0, 0.44, sz), bevel_width=0.0)
+        tag_faces_swatch(bm, v, 0, 0, smooth=False)
+    # Vertical shelf dividers
+    for dx in (-1.78, -0.60, 0.60, 1.78):
+        v = add_beveled_box(bm, (0.09, 0.34, 2.20), (dx, 0.44, 1.40), bevel_width=0.0)
+        tag_faces_swatch(bm, v, 0, 0, smooth=False)
+
+    # Cute chunky Q-style celadon, cream & amber ceramic tea canisters sitting on the shelves!
+    jars = [
+        (-1.26, 0.40, 1.36, 0.15, 0.28, 6),
+        (-0.82, 0.40, 1.34, 0.13, 0.24, 7),
+        (-0.22, 0.40, 1.38, 0.15, 0.30, 4),
+        (0.24, 0.40, 1.35, 0.14, 0.26, 6),
+        (0.96, 0.40, 1.37, 0.15, 0.28, 3),
+        (1.36, 0.40, 1.34, 0.13, 0.24, 6),
+        (-1.12, 0.40, 1.84, 0.14, 0.26, 4),
+        (0.0, 0.40, 1.85, 0.15, 0.28, 6),
+        (1.12, 0.40, 1.84, 0.14, 0.26, 7),
+    ]
+    for jx, jy, jz, jr, jh, sw in jars:
+        v = add_cylinder(bm, jr, jr * 0.88, jh, 6, (jx, jy, jz))
+        tag_faces_swatch(bm, v, 0, sw, smooth=True)
+
+    # 3. Flanking warm glowing Taiwanese wooden shoji lattice windows (Material 1 = warm glow!)
+    for wx in (-2.48, 2.48):
+        v = add_beveled_box(bm, (1.16, 0.14, 1.16), (wx, 0.62, 1.84), bevel_width=0.0)
+        tag_faces_swatch(bm, v, 0, 0, smooth=False)
+        v = add_beveled_box(bm, (1.00, 0.06, 1.00), (wx, 0.58, 1.84), bevel_width=0.0)
+        tag_faces_uv(bm, v, 1, "front", 1.0, smooth=False)
+        v = add_beveled_box(bm, (1.02, 0.09, 0.055), (wx, 0.55, 1.84), bevel_width=0.0)
+        tag_faces_swatch(bm, v, 0, 0, smooth=False)
+        v = add_beveled_box(bm, (0.055, 0.09, 1.02), (wx, 0.55, 1.84), bevel_width=0.0)
+        tag_faces_swatch(bm, v, 0, 0, smooth=False)
+
+    # 4. Chunky Q-style Vermilion & Cream Striped Scalloped Front Awning (11 plump smooth scallops)
+    stripe_count = 11
+    awning_w = 6.38
+    stripe_w = awning_w / stripe_count
+    for i in range(stripe_count):
+        sx = -awning_w * 0.5 + (i + 0.5) * stripe_w
+        sw_idx = 3 if i % 2 == 0 else 2
+        v = add_beveled_box(
+            bm,
+            (stripe_w - 0.012, 0.68, 0.10),
+            (sx, -0.78, 2.78),
+            rot_euler=(0.36, 0.0, 0.0),
+            bevel_width=0.0,
+        )
+        tag_faces_swatch(bm, v, 0, sw_idx, smooth=False)
+        v = add_cylinder(
+            bm,
+            stripe_w * 0.48,
+            stripe_w * 0.48,
+            0.08,
+            8,
+            (sx, -1.09, 2.64),
+            (math.pi / 2.0, 0.0, 0.0),
+        )
+        tag_faces_swatch(bm, v, 0, sw_idx, smooth=True)
+
+    # 5. Chunky Q-style Taiwanese Terracotta Barrel-Tile Roof (matching prop_notice_board!)
+    v = add_beveled_box(
+        bm,
+        (7.52, 1.38, 0.18),
+        (0.0, -0.36, 3.24),
+        rot_euler=(0.38, 0.0, 0.0),
+        bevel_width=0.0,
+    )
+    tag_faces_swatch(bm, v, 0, 1, smooth=False)
+
+    # 11 plump rounded terracotta barrel tiles along the front roof slope (echoing the notice board!)
+    tile_count = 11
+    for i in range(tile_count):
+        tx = -3.45 + (i / (tile_count - 1)) * 6.90
+        v = add_cylinder(
+            bm,
+            0.185,
+            0.185,
+            1.36,
+            6,
+            (tx, -0.38, 3.32),
+            (math.pi / 2.0 + 0.38, 0.0, 0.0),
+        )
+        tag_faces_swatch(bm, v, 0, 1, smooth=True)
+
+    # Chunky rounded ridge beam + upturned Taiwanese swallowtail corner finials + golden center orb
+    v = add_cylinder(bm, 0.16, 0.16, 7.66, 8, (0.0, 0.14, 3.64), (0.0, math.pi / 2.0, 0.0))
+    tag_faces_swatch(bm, v, 0, 7, smooth=True)
+    for sx in (-1.0, 1.0):
+        v = add_cylinder(
+            bm,
+            0.145,
+            0.11,
+            0.66,
+            6,
+            (sx * 3.94, 0.14, 3.78),
+            (0.0, math.pi / 2.0 - sx * 0.42, 0.0),
+        )
+        tag_faces_swatch(bm, v, 0, 7, smooth=True)
+        v = add_uvsphere(bm, 0.125, 6, 4, (sx * 4.24, 0.14, 3.90))
+        tag_faces_swatch(bm, v, 0, 4, smooth=True)
+        v = add_beveled_box(bm, (0.12, 0.42, 0.10), (sx * 3.36, -0.68, 2.74), bevel_width=0.0)
+        tag_faces_swatch(bm, v, 0, 0, smooth=False)
+
+    v = add_uvsphere(bm, 0.155, 6, 4, (0.0, 0.14, 3.84))
+    tag_faces_swatch(bm, v, 0, 4, smooth=True)
+
+    atlas_img = gen_clay_atlas_tex("pavilion_clay_atlas", swatches, seed=910)
+    mats = [
+        make_textured_material("pavilion_clay_wood_body", atlas_img, roughness=0.64, metallic=0.03),
+        make_textured_material(
+            "pavilion_shoji_paper_glow",
+            None,
+            roughness=0.86,
+            metallic=0.0,
+            tint=(1.0, 0.92, 0.72, 1.0),
+            emissive=(1.0, 0.78, 0.42),
+            emissive_strength=0.62,
+        ),
+    ]
+    finalize_and_export("prop_teashop_pavilion", bm, mats, 3.92, os.path.join(out_dir, "prop_teashop_pavilion.glb"), 52.0)
+
+
+def build_alley_backdrop(out_dir: str):
+    """
+    True 3D Q-Style Miniature Taiwanese Old-Street Horizon Village (Jiufen-inspired clay diorama):
+    Warm dusk-muted plaster & cocoa-timber tea houses with curved terracotta roofs visible on both
+    desktop and tall mobile, warm golden-amber lattice windows, crimson lanterns, and smooth clay bushes.
+    Front faces -Y in Blender (+Z in Three.js). Total height normalized to 6.15m (~1,000 tris).
+    """
+    reset_scene()
+    bm = bmesh.new()
+    bm.loops.layers.uv.new("UVMap")
+
+    # Swatches (4x2): warm dusk-receded palette so bright foreground tea shop & props pop cleanly!
+    # 0=dusk_plaster, 1=terracotta_roof, 2=cocoa_timber, 3=warm_sandstone_wall,
+    # 4=warm_ridge, 5=deep_terracotta_roof, 6=sage_foliage, 7=vermilion_lantern
+    swatches = [
+        (196, 170, 144),
+        (198, 92, 58),
+        (106, 68, 44),
+        (178, 152, 128),
+        (218, 114, 72),
+        (158, 76, 52),
+        (104, 146, 102),
+        (222, 82, 52),
+    ]
+
+    def add_townhouse(cx, cy, base_z, w, d, h, wall_sw=0, roof_sw=1, add_upper_gable=False, win_rows=1):
+        # Main clay plaster house block + lower stone wainscot plinth
+        v = add_beveled_box(bm, (w, d, h), (cx, cy, base_z + h * 0.5), bevel_width=0.0)
+        tag_faces_swatch(bm, v, 0, wall_sw, smooth=False)
+        # Horizontal cocoa timber eaves fascia & mid beam
+        v = add_beveled_box(bm, (w + 0.22, d + 0.20, 0.16), (cx, cy, base_z + h - 0.08), bevel_width=0.0)
+        tag_faces_swatch(bm, v, 0, 2, smooth=False)
+        # Sloped Q-style terracotta front roof + rounded ridge beam
+        roof_z = base_z + h + 0.34
+        v = add_beveled_box(
+            bm,
+            (w + 0.72, d * 0.86, 0.18),
+            (cx, cy - d * 0.22, roof_z),
+            rot_euler=(0.36, 0.0, 0.0),
+            bevel_width=0.0,
+        )
+        tag_faces_swatch(bm, v, 0, roof_sw, smooth=False)
+        v = add_cylinder(bm, 0.15, 0.15, w + 0.84, 6, (cx, cy, roof_z + 0.30), (0.0, math.pi / 2.0, 0.0))
+        tag_faces_swatch(bm, v, 0, 4, smooth=True)
+
+        # Warm glowing golden-amber miniature lattice windows on front face (-Y)
+        win_cols = 2 if add_upper_gable else 1
+        for wr in range(win_rows):
+            wz = base_z + h * (0.52 if win_rows == 1 else (0.34 + wr * 0.36))
+            for wc in range(win_cols):
+                wx = cx + (wc - (win_cols - 1) * 0.5) * (w / (win_cols + 0.55))
+                # Cedar window frame
+                v = add_beveled_box(bm, (0.74, 0.08, 0.60), (wx, cy - d * 0.50, wz), bevel_width=0.0)
+                tag_faces_swatch(bm, v, 0, 2, smooth=False)
+                # Warm golden-amber glowing pane (Material 1)
+                v = add_beveled_box(bm, (0.58, 0.05, 0.44), (wx, cy - d * 0.525, wz), bevel_width=0.0)
+                tag_faces_uv(bm, v, 1, "front", 1.0, smooth=False)
+                # Traditional wooden lattice cross muntins
+                v = add_beveled_box(bm, (0.60, 0.07, 0.05), (wx, cy - d * 0.535, wz), bevel_width=0.0)
+                tag_faces_swatch(bm, v, 0, 2, smooth=False)
+                v = add_beveled_box(bm, (0.05, 0.07, 0.46), (wx, cy - d * 0.535, wz), bevel_width=0.0)
+                tag_faces_swatch(bm, v, 0, 2, smooth=False)
+
+        if add_upper_gable:
+            # Cozy stepped Taiwanese attic pavilion with warm amber window & curved ridge
+            uh = 1.28
+            uw = w * 0.64
+            ud = d * 0.68
+            uz = roof_z + 0.18
+            v = add_beveled_box(bm, (uw, ud, uh), (cx, cy + 0.12, uz + uh * 0.5), bevel_width=0.0)
+            tag_faces_swatch(bm, v, 0, 3, smooth=False)
+            v = add_beveled_box(
+                bm,
+                (uw + 0.58, ud * 0.80, 0.16),
+                (cx, cy + 0.12 - ud * 0.24, uz + uh + 0.24),
+                rot_euler=(0.36, 0.0, 0.0),
+                bevel_width=0.0,
+            )
+            tag_faces_swatch(bm, v, 0, 5, smooth=False)
+            v = add_cylinder(bm, 0.13, 0.13, uw + 0.66, 6, (cx, cy + 0.12, uz + uh + 0.48), (0.0, math.pi / 2.0, 0.0))
+            tag_faces_swatch(bm, v, 0, 4, smooth=True)
+            # Glowing amber upper lattice window
+            v = add_beveled_box(bm, (0.64, 0.08, 0.52), (cx, cy + 0.12 - ud * 0.50, uz + uh * 0.52), bevel_width=0.0)
+            tag_faces_swatch(bm, v, 0, 2, smooth=False)
+            v = add_beveled_box(bm, (0.50, 0.05, 0.38), (cx, cy + 0.12 - ud * 0.525, uz + uh * 0.52), bevel_width=0.0)
+            tag_faces_uv(bm, v, 1, "front", 1.0, smooth=False)
+
+    # 1. Warm dusk sandstone terrace retaining wall running across the rear hillside
+    v = add_beveled_box(bm, (24.0, 2.2, 1.15), (0.0, 0.6, 0.575), bevel_width=0.0)
+    tag_faces_swatch(bm, v, 0, 3, smooth=False)
+    v = add_beveled_box(bm, (24.0, 2.35, 0.16), (0.0, 0.55, 1.20), bevel_width=0.0)
+    tag_faces_swatch(bm, v, 0, 2, smooth=False)
+
+    # 2. Left & right wing lower townhouses — terracotta roofs clearly visible inside desktop top corners!
+    add_townhouse(-9.2, 0.3, 0.95, 3.6, 1.9, 1.95, wall_sw=0, roof_sw=1, add_upper_gable=False, win_rows=1)
+    add_townhouse(-5.7, -0.1, 0.85, 3.2, 1.7, 1.75, wall_sw=3, roof_sw=5, add_upper_gable=False, win_rows=1)
+    add_townhouse(5.6, -0.1, 0.85, 3.3, 1.7, 1.80, wall_sw=0, roof_sw=1, add_upper_gable=False, win_rows=1)
+    add_townhouse(9.2, 0.3, 0.95, 3.6, 1.9, 2.00, wall_sw=3, roof_sw=5, add_upper_gable=False, win_rows=1)
+
+    # 3. Center-back tiered mountain tea-alley houses (fills mobile upper skyline with rich layered eaves!)
+    add_townhouse(-2.4, 1.6, 1.85, 3.5, 1.9, 2.15, wall_sw=0, roof_sw=1, add_upper_gable=True, win_rows=1)
+    add_townhouse(1.8, 1.8, 2.05, 3.7, 1.9, 2.25, wall_sw=3, roof_sw=5, add_upper_gable=True, win_rows=1)
+
+    # 4. Silky smooth clay hillside foliage bushes (lean segments, smooth-shaded!)
+    hill_trees = [
+        (-7.4, -0.6, 1.65, 0.62),
+        (-4.1, 0.7, 2.15, 0.64),
+        (3.8, 0.8, 2.25, 0.66),
+        (7.4, -0.6, 1.68, 0.62),
+    ]
+    for tx, ty, tz, tr in hill_trees:
+        v = add_uvsphere(bm, tr, u_seg=7, v_seg=4, center=(tx, ty, tz), scale=(1.28, 1.0, 0.82))
+        tag_faces_swatch(bm, v, 0, 6, smooth=True)
+
+    # 5. Cute vermilion red clay street lanterns hanging along the village eaves
+    bg_lanterns = [
+        (-7.4, -0.9, 2.65),
+        (-4.3, -1.0, 2.45),
+        (-1.0, 0.5, 3.75),
+        (1.9, 0.6, 4.05),
+        (4.3, -1.0, 2.50),
+        (7.4, -0.9, 2.70),
+    ]
+    for lx, ly, lz in bg_lanterns:
+        v = add_uvsphere(bm, 0.21, u_seg=6, v_seg=4, center=(lx, ly, lz), scale=(0.88, 0.88, 1.16))
+        tag_faces_swatch(bm, v, 0, 7, smooth=True)
+
+    atlas_img = gen_clay_atlas_tex("alley_village_atlas", swatches, seed=911)
+    mats = [
+        make_textured_material("alley_village_clay_body", atlas_img, roughness=0.82, metallic=0.02),
+        make_textured_material(
+            "alley_warm_window_glow",
+            None,
+            roughness=0.72,
+            metallic=0.0,
+            tint=(1.0, 0.76, 0.38, 1.0),
+            emissive=(1.0, 0.52, 0.14),
+            emissive_strength=0.62,
+        ),
+    ]
+    finalize_and_export("prop_alley_backdrop", bm, mats, 6.15, os.path.join(out_dir, "prop_alley_backdrop.glb"), 52.0)
+
+
 def main():
     out_dir, assets_dir = parse_args()
     os.makedirs(out_dir, exist_ok=True)
-    print(f"=== Blender {bpy.app.version_string} Studio-Craft All-8 GLB Builder -> {out_dir} ===")
+    print(f"=== Blender {bpy.app.version_string} Studio-Craft All-10 GLB Builder -> {out_dir} ===")
     build_tea_cauldron(out_dir)
     build_gacha_machine(out_dir)
     build_recycle_basin(out_dir)
@@ -1054,6 +1380,8 @@ def main():
     build_tea_counter(out_dir, assets_dir)
     build_lantern_pair(out_dir)
     build_planter_bonsai(out_dir)
+    build_teashop_pavilion(out_dir)
+    build_alley_backdrop(out_dir)
     print("=== Done ===")
 
 

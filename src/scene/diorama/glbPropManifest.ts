@@ -10,7 +10,9 @@ export type Tier2GlbPropId =
   | 'prop_notice_board'
   | 'prop_tea_counter'
   | 'prop_lantern_pair'
-  | 'prop_planter_bonsai';
+  | 'prop_planter_bonsai'
+  | 'prop_teashop_pavilion'
+  | 'prop_alley_backdrop';
 
 export type GlbPropId = Tier1GlbPropId | Tier2GlbPropId;
 
@@ -88,7 +90,7 @@ export const TIER1_GLB_PROP_MANIFEST: Record<Tier1GlbPropId, GlbPropSpec> = {
     maxDrawCalls: 2,
     maxBytes: 409_600,
     defaultMaterialTier: 'satinWood',
-    castShadow: false,
+    castShadow: true,
     receiveShadow: true,
   },
   prop_recycle_basin: {
@@ -103,7 +105,7 @@ export const TIER1_GLB_PROP_MANIFEST: Record<Tier1GlbPropId, GlbPropSpec> = {
     maxDrawCalls: 2,
     maxBytes: 262_144,
     defaultMaterialTier: 'satinWood',
-    castShadow: false,
+    castShadow: true,
     receiveShadow: true,
   },
   prop_cash_register: {
@@ -145,7 +147,7 @@ export const TIER2_GLB_PROP_MANIFEST: Record<Tier2GlbPropId, GlbPropSpec> = {
     maxDrawCalls: 2,
     maxBytes: 409_600,
     defaultMaterialTier: 'matteWood',
-    castShadow: false,
+    castShadow: true,
     receiveShadow: true,
   },
   prop_tea_counter: {
@@ -160,7 +162,7 @@ export const TIER2_GLB_PROP_MANIFEST: Record<Tier2GlbPropId, GlbPropSpec> = {
     maxDrawCalls: 2,
     maxBytes: 409_600,
     defaultMaterialTier: 'satinWood',
-    castShadow: false,
+    castShadow: true,
     receiveShadow: true,
   },
   prop_lantern_pair: {
@@ -192,6 +194,36 @@ export const TIER2_GLB_PROP_MANIFEST: Record<Tier2GlbPropId, GlbPropSpec> = {
     defaultMaterialTier: 'satinCeramic',
     castShadow: false,
     receiveShadow: true,
+  },
+  prop_teashop_pavilion: {
+    id: 'prop_teashop_pavilion',
+    fileName: 'prop_teashop_pavilion.glb',
+    url: '/models/prop_teashop_pavilion.glb',
+    displayNameZh: '巷口靈茶舖3D店亭',
+    targetHeight: 3.92,
+    yOffset: 0,
+    rotationY: 0,
+    maxTris: 1850,
+    maxDrawCalls: 2,
+    maxBytes: 409_600,
+    defaultMaterialTier: 'matteWood',
+    castShadow: false,
+    receiveShadow: true,
+  },
+  prop_alley_backdrop: {
+    id: 'prop_alley_backdrop',
+    fileName: 'prop_alley_backdrop.glb',
+    url: '/models/prop_alley_backdrop.glb',
+    displayNameZh: '老巷微縮屋瓦遠景',
+    targetHeight: 6.15,
+    yOffset: 0,
+    rotationY: 0,
+    maxTris: 1750,
+    maxDrawCalls: 2,
+    maxBytes: 409_600,
+    defaultMaterialTier: 'matteStone',
+    castShadow: false,
+    receiveShadow: false,
   },
 };
 

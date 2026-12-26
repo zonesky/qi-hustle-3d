@@ -930,7 +930,7 @@ export class DioramaDragController {
       assetKey: def.assetKey,
       width: 0.60,
       height: 0.60,
-      tiltX: -0.35,
+      tiltX: -0.46,
       label: def.name,
     });
     proxy.position.set(0, 0.72, 0);

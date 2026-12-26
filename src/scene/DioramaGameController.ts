@@ -375,28 +375,28 @@ export class DioramaGameController {
 
     if (this.gachaMachineGroup) {
       if (this.isPortraitLayout) {
-        this.gachaMachineGroup.position.set(2.92, 0.0, -3.02);
-        this.gachaMachineGroup.scale.setScalar(0.68);
-        this.gachaMachineGroup.rotation.y = -0.22;
-        this.gachaMachineWorldPos.set(2.92, 3.32, -3.02);
+        this.gachaMachineGroup.position.set(2.74, 0.0, -3.12);
+        this.gachaMachineGroup.scale.setScalar(0.66);
+        this.gachaMachineGroup.rotation.y = -0.20;
+        this.gachaMachineWorldPos.set(2.74, 3.26, -3.12);
       } else {
-        this.gachaMachineGroup.position.set(3.36, 0.0, -2.98);
+        this.gachaMachineGroup.position.set(3.38, 0.0, -3.14);
         this.gachaMachineGroup.scale.setScalar(0.92);
         this.gachaMachineGroup.rotation.y = -0.18;
-        this.gachaMachineWorldPos.set(3.36, 2.02, -2.98);
+        this.gachaMachineWorldPos.set(3.38, 2.02, -3.14);
       }
     }
     if (this.raceBoardGroup) {
       if (this.isPortraitLayout) {
-        this.raceBoardGroup.position.set(-3.36, 0.0, -3.00);
+        this.raceBoardGroup.position.set(-2.86, 0.0, -3.12);
         this.raceBoardGroup.scale.setScalar(0.58);
-        this.raceBoardGroup.rotation.y = 0.28;
-        this.raceBoardWorldPos.set(-3.36, 3.32, -3.00);
+        this.raceBoardGroup.rotation.y = 0.22;
+        this.raceBoardWorldPos.set(-2.86, 3.26, -3.12);
       } else {
-        this.raceBoardGroup.position.set(-4.06, 0.0, -2.98);
-        this.raceBoardGroup.scale.setScalar(0.84);
-        this.raceBoardGroup.rotation.y = 0.24;
-        this.raceBoardWorldPos.set(-4.06, 1.88, -2.98);
+        this.raceBoardGroup.position.set(-4.06, 0.0, -3.14);
+        this.raceBoardGroup.scale.setScalar(0.86);
+        this.raceBoardGroup.rotation.y = 0.22;
+        this.raceBoardWorldPos.set(-4.06, 1.88, -3.14);
       }
     }
     this.anchorsDirty = true;
@@ -543,8 +543,8 @@ export class DioramaGameController {
           }
         }
 
-        // Item standee (grounded inside its own cell with contact shadow)
-        const iSig = cell.itemId ?? '';
+        // Item standee (grounded on a miniature wooden coaster puck, angle matched to camera pitch)
+        const iSig = cell.itemId ? `${cell.itemId}:${this.isPortraitLayout ? 'P' : 'D'}` : '';
         if (iSig !== vis.itemSignature) {
           vis.itemSignature = iSig;
           if (vis.itemGroup) {
@@ -557,19 +557,42 @@ export class DioramaGameController {
             if (def) {
               const isSpawner = Boolean(SPAWNERS_BY_ID[cell.itemId]);
               const itemSize = isSpawner ? 0.78 : 0.72;
+              const itemTiltX = this.isPortraitLayout ? -0.76 : -0.56;
+              const baseZ = this.isPortraitLayout ? 0.24 : 0.20;
+              const itemHolder = new THREE.Group();
+              itemHolder.userData = { cellCoord: { row: r, col: c } };
+
+              // Subtle recessed warm-wood coaster pad aligned directly beneath the item's visual foot
+              const puckGeo = new THREE.CylinderGeometry(
+                isSpawner ? 0.25 : 0.22,
+                isSpawner ? 0.27 : 0.24,
+                0.014,
+                14
+              );
+              const puckMat = new THREE.MeshStandardMaterial({
+                color: isSpawner ? 0xd2a878 : 0xe4cca6,
+                roughness: 0.80,
+                metalness: 0.02,
+              });
+              const puckMesh = new THREE.Mesh(puckGeo, puckMat);
+              puckMesh.position.set(0, 0.007, baseZ - 0.07);
+              puckMesh.receiveShadow = true;
+              itemHolder.add(puckMesh);
+
               const itemMesh = createDieCutPapercraftMesh({
                 assetKey: def.assetKey,
                 width: itemSize,
                 height: itemSize,
-                tiltX: -1.12,
+                tiltX: itemTiltX,
                 label: def.name,
                 contactShadow: false,
               });
-              // Compensate 2.5D upright parallax so the item's visual center projects dead-center in its wooden cell
-              itemMesh.position.set(0, 0.024, CELL_SIZE * 0.49);
-              itemMesh.userData = { cellCoord: { row: r, col: c } };
-              vis.cellGroup.add(itemMesh);
-              vis.itemGroup = itemMesh;
+              itemMesh.position.set(0, 0.016, baseZ);
+              itemHolder.add(itemMesh);
+
+              itemHolder.position.set(0, 0.022, 0);
+              vis.cellGroup.add(itemHolder);
+              vis.itemGroup = itemHolder;
               vis.bouncePhase = 1.0;
             }
           }
@@ -763,12 +786,13 @@ export class DioramaGameController {
         const standeeOverride = charId
           ? resolveCharacterStandeeAsset(charId, characterLoadouts?.[charId])
           : undefined;
+        const customerTiltX = this.isPortraitLayout ? -0.22 : -0.16;
         const standee = createDieCutPapercraftMesh({
           assetKey: standeeKey,
           texturePathOverride: standeeOverride,
           width: customerSize,
           height: customerSize,
-          tiltX: -0.14,
+          tiltX: customerTiltX,
           label: order.customerName,
           contactShadow: false,
           feetOffsetFrac: charId ? 0 : 0.02,
@@ -782,7 +806,7 @@ export class DioramaGameController {
             loadout: characterLoadouts[charId],
             standeeWidth: customerSize,
             standeeHeight: customerSize,
-            tiltX: -0.14,
+            tiltX: customerTiltX,
             suppressExpression: false,
           });
           cosmeticsOverlay.position.y = 0.0;

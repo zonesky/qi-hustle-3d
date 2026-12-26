@@ -20,12 +20,13 @@ import {
   createSteamWispTexture,
   createStoneFlagstoneTexture,
   createTerracottaPotTexture,
+  createVerandaDeckTexture,
   createVignetteFloorTexture,
   createWeatheredStoneCurbTexture,
   loadAssetTexture,
 } from '../papercraftFactory';
 import { MATERIAL_PBR_TIERS } from './lightingRig';
-import { getSharedGlbPropLoader } from './glbPropLoader';
+import { applyMiniatureCraftShader, getSharedGlbPropLoader } from './glbPropLoader';
 
 /**
  * Low-poly procedural miniature Tea Alchemy Cauldron (2 draw calls, ~260 tris)
@@ -294,11 +295,12 @@ function buildSeamlessHorizonBorder(
   if (mergedCurbGeo) {
     const curbMat = new THREE.MeshStandardMaterial({
       map: createWeatheredStoneCurbTexture(),
-      color: 0xe6d8c4,
+      color: 0xebdcca,
       roughness: MATERIAL_PBR_TIERS.matteStone.roughness,
       metalness: MATERIAL_PBR_TIERS.matteStone.metalness,
       envMapIntensity: MATERIAL_PBR_TIERS.matteStone.envMapIntensity,
     });
+    applyMiniatureCraftShader(curbMat);
     const curbMesh = new THREE.Mesh(mergedCurbGeo, curbMat);
     curbMesh.name = 'horizon_stone_curb_merged';
     curbMesh.receiveShadow = true;
@@ -339,13 +341,13 @@ function buildSeamlessHorizonBorder(
       fenceParts.push(cap);
     }
 
-    // Vertical cedar slats with subtle handcrafted height variation
-    const slatCount = 26;
+    // Chunkier Q-style vertical cedar fence boards matching the notice board & tea shop aesthetic
+    const slatCount = 16;
     for (let s = 0; s < slatCount; s++) {
       const t = (s + 0.5) / slatCount;
       const sx = wing.startX + t * span;
-      const slatH = 0.84 + ((s * 37) % 5) * 0.018;
-      const slat = new THREE.BoxGeometry(0.135, slatH, 0.045);
+      const slatH = 0.84 + ((s * 37) % 4) * 0.022;
+      const slat = new THREE.BoxGeometry(0.24, slatH, 0.06);
       slat.translate(sx, 0.22 + slatH * 0.5, fenceZ + 0.04);
       fenceParts.push(slat);
     }
@@ -355,11 +357,12 @@ function buildSeamlessHorizonBorder(
   if (mergedFenceGeo) {
     const fenceMat = new THREE.MeshStandardMaterial({
       map: createCedarSlatTexture(),
-      color: 0xf0dec8,
+      color: 0xe6c8a8,
       roughness: MATERIAL_PBR_TIERS.matteWood.roughness,
       metalness: MATERIAL_PBR_TIERS.matteWood.metalness,
       envMapIntensity: MATERIAL_PBR_TIERS.matteWood.envMapIntensity,
     });
+    applyMiniatureCraftShader(fenceMat);
     const fenceMesh = new THREE.Mesh(mergedFenceGeo, fenceMat);
     fenceMesh.name = 'horizon_wooden_fence_merged';
     fenceMesh.castShadow = true;
@@ -378,13 +381,11 @@ function buildSeamlessHorizonBorder(
     seed: number;
   }> = [
     { x: -4.42, z: -4.68, potR: 0.30, potH: 0.42, bushScale: 1.02, seed: 1 },
-    { x: -5.45, z: -4.80, potR: 0.36, potH: 0.50, bushScale: 1.24, seed: 2 },
-    { x: -6.78, z: -4.74, potR: 0.28, potH: 0.38, bushScale: 0.96, seed: 3 },
-    { x: -8.30, z: -4.84, potR: 0.38, potH: 0.52, bushScale: 1.28, seed: 4 },
+    { x: -5.55, z: -4.80, potR: 0.36, potH: 0.50, bushScale: 1.24, seed: 2 },
+    { x: -6.92, z: -4.74, potR: 0.30, potH: 0.42, bushScale: 1.04, seed: 3 },
     { x: 4.36, z: -4.68, potR: 0.30, potH: 0.42, bushScale: 1.04, seed: 5 },
-    { x: 5.38, z: -4.80, potR: 0.36, potH: 0.48, bushScale: 1.22, seed: 6 },
-    { x: 6.72, z: -4.74, potR: 0.28, potH: 0.38, bushScale: 0.98, seed: 7 },
-    { x: 8.25, z: -4.84, potR: 0.38, potH: 0.52, bushScale: 1.26, seed: 8 },
+    { x: 5.48, z: -4.80, potR: 0.36, potH: 0.48, bushScale: 1.22, seed: 6 },
+    { x: 6.86, z: -4.74, potR: 0.30, potH: 0.42, bushScale: 1.06, seed: 7 },
   ];
 
   const potParts: THREE.BufferGeometry[] = [];
@@ -609,30 +610,55 @@ export function buildEnvironmentStage(
   dustPoints: THREE.Points;
   ambienceRig: StageAmbienceRig;
 } {
-  // 1. Handcrafted matte sandstone flagstone courtyard floor (seamless v2 texture, muted so central hinoki board pops)
+  // 1. Handcrafted Q-style matte clay sandstone courtyard pavers (clean miniature scale matching notice board & gacha)
   const stoneTex = createStoneFlagstoneTexture();
   const floorGeo = new THREE.PlaneGeometry(58, 46);
   const floorMat = new THREE.MeshStandardMaterial({
     map: stoneTex,
+    color: 0xf4eadc,
     roughness: MATERIAL_PBR_TIERS.matteStone.roughness,
     metalness: MATERIAL_PBR_TIERS.matteStone.metalness,
     envMapIntensity: MATERIAL_PBR_TIERS.matteStone.envMapIntensity,
   });
+  applyMiniatureCraftShader(floorMat);
   const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+  floorMesh.name = 'courtyard_clay_floor';
   floorMesh.rotation.x = -Math.PI / 2;
   floorMesh.position.set(0, 0, -2);
   floorMesh.receiveShadow = true;
   shopStageGroup.add(floorMesh);
 
-  loadAssetTexture('tex_shop_floor', (tex) => {
-    if (floorMesh.userData.__disposed) return;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(6.5, 5.2);
-    floorMat.map = tex;
-    floorMat.color.setHex(0xdccbb8);
-    floorMat.needsUpdate = true;
+  // 1b. Grounded Tea-Shop Veranda Apron & Sandstone Step Border (separates shopfront stage from merge courtyard)
+  const verandaTex = createVerandaDeckTexture();
+  const verandaMat = new THREE.MeshStandardMaterial({
+    map: verandaTex,
+    color: 0xf7ebdc,
+    roughness: MATERIAL_PBR_TIERS.matteStone.roughness - 0.04,
+    metalness: MATERIAL_PBR_TIERS.matteStone.metalness,
+    envMapIntensity: MATERIAL_PBR_TIERS.matteStone.envMapIntensity,
   });
+  applyMiniatureCraftShader(verandaMat);
+  const verandaMesh = new THREE.Mesh(new THREE.PlaneGeometry(24.0, 2.86), verandaMat);
+  verandaMesh.name = 'shop_veranda_apron';
+  verandaMesh.rotation.x = -Math.PI / 2;
+  verandaMesh.position.set(0, 0.003, -3.90);
+  verandaMesh.receiveShadow = true;
+  shopStageGroup.add(verandaMesh);
+
+  // Clean beveled sandstone threshold curb framing the front edge of the tea-shop veranda
+  const verandaCurbGeo = new THREE.BoxGeometry(24.0, 0.052, 0.16);
+  const verandaCurbMat = new THREE.MeshStandardMaterial({
+    color: 0xcca886,
+    roughness: MATERIAL_PBR_TIERS.matteStone.roughness,
+    metalness: MATERIAL_PBR_TIERS.matteStone.metalness,
+    envMapIntensity: MATERIAL_PBR_TIERS.matteStone.envMapIntensity,
+  });
+  applyMiniatureCraftShader(verandaCurbMat);
+  const verandaCurbMesh = new THREE.Mesh(verandaCurbGeo, verandaCurbMat);
+  verandaCurbMesh.name = 'shop_veranda_front_curb';
+  verandaCurbMesh.position.set(0, 0.024, -2.47);
+  verandaCurbMesh.receiveShadow = true;
+  shopStageGroup.add(verandaCurbMesh);
 
   // Warm edge vignette grounding focus on center board & shop counter
   const vigTex = createVignetteFloorTexture();
@@ -640,65 +666,74 @@ export function buildEnvironmentStage(
   const vigMat = new THREE.MeshBasicMaterial({
     map: vigTex,
     transparent: true,
-    opacity: 0.58,
+    opacity: 0.42,
     depthWrite: false,
   });
   const vigMesh = new THREE.Mesh(vigGeo, vigMat);
   vigMesh.rotation.x = -Math.PI / 2;
-  vigMesh.position.set(0, 0.004, -0.4);
+  vigMesh.position.set(0, 0.005, -0.4);
   shopStageGroup.add(vigMesh);
 
-  // 2. Twilight Taiwanese Xianxia Alley Skyline Backdrop (replaces untextured far boxes & fixes mobile upper-40% roof void)
+  // 2. Soft Painterly Twilight Sky Backdrop + True 3D Q-Style Miniature Alley Village Horizon
+  // Eliminates the clashing 2D photorealistic alley wallpaper so foreground & horizon share 100% 3D clay perspective.
   const skyTex = createSkyGradientTexture();
   const skyMat = new THREE.MeshBasicMaterial({
     map: skyTex,
     fog: false,
   });
-  const skyGeo = new THREE.PlaneGeometry(26.0, 14.5);
+  const skyGeo = new THREE.PlaneGeometry(38.0, 22.0);
   const skyMesh = new THREE.Mesh(skyGeo, skyMat);
-  skyMesh.position.set(0, 5.15, -6.9);
-  skyMesh.rotation.x = -0.22;
+  skyMesh.name = 'twilight_sky_gradient';
+  skyMesh.position.set(0, 6.4, -11.4);
+  skyMesh.rotation.x = -0.10;
   shopStageGroup.add(skyMesh);
 
-  loadAssetTexture('diorama_alley_skyline', (tex) => {
-    if (skyMesh.userData.__disposed) return;
-    tex.colorSpace = THREE.SRGBColorSpace;
-    skyMat.map = tex;
-    skyMat.color.setHex(0xffffff);
-    skyMat.needsUpdate = true;
+  const glbLoader = getSharedGlbPropLoader();
+
+  const alleyHost = new THREE.Group();
+  alleyHost.name = 'alley_village_backdrop_host';
+  alleyHost.position.set(0, -0.05, -8.75);
+  const alleyFallback = new THREE.Group();
+  alleyHost.add(alleyFallback);
+  shopStageGroup.add(alleyHost);
+  glbLoader.mountPropWithFallback({
+    id: 'prop_alley_backdrop',
+    hostGroup: alleyHost,
+    fallbackGroup: alleyFallback,
+    disposals,
   });
 
   // 2b. Seamless courtyard rear horizon border (stone curb, cedar lane fence, stoneware planters & twilight mist)
   buildSeamlessHorizonBorder(shopStageGroup, disposals);
 
-  // 3. Museum-grade 3D Miniature Taiwanese Tea-Shop Storefront Facade (teashop_facade_v3.webp)
-  // Replaces primitive geometric walls, flat roof boxes, and canvas-drawn awning stripes.
-  const facadeWidth = 7.6;
-  const facadeHeight = 5.52; // Preserves exact 928x674 aspect ratio (1.37685)
-  const facadeMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    transparent: true,
-    alphaTest: 0.25,
-    roughness: MATERIAL_PBR_TIERS.matteWood.roughness,
-    metalness: MATERIAL_PBR_TIERS.matteWood.metalness,
-    envMapIntensity: MATERIAL_PBR_TIERS.mattePaper.envMapIntensity,
-  });
-  const facadeMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(facadeWidth, facadeHeight),
-    facadeMat
+  // 3. True 3D Q-Style Sculpted Clay & Hinoki Taiwanese Tea Shop Pavilion (`prop_teashop_pavilion.glb`)
+  // Replaces the flat 2D `teashop_facade_v3.webp` billboard so roof tiles, awning, shelves & lanterns share true 3D perspective.
+  const teashopPavilionHost = new THREE.Group();
+  teashopPavilionHost.name = 'teashop_pavilion_host';
+  teashopPavilionHost.position.set(0, 0.0, -4.52);
+  const teashopPavilionFallback = new THREE.Group();
+  teashopPavilionFallback.name = 'teashop_pavilion_fallback';
+  const fallbackBackWall = new THREE.Mesh(
+    new THREE.BoxGeometry(6.6, 2.7, 0.16),
+    new THREE.MeshStandardMaterial({
+      color: 0xf0e1c4,
+      roughness: MATERIAL_PBR_TIERS.matteWood.roughness,
+      metalness: 0.0,
+    })
   );
-  facadeMesh.position.set(0, facadeHeight * 0.5 - 0.12, -4.92);
-  facadeMesh.receiveShadow = true;
-  shopStageGroup.add(facadeMesh);
+  fallbackBackWall.position.set(0, 1.35, -0.55);
+  teashopPavilionFallback.add(fallbackBackWall);
+  teashopPavilionHost.add(teashopPavilionFallback);
+  shopStageGroup.add(teashopPavilionHost);
 
-  loadAssetTexture('diorama_teashop_facade', (tex) => {
-    if (facadeMesh.userData.__disposed) return;
-    tex.colorSpace = THREE.SRGBColorSpace;
-    facadeMat.map = tex;
-    facadeMat.needsUpdate = true;
+  glbLoader.mountPropWithFallback({
+    id: 'prop_teashop_pavilion',
+    hostGroup: teashopPavilionHost,
+    fallbackGroup: teashopPavilionFallback,
+    disposals,
   });
 
-  // Subtle warm lantern glow lights aligned with the facade's left & right hanging lanterns
+  // Subtle warm lantern glow lights hung cleanly from the 3D pavilion's left & right wooden eave arms (ZERO double lanterns!)
   // + warm golden light pools cast down onto the stone pavers
   const lanternGroups: THREE.Group[] = [];
   const lanternGlowMeshes: THREE.Mesh[] = [];
@@ -707,11 +742,9 @@ export function buildEnvironmentStage(
   const lanternGlowTex = createSoftDustTexture();
   const lanternPoolTex = createLanternPoolTexture();
 
-  const glbLoader = getSharedGlbPropLoader();
-
-  for (const lx of [-3.35, 3.35]) {
+  for (const lx of [-3.36, 3.36]) {
     const lPivot = new THREE.Group();
-    lPivot.position.set(lx, 2.55, -4.55);
+    lPivot.position.set(lx, 2.66, -3.72);
 
     const glowSpriteMat = new THREE.MeshBasicMaterial({
       map: lanternGlowTex,
@@ -943,14 +976,15 @@ export function buildEnvironmentStage(
   // Seed initial calm matrices so steam wisps render at proper height even before first ambience tick
   updateStageAmbience(ambienceRig, 0, 0, true, false);
 
-  // 5. Handcrafted Carved Mahogany Wood Signboard Plaque (巷口靈茶舖)
+  // 5. Handcrafted Carved Mahogany Wood Signboard Plaque (巷口靈茶舖) mounted cleanly on the 3D pavilion fascia
   const signFrameMat = new THREE.MeshStandardMaterial({
-    color: 0x5c3620,
-    roughness: MATERIAL_PBR_TIERS.matteWood.roughness - 0.04,
+    color: 0x7c5032,
+    roughness: MATERIAL_PBR_TIERS.matteWood.roughness - 0.06,
     metalness: MATERIAL_PBR_TIERS.matteWood.metalness,
     envMapIntensity: MATERIAL_PBR_TIERS.matteWood.envMapIntensity,
   });
-  const signFrame = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.62, 0.12), signFrameMat);
+  applyMiniatureCraftShader(signFrameMat);
+  const signFrame = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.62, 0.14), signFrameMat);
   signFrame.position.set(0, STAGE_METRICS.signboardCenterY, STAGE_METRICS.signboardZ);
   signFrame.castShadow = true;
   shopStageGroup.add(signFrame);
@@ -968,7 +1002,7 @@ export function buildEnvironmentStage(
     new THREE.PlaneGeometry(2.28, 0.48),
     new THREE.MeshBasicMaterial({ map: createShopSignTexture() })
   );
-  signFace.position.set(0, STAGE_METRICS.signboardCenterY, STAGE_METRICS.signboardZ + 0.065);
+  signFace.position.set(0, STAGE_METRICS.signboardCenterY, STAGE_METRICS.signboardZ + 0.075);
   shopStageGroup.add(signFace);
 
   // 7. Bobo standing BEHIND the counter on her wooden tea-shop step-crate (墊腳木箱)
@@ -981,6 +1015,7 @@ export function buildEnvironmentStage(
     metalness: MATERIAL_PBR_TIERS.matteWood.metalness,
     envMapIntensity: MATERIAL_PBR_TIERS.matteWood.envMapIntensity,
   });
+  applyMiniatureCraftShader(crateMat);
   const crateBody = new THREE.Mesh(
     new THREE.BoxGeometry(0.96, STAGE_METRICS.boboBaseY, 0.54),
     crateMat
@@ -1031,7 +1066,9 @@ export function buildEnvironmentStage(
   // 7a. 3D Miniature Tea Alchemy Cauldron beneath primary steam plume (GLB-ready Tier 1 prop)
   const teaCauldronGroup = new THREE.Group();
   teaCauldronGroup.name = 'tea_cauldron_prop_host';
-  teaCauldronGroup.position.set(0.86, STAGE_METRICS.counterTopY + 0.004, -4.06);
+  teaCauldronGroup.position.set(0.96, STAGE_METRICS.counterTopY + 0.004, -4.02);
+  const teaCauldronAo = createStandeeContactShadow(0.62, 0.45);
+  teaCauldronGroup.add(teaCauldronAo);
   const teaCauldronFallback = createProceduralTeaCauldron();
   teaCauldronGroup.add(teaCauldronFallback);
   shopStageGroup.add(teaCauldronGroup);
@@ -1045,8 +1082,10 @@ export function buildEnvironmentStage(
   // 7b. 3D Miniature Vintage Cash Register on the right side of the counter (GLB-ready Tier 1 prop)
   const cashRegisterHost = new THREE.Group();
   cashRegisterHost.name = 'cash_register_prop_host';
-  cashRegisterHost.position.set(2.26, STAGE_METRICS.counterTopY + 0.005, -3.86);
+  cashRegisterHost.position.set(2.48, STAGE_METRICS.counterTopY + 0.005, -3.86);
   cashRegisterHost.rotation.y = -0.18;
+  const cashRegisterAo = createStandeeContactShadow(0.84, 0.46);
+  cashRegisterHost.add(cashRegisterAo);
   const cashRegisterFallback = createPapercraftCashRegister();
   cashRegisterHost.add(cashRegisterFallback);
   shopStageGroup.add(cashRegisterHost);
@@ -1057,12 +1096,16 @@ export function buildEnvironmentStage(
     disposals,
   });
 
-  // 7c. 3D Physical Papercraft Gacha Machine ("機緣販賣機") beside the tea shop counter (§7.1, §9-1; GLB-ready Tier 1 prop)
+  // 7c. 3D Physical Sculpted Clay Gacha Machine ("機緣販賣機") grounded on the right veranda apron (§7.1, §9-1)
   const gachaMachineGroup = new THREE.Group();
   gachaMachineGroup.name = 'gacha_machine';
   gachaMachineGroup.userData = { interactiveKind: 'gacha_machine' };
   gachaMachineGroup.position.set(3.22, 0.0, -3.50);
-  gachaMachineGroup.rotation.y = -0.24;
+  gachaMachineGroup.rotation.y = -0.20;
+  // Persistent soft Contact AO shadow stays grounded under the GLB base after fallback swap
+  const gachaAo = createStandeeContactShadow(1.56, 0.62);
+  gachaAo.name = 'gacha_machine_contact_ao';
+  gachaMachineGroup.add(gachaAo);
   const gachaMachineFallback = createPapercraftGachaMachine();
   gachaMachineGroup.add(gachaMachineFallback);
   shopStageGroup.add(gachaMachineGroup);
@@ -1079,13 +1122,17 @@ export function buildEnvironmentStage(
   });
   const gachaMachineWorldPos = new THREE.Vector3(3.22, 2.38, -3.50);
 
-  // 7d. 3D Physical Race Notice Board ("檢定公告欄") tucked left of Bobo (V-13; GLB-ready Tier 2 prop)
+  // 7d. 3D Physical Sculpted Clay Race Notice Board ("檢定公告欄") grounded on the left veranda apron (V-13)
   const raceBoardGroup = new THREE.Group();
   raceBoardGroup.name = 'race_board';
   raceBoardGroup.userData = { interactiveKind: 'race_board' };
   raceBoardGroup.position.set(-4.12, 0.0, -3.38);
   raceBoardGroup.scale.setScalar(0.86);
-  raceBoardGroup.rotation.y = 0.34;
+  raceBoardGroup.rotation.y = 0.26;
+  // Persistent soft Contact AO shadow stays grounded under the GLB legs after fallback swap
+  const noticeAo = createStandeeContactShadow(1.68, 0.58);
+  noticeAo.name = 'race_board_contact_ao';
+  raceBoardGroup.add(noticeAo);
   const raceBoardFallback = createPapercraftRaceBoard();
   raceBoardGroup.add(raceBoardFallback);
   shopStageGroup.add(raceBoardGroup);
@@ -1147,6 +1194,24 @@ export function buildRecycleBin(
   clearAndDisposeGroup(recycleBinGroup);
   const { group, lidPivot, glowRing } = createPapercraftTrashCan();
 
+  // Grounded cedar coaster plinth + soft Contact AO directly under the vermilion recycle basin
+  const basinPlinthMat = new THREE.MeshStandardMaterial({
+    color: 0x8f5d38,
+    roughness: MATERIAL_PBR_TIERS.matteWood.roughness,
+    metalness: MATERIAL_PBR_TIERS.matteWood.metalness,
+    envMapIntensity: MATERIAL_PBR_TIERS.matteWood.envMapIntensity,
+  });
+  applyMiniatureCraftShader(basinPlinthMat);
+  const basinPlinth = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.50, 0.045, 14), basinPlinthMat);
+  basinPlinth.name = 'recycle_basin_cedar_coaster';
+  basinPlinth.position.y = 0.0225;
+  basinPlinth.receiveShadow = true;
+  recycleBinGroup.add(basinPlinth);
+
+  const basinAo = createStandeeContactShadow(1.38, 0.58);
+  basinAo.name = 'recycle_basin_contact_ao';
+  recycleBinGroup.add(basinAo);
+
   // Wrap procedural tub meshes inside lidPivot so GLB replacement preserves lid tilt & glowRing cleanly
   const proceduralTubVisuals = new THREE.Group();
   proceduralTubVisuals.name = 'recycle_basin_procedural_fallback';
@@ -1155,6 +1220,7 @@ export function buildRecycleBin(
     proceduralTubVisuals.add(child);
   }
   lidPivot.add(proceduralTubVisuals);
+  lidPivot.position.y = 0.04;
 
   recycleBinGroup.add(group);
   getSharedGlbPropLoader().mountPropWithFallback({
