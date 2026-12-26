@@ -1,6 +1,6 @@
-import { Award, Flag, Footprints, ShieldCheck, Trophy, XCircle } from 'lucide-react';
 import { CUP_MILESTONE_LABELS, LICENSES_BY_ID, WEEKEND_EVENTS_BY_ID } from '../data';
 import { useGameStore } from '../store/useGameStore';
+import { CraftIcon } from './kit';
 
 export function WeekendCupHud() {
   const activeRunMode = useGameStore((s) => s.activeRunMode);
@@ -39,7 +39,7 @@ export function WeekendCupHud() {
           >
             <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1 rounded-2xl border-2 border-[#4A3525] bg-[#FFF3C4]/95 px-2 py-1 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_3px_0_#4A3525] sm:gap-1.5 sm:px-3 sm:py-1.5">
               <span className="hidden items-center gap-1 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#F7A072] px-2 py-0.5 text-xs sm:inline-flex">
-                <Trophy className="h-3.5 w-3.5 shrink-0" />
+                <CraftIcon assetKey="ui_day_plaque" alt="週末競速盃" className="h-3.5 w-3.5" />
                 {ev?.cup.title ?? '週末競速盃'}
                 {activeCupSession.isPracticeAttempt ? '（練習）' : ''}
               </span>
@@ -55,7 +55,7 @@ export function WeekendCupHud() {
                 data-testid="cup-steps-remaining"
                 className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-full border border-[#4A3525]/50 bg-[#FFF8EE] px-2 py-0.5"
               >
-                <Footprints className="h-3 w-3 shrink-0 text-[#8C5E35]" />
+                <CraftIcon assetKey="ui_pill_steps" alt="剩餘步數" className="h-3.5 w-3.5" />
                 剩{stepsRemaining}步
               </span>
 
@@ -63,7 +63,7 @@ export function WeekendCupHud() {
                 data-testid="cup-fixed-license"
                 className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-full border border-[#4A3525]/50 bg-[#E8D5BE] px-2 py-0.5"
               >
-                <ShieldCheck className="h-3 w-3 shrink-0 text-[#5B7A4A]" />
+                <CraftIcon assetKey="ui_recipe_scroll" alt="指定執照" className="h-3.5 w-3.5" />
                 {licName}
               </span>
 
@@ -73,7 +73,7 @@ export function WeekendCupHud() {
                 onClick={() => settleWeekendCupRun({ abandoned: false })}
                 className="inline-flex cursor-pointer items-center gap-0.5 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#E85D4A] px-2 py-0.5 text-xs font-black text-[#FFF8EE] hover:brightness-105"
               >
-                <Flag className="h-3 w-3 shrink-0" />
+                <CraftIcon assetKey="ui_stamp_deliver" alt="結算" className="h-3.5 w-3.5" />
                 結算
               </button>
 
@@ -84,7 +84,7 @@ export function WeekendCupHud() {
                 title="放棄本局（計次不入榜）"
                 className="inline-flex cursor-pointer items-center gap-0.5 whitespace-nowrap rounded-full border border-[#4A3525]/70 bg-[#EDE2D0] px-2 py-0.5 text-xs font-bold text-[#6E4C32] hover:bg-[#E2D3BC]"
               >
-                <XCircle className="h-3 w-3 shrink-0" />
+                <span aria-hidden="true">✕</span>
                 放棄
               </button>
             </div>
@@ -106,7 +106,7 @@ export function WeekendCupHud() {
             <div className="ui-modal-scale w-full max-w-sm rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-5 text-[#4A3525] shadow-[0_8px_0_#4A3525]">
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-1 rounded-full border border-[#4A3525] bg-[#F4B942] px-2.5 py-0.5 text-xs font-black">
-                  <Award className="h-3.5 w-3.5" />
+                  <CraftIcon assetKey="ui_stamp_deliver" alt="結算印章" className="h-4 w-4" />
                   {isPracticeAttempt ? '盃賽練習結算' : '週末競速盃結算'}
                 </span>
                 <span className="text-xs font-bold text-[#8C5E35] tabular-nums">

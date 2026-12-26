@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, RotateCcw, SkipForward, Sparkles } from 'lucide-react';
 import { gachaSfx } from '../audio';
+import { CraftIcon } from './kit';
 import { CHARACTER_RIGS, COSMETIC_ITEMS_BY_ID, COSMETIC_SLOT_LABELS } from '../data/gacha';
 import { GACHA_POOLS, getGachaPoolById } from '../data/gachaPools';
 import { GACHA_TUNING } from '../data/tuning';
@@ -225,7 +225,9 @@ export function GachaTheaterOverlay({
             className="pointer-events-auto inline-flex min-h-[48px] min-w-[48px] cursor-pointer items-center gap-1.5 rounded-2xl border-2 border-[#4A3525] bg-[#F4B942] px-4 py-2 text-sm font-black text-[#4A3525] shadow-[0_4px_0_#4A3525] transition-transform active:translate-y-0.5"
           >
             <span>SKIP</span>
-            <SkipForward className="h-4 w-4" aria-hidden="true" />
+            <span aria-hidden="true" className="text-xs leading-none tracking-tighter">
+              ▸▸
+            </span>
           </button>
         </div>
       )}
@@ -286,12 +288,14 @@ export function GachaTheaterOverlay({
                 : 'bg-[#FFF8EE] text-[#4A3525] hover:bg-[#FFF1BE]'
             }`}
           >
-            <ChevronDown
-              className={`h-5 w-5 shrink-0 transition-transform ${
+            <span
+              aria-hidden="true"
+              className={`inline-block shrink-0 text-sm leading-none transition-transform ${
                 uiState.isPulling ? 'translate-y-1 text-[#E85D4A]' : 'text-[#8C5E35]'
               }`}
-              aria-hidden="true"
-            />
+            >
+              ▼
+            </span>
             <span>
               {uiState.charge >= 0.55
                 ? '靈氣滿格！放開拉桿發射！'
@@ -374,7 +378,7 @@ export function GachaTheaterOverlay({
           <div className="pointer-events-none flex items-start justify-between gap-2 bg-gradient-to-b from-[#1C120C]/70 via-[#1C120C]/25 to-transparent px-4 pt-3 pb-6 sm:px-6 sm:pt-4">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 shrink-0 text-[#F4B942]" />
+                <CraftIcon assetKey="ui_stamp_deliver" alt="機緣印記" className="h-4 w-4" />
                 <span className="truncate text-sm font-black tracking-wide text-[#FFF8EE] drop-shadow-[0_2px_6px_rgba(32,16,8,0.95)] sm:text-base">
                   {poolName} · {records.length === 10 ? '十連破殼現形' : '機緣破殼現形'}
                 </span>
@@ -544,7 +548,7 @@ export function GachaTheaterOverlay({
                     : 'cursor-not-allowed bg-[#D8C9B8]/80 text-[#7A6352] opacity-80'
                 }`}
               >
-                <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <CraftIcon assetKey="ui_shop_reroll" alt="再抽一次" className="h-4 w-4" />
                 <span>
                   {isPreview
                     ? '再抽一次（重播）'

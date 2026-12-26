@@ -1,17 +1,5 @@
 import { useEffect, useState } from 'react';
 import {
-  BookOpen,
-  Calendar,
-  Coins,
-  Heart,
-  Lock,
-  Sparkles,
-  Swords,
-  Trophy,
-  Utensils,
-  X,
-} from 'lucide-react';
-import {
   CHARACTER_DISPLAY_NAMES,
   CUP_MILESTONE_LABELS,
   EPISODES_BY_ID,
@@ -32,6 +20,7 @@ import {
 } from '../engine';
 import type { SceneAnchorsSnapshot } from '../scene/DioramaGameController';
 import { useGameStore } from '../store/useGameStore';
+import { CraftIcon } from './kit';
 
 type ActiveStallId = 'cup' | 'orders' | 'gacha' | 'gossip' | null;
 
@@ -162,7 +151,7 @@ export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
         >
           <div className="flex flex-wrap items-center justify-center gap-1">
             <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[#4A3525] bg-[#C84B31] px-2 py-0.5 text-xs font-black text-[#FFF8EE]">
-              <Calendar className="h-3 w-3 shrink-0" />
+              <CraftIcon assetKey="ui_day_plaque" alt="公休市集" className="h-3.5 w-3.5" />
               公休市集
             </span>
             <span className="whitespace-nowrap rounded-full border border-[#4A3525] bg-[#FFF3C4] px-2 py-0.5 text-xs font-black tabular-nums">
@@ -186,7 +175,7 @@ export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
               onClick={openEventCodex}
               className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#FFF3C4] px-2.5 py-0.5 text-xs font-black text-[#4A3525] shadow-[0_2px_0_#4A3525] hover:brightness-105"
             >
-              <BookOpen className="h-3 w-3 shrink-0" />
+              <CraftIcon assetKey="ui_recipe_book" alt="集章冊" className="h-3.5 w-3.5" />
               <span>集章冊</span>
             </button>
             <button
@@ -195,7 +184,7 @@ export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
               onClick={() => openLeaderboardModal('cup')}
               className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#4A3525] bg-[#F5E6D3] px-2.5 py-0.5 text-xs font-black text-[#4A3525] shadow-[0_2px_0_#4A3525] hover:brightness-105"
             >
-              <Trophy className="h-3 w-3 shrink-0 text-[#B86A1E]" />
+              <CraftIcon assetKey="ui_stamp_deliver" alt="盃賽榜" className="h-3.5 w-3.5" />
               <span>盃賽榜</span>
             </button>
             <button
@@ -220,7 +209,7 @@ export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
         className="pointer-events-auto fixed z-26 flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-2.5 py-1.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_3px_0_#4A3525] transition-transform hover:scale-105 active:translate-y-0.5 sm:px-3 sm:py-2"
       >
         <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#4A3525] bg-[#F7A072]">
-          <Swords className="h-3.5 w-3.5" />
+          <CraftIcon assetKey="ui_rush_bolt" alt="巷口拚翻桌" className="h-4 w-4" />
         </span>
         <span className="flex flex-col items-start leading-tight">
           <span>巷口拚翻桌</span>
@@ -239,7 +228,7 @@ export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
         className="pointer-events-auto fixed z-26 flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-2.5 py-1.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_3px_0_#4A3525] transition-transform hover:scale-105 active:translate-y-0.5 sm:px-3 sm:py-2"
       >
         <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#4A3525] bg-[#FFF3C4]">
-          <Sparkles className="h-3.5 w-3.5 text-[#C84B31]" />
+          <CraftIcon assetKey="ui_btn_wardrobe" alt="市集扭蛋機" className="h-4 w-4" />
         </span>
         <span className="flex flex-col items-start leading-tight">
           <span>市集扭蛋機</span>
@@ -258,7 +247,7 @@ export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
         className="pointer-events-auto fixed z-26 flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-2.5 py-1.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_3px_0_#4A3525] transition-transform hover:scale-105 active:translate-y-0.5 sm:px-3 sm:py-2"
       >
         <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#4A3525] bg-[#F5D6E0]">
-          <Heart className="h-3.5 w-3.5 text-[#C84B31]" />
+          <CraftIcon assetKey="ui_recipe_scroll" alt="攤邊聊八卦" className="h-4 w-4" />
         </span>
         <span className="flex flex-col items-start leading-tight">
           <span>攤邊聊八卦</span>
@@ -277,7 +266,7 @@ export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
         className="pointer-events-auto fixed z-26 flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-2xl border-2 border-[#4A3525] bg-[#FFF8EE]/95 px-2.5 py-1.5 text-xs font-black text-[#4A3525] tabular-nums shadow-[0_3px_0_#4A3525] transition-transform hover:scale-105 active:translate-y-0.5 sm:px-3 sm:py-2"
       >
         <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#4A3525] bg-[#D8E8C8]">
-          <Utensils className="h-3.5 w-3.5 text-[#4A6B38]" />
+          <CraftIcon assetKey="ui_recipe_tea_icon" alt="補班與限定單" className="h-4 w-4" />
         </span>
         <span className="flex flex-col items-start leading-tight">
           <span>補班與限定單</span>
@@ -311,11 +300,31 @@ export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2 border-b-2 border-[#4A3525]/20 pb-2.5">
-              <span className="text-base font-black">
-                {activeStall === 'cup' && '⚔ 巷口拚翻桌・週末競速盃'}
-                {activeStall === 'orders' && '🍵 街坊限定訂單・補班練習'}
-                {activeStall === 'gacha' && '✨ 市集限定機緣台'}
-                {activeStall === 'gossip' && '♥ 攤邊聊八卦・街坊好感'}
+              <span className="inline-flex items-center gap-1.5 text-base font-black">
+                {activeStall === 'cup' && (
+                  <>
+                    <CraftIcon assetKey="ui_rush_bolt" alt="競速盃" className="h-5 w-5" />
+                    <span>巷口拚翻桌・週末競速盃</span>
+                  </>
+                )}
+                {activeStall === 'orders' && (
+                  <>
+                    <CraftIcon assetKey="ui_recipe_tea_icon" alt="限定單" className="h-5 w-5" />
+                    <span>街坊限定訂單・補班練習</span>
+                  </>
+                )}
+                {activeStall === 'gacha' && (
+                  <>
+                    <CraftIcon assetKey="ui_btn_wardrobe" alt="機緣台" className="h-5 w-5" />
+                    <span>市集限定機緣台</span>
+                  </>
+                )}
+                {activeStall === 'gossip' && (
+                  <>
+                    <CraftIcon assetKey="ui_recipe_scroll" alt="街坊八卦" className="h-5 w-5" />
+                    <span>攤邊聊八卦・街坊好感</span>
+                  </>
+                )}
               </span>
               <button
                 type="button"
@@ -323,7 +332,7 @@ export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
                 onClick={() => setActiveStall(null)}
                 className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 whitespace-nowrap rounded-xl border-2 border-[#4A3525] bg-[#F5E6D3] px-2.5 py-1 text-xs font-black"
               >
-                <X className="h-3.5 w-3.5 shrink-0" />
+                <span aria-hidden="true">✕</span>
                 <span>關閉</span>
               </button>
             </div>
@@ -423,7 +432,7 @@ export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
                   <div className="mt-1.5 space-y-1 text-[#6E4C32]">
                     <div>懸賞槽換上活動限定單，跨屆累計永不歸零！</div>
                     <div className="flex items-center gap-1">
-                      <Coins className="h-3.5 w-3.5 shrink-0 text-[#C27832]" />
+                      <CraftIcon assetKey="ui_gold_coin" alt="金幣" className="h-3.5 w-3.5" />
                       <span>階梯獎勵：3 單金幣 / 6 單機緣券 / 10 單紀念木牌</span>
                     </div>
                   </div>
@@ -505,13 +514,17 @@ export function WeekendMarketOverlay({ anchors }: WeekendMarketOverlayProps) {
                                 : 'bg-[#F9D8E6] text-[#4A3525] shadow-[0_2px_0_#4A3525]'
                           }`}
                         >
-                          <span className="leading-snug">
-                            {lockedByAffinity ? '🔒 ' : seen ? '✓ 回看：' : '★ 新八卦：'}
-                            {ep?.title ?? epId}
+                          <span className="inline-flex items-center gap-1 leading-snug">
+                            {lockedByAffinity ? (
+                              <CraftIcon assetKey="ui_lock" alt="未解鎖" className="h-3.5 w-3.5" />
+                            ) : (
+                              <span>{seen ? '✓ 回看：' : '★ 新八卦：'}</span>
+                            )}
+                            <span>{ep?.title ?? epId}</span>
                           </span>
                           {lockedByAffinity && (
                             <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full border border-[#4A3525]/40 bg-[#FFF8EE] px-1.5 py-0.5 text-xs font-bold">
-                              <Lock className="h-3 w-3" />
+                              <CraftIcon assetKey="ui_lock" alt="未解鎖" className="h-3 w-3" />
                               好感1
                             </span>
                           )}
