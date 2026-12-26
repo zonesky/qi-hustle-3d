@@ -190,9 +190,9 @@ export function CornerHud({
         >
           <div
             data-testid="hud-wooden-plaque"
-            className="craft-wood-plaque flex min-h-[44px] flex-col justify-center px-1 py-0.5 text-xs sm:px-1.5 sm:text-sm md:min-h-[48px] md:px-2 md:py-1 xl:px-2.5 2xl:px-3.5 2xl:py-2"
+            className="craft-wood-plaque flex min-h-[44px] flex-col justify-center px-1 py-0.5 text-xs sm:px-1.5 sm:text-sm md:min-h-[48px] md:px-1.5 md:py-1 xl:px-2.5 2xl:px-3.5 2xl:py-2"
           >
-            <div className="flex flex-nowrap items-center gap-1 sm:gap-1.5 2xl:gap-2">
+            <div className="flex flex-nowrap items-center gap-1 xl:gap-1.5 2xl:gap-2">
               {/* Day Stamp */}
               <span className="shrink-0 rounded bg-[#7A4E2D] px-1 py-0.5 text-xs font-black tracking-tight text-[#FFF7E8] tabular-nums xl:rounded-md xl:px-1.5 xl:text-sm 2xl:text-base">
                 <span className="xl:hidden">D{day}</span>
@@ -203,7 +203,7 @@ export function CornerHud({
 
               {/* Steps */}
               <span
-                className="flex shrink-0 items-center gap-0.5 text-xs font-black text-[#4A3525] tabular-nums sm:text-sm md:text-base xl:text-[18px] xl:leading-none 2xl:text-xl"
+                className="flex shrink-0 items-center gap-0.5 text-xs font-black text-[#4A3525] tabular-nums sm:text-sm xl:text-[18px] xl:leading-none 2xl:text-xl"
                 data-testid="hud-steps"
                 title="剩餘步數"
               >
@@ -217,7 +217,7 @@ export function CornerHud({
               <span
                 data-hud-target="coin"
                 data-testid="hud-gold"
-                className={`flex shrink-0 items-center gap-0.5 rounded px-0.5 text-xs font-black text-[#4A3525] tabular-nums transition-transform duration-200 sm:text-sm md:text-base xl:text-[18px] xl:leading-none 2xl:text-xl ${
+                className={`flex shrink-0 items-center gap-0.5 rounded px-0.5 text-xs font-black text-[#4A3525] tabular-nums transition-transform duration-200 sm:text-sm xl:text-[18px] xl:leading-none 2xl:text-xl ${
                   coinPopping ? 'scale-110 bg-[#F4C453]/35' : 'scale-100'
                 }`}
                 style={{ transitionTimingFunction: 'var(--ease-overshoot)' }}
@@ -242,7 +242,7 @@ export function CornerHud({
                 <div className="flex items-center justify-between gap-0.5 text-xs leading-none font-black text-[#4A3525] tabular-nums 2xl:text-sm">
                   <span className="flex items-center gap-0.5">
                     <SpiritStoneHudIcon className="h-3.5 w-3.5 shrink-0 2xl:h-4 2xl:w-4" />
-                    <span className="text-xs leading-none sm:text-sm md:text-base xl:text-[18px] 2xl:text-xl">
+                    <span className="text-xs leading-none sm:text-sm xl:text-[18px] 2xl:text-xl">
                       {formatCompactNumber(displayedScore)}
                     </span>
                   </span>
@@ -283,10 +283,10 @@ export function CornerHud({
 
             {/* Integrated Secondary Row inside Desktop Wooden Plaque */}
             {bandCfg && (
-              <div className="mt-0.5 hidden items-center justify-between gap-1.5 border-t border-dashed border-[#7A4E2D]/35 pt-0.5 text-xs md:flex 2xl:mt-1 2xl:pt-1 2xl:text-sm">
+              <div className="mt-0.5 hidden items-center justify-between gap-1 border-t border-dashed border-[#7A4E2D]/35 pt-0.5 text-xs md:flex xl:gap-1.5 2xl:mt-1 2xl:pt-1 2xl:text-sm">
                 <span
                   data-testid="hud-chapter-label"
-                  className="font-bold text-[#75563E] tabular-nums"
+                  className="shrink-0 font-bold text-[#75563E] tabular-nums"
                 >
                   第{currentChapter.index}章
                   <span className="hidden xl:inline">・{currentChapter.title}</span>
@@ -299,16 +299,16 @@ export function CornerHud({
                     audioManager.playSfx('sfx_ui_click');
                     setShowGachaDressing(true, 'tier');
                   }}
-                  className="craft-focus-ring inline-flex min-h-[24px] cursor-pointer items-center gap-1 rounded px-0.5 font-black text-[#4A3525] tabular-nums hover:text-[#B83828]"
+                  className="craft-focus-ring inline-flex min-h-[24px] cursor-pointer items-center gap-0.5 rounded px-0.5 font-black text-[#4A3525] tabular-nums hover:text-[#B83828] xl:gap-1"
                   title="查看本季檔位與難度階級"
                 >
-                  <CraftIcon assetKey="ui_day_plaque" alt="賽季檔位" className="h-3.5 w-3.5 shrink-0 2xl:h-4 2xl:w-4" />
+                  <CraftIcon assetKey="ui_day_plaque" alt="賽季檔位" className="h-3 w-3 shrink-0 xl:h-3.5 xl:w-3.5 2xl:h-4 2xl:w-4" />
                   <span>
                     {bandCfg.shortName}・第{activeTier}階
                   </span>
                   {weekend.isWeekend && (
-                    <span className="craft-stamp craft-stamp-gold px-1 py-0 text-xs">
-                      <CraftIcon assetKey="ui_rush_bolt" alt="週末" className="h-3 w-3 shrink-0" />
+                    <span className="craft-stamp craft-stamp-gold !gap-0.5 !px-1 !py-0 text-xs">
+                      <CraftIcon assetKey="ui_rush_bolt" alt="週末" className="hidden h-3 w-3 shrink-0 xl:inline-block" />
                       週末
                     </span>
                   )}

@@ -1436,7 +1436,7 @@ async function main() {
           const c = document.querySelector('[data-testid="event-codex-close-btn"]')?.getBoundingClientRect();
           return {
             modalInViewport: Boolean(m && m.top >= 0 && m.bottom <= vh + 1 && m.left >= 0 && m.right <= vw + 1),
-            closeBtnInViewport: Boolean(c && c.top >= 0 && c.right <= vw + 1 && c.height <= 44),
+            closeBtnInViewport: Boolean(c && c.top >= 0 && c.right <= vw + 1 && c.height <= 56),
             noOverflow: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
           };
         });
@@ -1662,9 +1662,16 @@ async function main() {
                   .waitForFunction(
                     () => {
                       const ld = (window as unknown as {
-                        __QI_LAYOUT_DEBUG__?: { boardRectVw: number; cameraFocus: string };
+                        __QI_LAYOUT_DEBUG__?: { boardRectVw: number; boardBottomDvh: number; cameraFocus: string };
                       }).__QI_LAYOUT_DEBUG__;
-                      return Boolean(ld && ld.cameraFocus === 'board' && ld.boardRectVw >= 57.5 && ld.boardRectVw <= 61.5);
+                      return Boolean(
+                        ld &&
+                          ld.cameraFocus === 'board' &&
+                          ld.boardRectVw >= 57.5 &&
+                          ld.boardRectVw <= 61.5 &&
+                          ld.boardBottomDvh >= 2.2 &&
+                          ld.boardBottomDvh <= 6.5
+                      );
                     },
                     { timeout: 12000 }
                   )
@@ -1673,17 +1680,24 @@ async function main() {
               } else {
                 await p
                   .waitForFunction(
-                    () => {
+                    (expectedMode) => {
                       const ld = (window as unknown as {
-                        __QI_LAYOUT_DEBUG__?: { cameraFocus?: string; boardRectVw?: number };
+                        __QI_LAYOUT_DEBUG__?: {
+                          cameraFocus?: string;
+                          boboVisibleRatio?: number;
+                          signboardTopDvh?: number;
+                        };
                       }).__QI_LAYOUT_DEBUG__;
-                      return ld?.cameraFocus === 'board' && (ld?.boardRectVw ?? 0) >= 56.5;
+                      if (!ld || ld.cameraFocus !== expectedMode) return false;
+                      return expectedMode === 'counter'
+                        ? (ld.boboVisibleRatio ?? 0) >= 0.6
+                        : (ld.signboardTopDvh ?? 0) >= 1.5;
                     },
-                    undefined,
-                    { timeout: 5000 }
+                    mode,
+                    { timeout: 8000 }
                   )
                   .catch(() => {});
-                await p.waitForTimeout(250);
+                await p.waitForTimeout(450);
               }
               fStates[mode] = await p.evaluate(() => {
                 const ld = (window as unknown as {

@@ -524,9 +524,7 @@ export function WorldAnchorsOverlay({
               (entry): entry is { order: (typeof orders)[number]; pos: { x: number; y: number; visible: boolean } } =>
                 Boolean(entry.pos && entry.pos.visible)
             );
-          const sortedVisible = isMobileViewport
-            ? [...visibleOrders].sort((a, b) => a.pos.x - b.pos.x)
-            : visibleOrders;
+          const sortedVisible = [...visibleOrders].sort((a, b) => a.pos.x - b.pos.x);
           const mobileLaneCount = Math.max(1, sortedVisible.length);
           const mobileLaneWidth = isMobileViewport
             ? Math.floor((vw - 12) / mobileLaneCount)
@@ -539,10 +537,28 @@ export function WorldAnchorsOverlay({
           const boboHeadX = anchors.layoutDebug?.anchors.boboHead?.x ?? vw * 0.24;
           const mobileSlipBottomOffset = vw <= 375 ? 45 : 48;
 
+          // On narrow desktop viewports (e.g. 1024x768), ensure adjacent order slips (including wider
+          // weekend limited orders) keep >= 136px center-to-center separation without colliding with Bobo.
+          const desktopXs: number[] = [];
+          if (!isMobileViewport) {
+            const minDesktopGap = vw < 1280 ? 136 : 0;
+            for (let i = 0; i < sortedVisible.length; i++) {
+              let x = Math.max(58, Math.min(vw - 74, sortedVisible[i].pos.x));
+              if (minDesktopGap > 0) {
+                if (i === 0) {
+                  x = Math.max(x, Math.round(boboHeadX + 92));
+                } else {
+                  x = Math.max(x, desktopXs[i - 1] + minDesktopGap);
+                }
+              }
+              desktopXs.push(Math.min(vw - 74, x));
+            }
+          }
+
           return sortedVisible.map(({ order, pos }, laneIdx) => {
             const clampedX = isMobileViewport
               ? Math.round(6 + mobileLaneWidth * (laneIdx + 0.5))
-              : Math.max(58, Math.min(vw - 58, pos.x));
+              : desktopXs[laneIdx] ?? Math.max(58, Math.min(vw - 58, pos.x));
             const isUnderBobo = isMobileViewport && Math.abs(clampedX - boboHeadX) < 72;
             const anchorStyle = isMobileViewport
               ? isUnderBobo

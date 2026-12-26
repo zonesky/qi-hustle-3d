@@ -1,6 +1,6 @@
 import { CUP_MILESTONE_LABELS, LICENSES_BY_ID, WEEKEND_EVENTS_BY_ID } from '../data';
 import { useGameStore } from '../store/useGameStore';
-import { CraftIcon } from './kit';
+import { CraftIcon, ModalFrame, PaperButton, StampBadge } from './kit';
 
 export function WeekendCupHud() {
   const activeRunMode = useGameStore((s) => s.activeRunMode);
@@ -92,51 +92,82 @@ export function WeekendCupHud() {
         );
       })()}
 
-      {/* Cup Settlement Paper Slip */}
+      {/* Cup Settlement Modal (Unified Washi & Hinoki ModalFrame with Escape + Focus Trap) */}
       {lastCupSettlement && (() => {
         const { record, improvedBest, isPracticeAttempt, rank, totalPlayers } = lastCupSettlement;
         const ev = WEEKEND_EVENTS_BY_ID[record.eventId];
         const mInfo = CUP_MILESTONE_LABELS[record.milestoneKind];
         return (
-          <div
-            data-testid="cup-settlement-modal"
-            style={{ fontFamily: "'Noto Sans TC', sans-serif" }}
-            className="fixed inset-0 z-40 flex items-center justify-center bg-[#362519]/45 p-4 backdrop-blur-[2px]"
+          <ModalFrame
+            id="cup-settlement"
+            open
+            onClose={dismissCupSettlement}
+            dialogTestId="cup-settlement-modal"
+            title={ev?.cup.title ?? '巷口拚翻桌'}
+            subtitle={`${isPracticeAttempt ? '盃賽練習結算' : '週末競速盃結算'} · ${record.weekendId}`}
+            maxWidthClass="max-w-sm"
+            closeLabel="關閉"
+            headerIcon={
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl border-2 border-[#F3D9B4]/80 bg-[#FFF7E8] p-1 shadow-[0_2px_0_#3A200F]">
+                <CraftIcon assetKey="ui_stamp_deliver" alt="結算印章" className="h-7 w-7" />
+              </div>
+            }
+            footer={
+              <div className="flex gap-2">
+                <PaperButton
+                  variant="washi"
+                  size="md"
+                  onClick={() => {
+                    dismissCupSettlement();
+                    openLeaderboardModal('cup');
+                  }}
+                  className="flex-1 text-xs"
+                >
+                  查看盃賽榜
+                </PaperButton>
+                <PaperButton
+                  variant="gold"
+                  size="md"
+                  data-testid="cup-settlement-close-btn"
+                  onClick={dismissCupSettlement}
+                  className="flex-1 text-xs"
+                >
+                  回巷口市集
+                </PaperButton>
+              </div>
+            }
           >
-            <div className="ui-modal-scale w-full max-w-sm rounded-3xl border-[3px] border-[#4A3525] bg-[#FFF8EE] p-5 text-[#4A3525] shadow-[0_8px_0_#4A3525]">
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#4A3525] bg-[#F4B942] px-2.5 py-0.5 text-xs font-black">
-                  <CraftIcon assetKey="ui_stamp_deliver" alt="結算印章" className="h-4 w-4" />
-                  {isPracticeAttempt ? '盃賽練習結算' : '週末競速盃結算'}
-                </span>
-                <span className="text-xs font-bold text-[#8C5E35] tabular-nums">
-                  {record.weekendId}
-                </span>
+            <div className="space-y-3 text-[#4A3525]">
+              <div className="flex items-center justify-between gap-2">
+                <StampBadge tone={isPracticeAttempt ? 'wood' : 'gold'}>
+                  {isPracticeAttempt ? '練習局不入榜' : '正式成績入榜'}
+                </StampBadge>
+                {improvedBest && (
+                  <StampBadge tone="vermilion">刷新最佳紀錄</StampBadge>
+                )}
               </div>
 
-              <h3 className="mt-2 text-lg font-black">{ev?.cup.title ?? '巷口拚翻桌'}</h3>
-
-              <div className="mt-3 space-y-1.5 rounded-2xl border-2 border-[#4A3525]/35 bg-[#F5E6D3] p-3 text-xs font-bold tabular-nums">
-                <div className="flex justify-between">
+              <div className="craft-card-washi-inset space-y-1.5 p-3 text-xs font-bold tabular-nums">
+                <div className="flex items-center justify-between">
                   <span>盃賽總分</span>
-                  <span className="text-base font-black text-[#C84B31]">
+                  <span className="text-base font-black text-[#B83828]">
                     {record.points} 分{improvedBest ? '（刷新最佳！）' : ''}
                   </span>
                 </div>
-                <div className="flex justify-between">
+                <div className="flex items-center justify-between">
                   <span>里程碑（{mInfo.name}）</span>
                   <span>
                     {record.milestoneValue} / {record.milestoneTarget} {mInfo.unit}
                   </span>
                 </div>
-                <div className="flex justify-between">
+                <div className="flex items-center justify-between">
                   <span>實耗步數 / 用時</span>
                   <span>
                     {record.stepsUsed} 步 · {record.elapsedSec} 秒
                   </span>
                 </div>
                 {!isPracticeAttempt && rank !== null && (
-                  <div className="flex justify-between border-t border-[#4A3525]/20 pt-1.5">
+                  <div className="flex items-center justify-between border-t border-dashed border-[#7A4E2D]/30 pt-1.5">
                     <span>目前盃賽榜名次</span>
                     <span className="font-black text-[#8C522B]">
                       第 {rank} 名 / {totalPlayers} 人
@@ -145,34 +176,13 @@ export function WeekendCupHud() {
                 )}
               </div>
 
-              <p className="mt-2 text-xs font-bold text-[#6E4C32]">
+              <p className="text-xs font-bold leading-relaxed text-[#6E4C32]">
                 {isPracticeAttempt
                   ? '本次為次數用完後的練習局，不計入盃賽榜與賽季主榜。'
                   : '盃賽成績僅計入週末盃賽榜（不影響賽季主榜），週一自動結算發獎。'}
               </p>
-
-              <div className="mt-4 flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    dismissCupSettlement();
-                    openLeaderboardModal('cup');
-                  }}
-                  className="flex-1 cursor-pointer rounded-xl border-2 border-[#4A3525] bg-[#FFF3C4] py-2 text-xs font-black text-[#4A3525] shadow-[0_3px_0_#4A3525]"
-                >
-                  查看盃賽榜
-                </button>
-                <button
-                  type="button"
-                  data-testid="cup-settlement-close-btn"
-                  onClick={dismissCupSettlement}
-                  className="flex-1 cursor-pointer rounded-xl border-2 border-[#4A3525] bg-[#F4B942] py-2 text-xs font-black text-[#4A3525] shadow-[0_3px_0_#4A3525]"
-                >
-                  回巷口市集
-                </button>
-              </div>
             </div>
-          </div>
+          </ModalFrame>
         );
       })()}
     </>
