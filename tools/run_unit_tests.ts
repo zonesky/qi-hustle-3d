@@ -16,7 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ASSET_MANIFEST } from '../src/data/assetsManifest';
 import { AUDIO_MANIFEST } from '../src/data/audioManifest';
-import { COSMETIC_ITEMS } from '../src/data/gacha';
+import { COSMETIC_ITEMS, getCosmeticThumbPath } from '../src/data/gacha';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -58,12 +58,24 @@ function verifyAssetIntegrity(): void {
     }
   }
 
+  let verifiedThumbs = 0;
   for (const item of COSMETIC_ITEMS) {
     if (item.assetPath) {
       const rel = item.assetPath.replace(/^\/+/, '');
       const full = path.join(PUBLIC_DIR, rel);
       if (!fs.existsSync(full)) {
         missing.push(`COSMETIC_ITEMS.${item.id}.assetPath -> ${item.assetPath}`);
+      }
+      const thumbPath = getCosmeticThumbPath(item.assetPath);
+      if (thumbPath !== item.assetPath) {
+        const thumbFull = path.join(PUBLIC_DIR, thumbPath.replace(/^\/+/, ''));
+        if (!fs.existsSync(thumbFull)) {
+          missing.push(
+            `COSMETIC_ITEMS.${item.id}.thumb -> ${thumbPath} (run: npm run assets:thumbs)`
+          );
+        } else {
+          verifiedThumbs += 1;
+        }
       }
     }
     if (item.characterAssetPaths) {
@@ -98,7 +110,7 @@ function verifyAssetIntegrity(): void {
     process.exit(1);
   }
   console.log(
-    `✅ Asset integrity check passed (${Object.keys(ASSET_MANIFEST).length} manifest entries + ${COSMETIC_ITEMS.length} cosmetics verified)`
+    `✅ Asset integrity check passed (${Object.keys(ASSET_MANIFEST).length} manifest entries + ${COSMETIC_ITEMS.length} cosmetics + ${verifiedThumbs} thumbs verified)`
   );
 }
 

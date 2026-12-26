@@ -15,6 +15,7 @@ import {
   LORE_CLUES_BY_ID,
   SHOP_RENOVATIONS,
   getDifficultyBandConfig,
+  getCosmeticThumbPath,
   getGachaPoolById,
   getRenovationCost,
 } from '../../data';
@@ -53,12 +54,6 @@ const MODAL_TABS: Array<{ id: ModalTab; label: string; assetKey: string }> = [
 ];
 
 const CHARACTER_IDS = Object.keys(CHARACTER_RIGS);
-
-function getCosmeticThumbPath(assetPath: string): string {
-  return assetPath.startsWith('/assets/cosmetics/')
-    ? assetPath.replace('/assets/cosmetics/', '/assets/cosmetics/thumbs/')
-    : assetPath;
-}
 
 function getItemAcquisitionHint(item: CosmeticItem): string {
   const poolNames: string[] = [];
