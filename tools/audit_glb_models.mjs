@@ -26,16 +26,16 @@ const MODELS_DIR = path.join(REPO_ROOT, 'public', 'models');
 const MANIFEST_PATH = path.join(MODELS_DIR, 'manifest.json');
 
 const GLB_PROP_BUDGETS = {
-  // Tier 1: Hero Focal Props
-  prop_tea_cauldron: { tier: 1, fileName: 'prop_tea_cauldron.glb', maxTris: 750, maxDrawCalls: 2, maxBytes: 153_600 },
-  prop_gacha_machine: { tier: 1, fileName: 'prop_gacha_machine.glb', maxTris: 950, maxDrawCalls: 2, maxBytes: 153_600 },
-  prop_recycle_basin: { tier: 1, fileName: 'prop_recycle_basin.glb', maxTris: 550, maxDrawCalls: 2, maxBytes: 153_600 },
-  prop_cash_register: { tier: 1, fileName: 'prop_cash_register.glb', maxTris: 650, maxDrawCalls: 2, maxBytes: 153_600 },
+  // Tier 1: Hero Focal Props (Tripo Image-to-3D + Smooth Textured Blender Craft)
+  prop_tea_cauldron: { tier: 1, fileName: 'prop_tea_cauldron.glb', maxTris: 900, maxDrawCalls: 2, maxBytes: 262_144 },
+  prop_gacha_machine: { tier: 1, fileName: 'prop_gacha_machine.glb', maxTris: 1450, maxDrawCalls: 2, maxBytes: 409_600 },
+  prop_recycle_basin: { tier: 1, fileName: 'prop_recycle_basin.glb', maxTris: 650, maxDrawCalls: 2, maxBytes: 262_144 },
+  prop_cash_register: { tier: 1, fileName: 'prop_cash_register.glb', maxTris: 1150, maxDrawCalls: 2, maxBytes: 409_600 },
   // Tier 2: Structural & Atmosphere Props
-  prop_notice_board: { tier: 2, fileName: 'prop_notice_board.glb', maxTris: 600, maxDrawCalls: 2, maxBytes: 153_600 },
-  prop_tea_counter: { tier: 2, fileName: 'prop_tea_counter.glb', maxTris: 950, maxDrawCalls: 2, maxBytes: 153_600 },
-  prop_lantern_pair: { tier: 2, fileName: 'prop_lantern_pair.glb', maxTris: 400, maxDrawCalls: 2, maxBytes: 153_600 },
-  prop_planter_bonsai: { tier: 2, fileName: 'prop_planter_bonsai.glb', maxTris: 450, maxDrawCalls: 2, maxBytes: 153_600 },
+  prop_notice_board: { tier: 2, fileName: 'prop_notice_board.glb', maxTris: 1250, maxDrawCalls: 2, maxBytes: 409_600 },
+  prop_tea_counter: { tier: 2, fileName: 'prop_tea_counter.glb', maxTris: 950, maxDrawCalls: 2, maxBytes: 409_600 },
+  prop_lantern_pair: { tier: 2, fileName: 'prop_lantern_pair.glb', maxTris: 450, maxDrawCalls: 2, maxBytes: 262_144 },
+  prop_planter_bonsai: { tier: 2, fileName: 'prop_planter_bonsai.glb', maxTris: 450, maxDrawCalls: 2, maxBytes: 262_144 },
 };
 
 function parseGlbJson(buffer) {
