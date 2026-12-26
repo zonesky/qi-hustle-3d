@@ -7,28 +7,56 @@
       "tris": 620,
       "drawCalls": 2,
       "bytes": 49364,
-      "updatedAt": "2026-12-25T19:53:35.413Z"
+      "updatedAt": "2026-12-26T04:19:26.328Z"
     },
     "prop_gacha_machine": {
       "url": "/models/prop_gacha_machine.glb",
       "tris": 516,
       "drawCalls": 2,
       "bytes": 45420,
-      "updatedAt": "2026-12-25T19:53:35.413Z"
+      "updatedAt": "2026-12-26T04:19:26.329Z"
     },
     "prop_recycle_basin": {
       "url": "/models/prop_recycle_basin.glb",
       "tris": 396,
       "drawCalls": 2,
       "bytes": 31740,
-      "updatedAt": "2026-12-25T19:53:35.413Z"
+      "updatedAt": "2026-12-26T04:19:26.329Z"
     },
     "prop_cash_register": {
       "url": "/models/prop_cash_register.glb",
       "tris": 320,
       "drawCalls": 2,
       "bytes": 27328,
-      "updatedAt": "2026-12-25T19:53:35.414Z"
+      "updatedAt": "2026-12-26T04:19:26.329Z"
+    },
+    "prop_notice_board": {
+      "url": "/models/prop_notice_board.glb",
+      "tris": 508,
+      "drawCalls": 2,
+      "bytes": 43148,
+      "updatedAt": "2026-12-26T04:19:26.329Z"
+    },
+    "prop_tea_counter": {
+      "url": "/models/prop_tea_counter.glb",
+      "tris": 788,
+      "drawCalls": 2,
+      "bytes": 65564,
+      "updatedAt": "2026-12-26T04:19:26.330Z"
+    },
+    "prop_lantern_pair": {
+      "url": "/models/prop_lantern_pair.glb",
+      "tris": 392,
+      "drawCalls": 2,
+      "bytes": 33000,
+      "updatedAt": "2026-12-26T04:19:26.330Z"
+    },
+    "prop_planter_bonsai": {
+      "url": "/models/prop_planter_bonsai.glb",
+      "tris": 364,
+      "drawCalls": 2,
+      "bytes": 31752,
+      "updatedAt": "2026-12-26T04:19:26.330Z"
     }
   }
 }

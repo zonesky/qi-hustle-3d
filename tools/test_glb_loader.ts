@@ -17,8 +17,12 @@ import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { DisposalRegistry } from '../src/scene/core/disposalRegistry';
 import {
+  ALL_GLB_PROP_IDS,
+  ALL_GLB_PROP_MANIFEST,
   TIER1_GLB_PROP_IDS,
   TIER1_GLB_PROP_MANIFEST,
+  TIER2_GLB_PROP_IDS,
+  TIER2_GLB_PROP_MANIFEST,
   resolveMaterialTierForName,
 } from '../src/scene/diorama/glbPropManifest';
 import {
@@ -54,8 +58,11 @@ function makeSampleGlbGroup(): THREE.Group {
 }
 
 async function runTests(): Promise<void> {
-  // 1. Tier 1 manifest budget checks
+  // 1. Tier 1 & Tier 2 manifest budget checks
   assert.equal(TIER1_GLB_PROP_IDS.length, 4, 'Expected exactly 4 Tier 1 hero props');
+  assert.equal(TIER2_GLB_PROP_IDS.length, 4, 'Expected exactly 4 Tier 2 structural/atmosphere props');
+  assert.equal(ALL_GLB_PROP_IDS.length, 8, 'Expected 8 total P2 GLB prop slots');
+
   let totalMaxTris = 0;
   let totalMaxDrawCalls = 0;
   for (const id of TIER1_GLB_PROP_IDS) {
@@ -70,6 +77,23 @@ async function runTests(): Promise<void> {
   assert.ok(totalMaxTris <= 3500, `Combined Tier 1 maxTris (${totalMaxTris}) must fit comfortably in budget`);
   assert.ok(totalMaxDrawCalls <= 8, `Combined Tier 1 maxDrawCalls (${totalMaxDrawCalls}) must be <= 8`);
 
+  let tier2MaxTris = 0;
+  for (const id of TIER2_GLB_PROP_IDS) {
+    const spec = TIER2_GLB_PROP_MANIFEST[id];
+    assert.ok(spec.targetHeight > 0.2 && spec.targetHeight < 3.0, `${id} targetHeight reasonable`);
+    assert.ok(spec.maxDrawCalls <= 2, `${id} maxDrawCalls must be <= 2`);
+    assert.ok(spec.maxBytes <= 153_600, `${id} maxBytes must be <= 150KB`);
+    assert.equal(spec.castShadow, false, `${id} should avoid redundant shadow-pass draw calls`);
+    assert.equal(ALL_GLB_PROP_MANIFEST[id].id, id, `${id} registered in ALL_GLB_PROP_MANIFEST`);
+    tier2MaxTris += spec.maxTris;
+  }
+  assert.ok(tier2MaxTris <= 2600, `Combined Tier 2 single-template maxTris (${tier2MaxTris}) fits budget`);
+  assert.equal(
+    TIER2_GLB_PROP_MANIFEST.prop_tea_counter.targetHeight,
+    0.84,
+    'prop_tea_counter must match STAGE_METRICS.counterTopY (0.84)'
+  );
+
   // 2. Runtime public/models/manifest.json integrity (guarantees HTTP 200 & zero 404s)
   const manifestPath = path.join(REPO_ROOT, 'public', 'models', 'manifest.json');
   assert.ok(fs.existsSync(manifestPath), 'public/models/manifest.json must exist');
@@ -81,7 +105,10 @@ async function runTests(): Promise<void> {
   assert.equal(resolveMaterialTierForName('antique_brass_hoop', 'matteWood'), 'antiqueBrass');
   assert.equal(resolveMaterialTierForName('hinoki_timber', 'antiqueBrass'), 'matteWood');
   assert.equal(resolveMaterialTierForName('glazed_ceramic_pot', 'matteWood'), 'satinCeramic');
+  assert.equal(resolveMaterialTierForName('celadon_bonsai_pot', 'matteWood'), 'satinCeramic');
   assert.equal(resolveMaterialTierForName('washi_paper_slip', 'matteWood'), 'mattePaper');
+  assert.equal(resolveMaterialTierForName('red_lantern_paper', 'matteWood'), 'mattePaper');
+  assert.equal(resolveMaterialTierForName('tea_bush_foliage', 'matteWood'), 'matteFoliage');
   assert.equal(resolveMaterialTierForName('unknown_slot', 'satinWood'), 'satinWood');
 
   // 4. Material calibration + ground/height normalization
@@ -239,13 +266,55 @@ async function runTests(): Promise<void> {
   assert.equal(mountedC, false, 'cancelled mount must abort cleanly after disposeAll()');
   assert.equal(fbC.parent, hostC, 'cancelled mount must not mutate host group');
 
-  // 8. disposeCache releases all cached templates cleanly
+  // 8. InstancedMesh mount (`mountInstancedPropWithFallback`) for Tier 2 bonsai planters
+  const instLoader = new GlbPropLoader({
+    fetchManifest: async () => ({
+      version: 1,
+      props: {
+        prop_planter_bonsai: {
+          url: '/models/prop_planter_bonsai.glb',
+          tris: 12,
+          drawCalls: 1,
+          bytes: 3072,
+        },
+      },
+    }),
+    loadGltfScene: async () => makeSampleGlbGroup(),
+  });
+  const instDisposals = new DisposalRegistry();
+  const hostInst = new THREE.Group();
+  const fbInst = new THREE.Group();
+  fbInst.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial()));
+  hostInst.add(fbInst);
+
+  const mountedInst = await instLoader.mountInstancedPropWithFallback({
+    id: 'prop_planter_bonsai',
+    hostGroup: hostInst,
+    fallbackGroup: fbInst,
+    disposals: instDisposals,
+    instances: Array.from({ length: 8 }, (_, idx) => ({
+      position: new THREE.Vector3(idx * 1.2, 0.08, -4.7),
+      rotationY: idx * 0.7,
+      scale: 0.9 + idx * 0.05,
+    })),
+  }).promise;
+
+  assert.equal(mountedInst, true, 'prop_planter_bonsai instanced mount should succeed');
+  assert.equal(fbInst.parent, null, 'procedural planter fallback removed after instanced swap');
+  const instStats = countObject3DStats(hostInst);
+  assert.equal(instStats.drawCallCount, 1, '8 instances of 1-primitive template = 1 draw call');
+  assert.equal(instStats.triangleCount, 12 * 8, 'instanced triangle count = 12 * 8 = 96');
+  instDisposals.disposeAll();
+
+  // 9. disposeCache releases all cached templates cleanly
   activeLoader.disposeCache();
   slowLoader.disposeCache();
+  instLoader.disposeCache();
   assert.equal(activeLoader.getCachedTemplateCount(), 0, 'cache emptied after disposeCache');
   assert.equal(slowLoader.getCachedTemplateCount(), 0, 'slowLoader cache emptied after disposeCache');
+  assert.equal(instLoader.getCachedTemplateCount(), 0, 'instLoader cache emptied after disposeCache');
 
-  console.log('✅ test_glb_loader.ts passed all 8 P2 GLB pipeline assertions!');
+  console.log('✅ test_glb_loader.ts passed all 9 P2 GLB pipeline assertions (Tier 1 + Tier 2 + InstancedMesh)!');
 }
 
 runTests().catch((err) => {

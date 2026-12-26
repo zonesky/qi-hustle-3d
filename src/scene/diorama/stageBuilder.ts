@@ -237,7 +237,10 @@ export function createStandeeContactShadow(
  * - Miniature glazed terracotta/stoneware planters with hand-painted matte sculpted tea-bush foliage
  * - Merged Contact AO shadow decals & twilight mist falloff dissolving into the evening alley backdrop
  */
-function buildSeamlessHorizonBorder(shopStageGroup: THREE.Group): void {
+function buildSeamlessHorizonBorder(
+  shopStageGroup: THREE.Group,
+  disposals?: DisposalRegistry
+): void {
   // A. Rear-edge atmospheric twilight mist strip on stone floor + low vertical alley veil
   const mistTex = createHorizonMistTexture();
   const floorMistMat = new THREE.MeshBasicMaterial({
@@ -435,6 +438,13 @@ function buildSeamlessHorizonBorder(shopStageGroup: THREE.Group): void {
     planterAoParts.push(aoGeo);
   }
 
+  const planterHostGroup = new THREE.Group();
+  planterHostGroup.name = 'horizon_planter_bonsai_host';
+  const planterFallbackGroup = new THREE.Group();
+  planterFallbackGroup.name = 'horizon_planter_bonsai_fallback';
+  planterHostGroup.add(planterFallbackGroup);
+  shopStageGroup.add(planterHostGroup);
+
   const mergedPotsGeo = mergeAndDisposeGeometries(potParts);
   if (mergedPotsGeo) {
     const potMat = new THREE.MeshStandardMaterial({
@@ -449,7 +459,7 @@ function buildSeamlessHorizonBorder(shopStageGroup: THREE.Group): void {
     // Soft radial Contact AO decals ground every planter cleanly without doubling shadow-pass triangles
     potsMesh.castShadow = false;
     potsMesh.receiveShadow = true;
-    shopStageGroup.add(potsMesh);
+    planterFallbackGroup.add(potsMesh);
   }
 
   const mergedFoliageGeo = mergeAndDisposeGeometries(foliageParts);
@@ -465,8 +475,21 @@ function buildSeamlessHorizonBorder(shopStageGroup: THREE.Group): void {
     foliageMesh.name = 'horizon_planter_foliage_merged';
     foliageMesh.castShadow = false;
     foliageMesh.receiveShadow = true;
-    shopStageGroup.add(foliageMesh);
+    planterFallbackGroup.add(foliageMesh);
   }
+
+  // Tier 2 InstancedMesh GLB swap for all 8 stoneware tea-bonsai planters (2 draw calls total, saves ~1,900 tris)
+  getSharedGlbPropLoader().mountInstancedPropWithFallback({
+    id: 'prop_planter_bonsai',
+    hostGroup: planterHostGroup,
+    fallbackGroup: planterFallbackGroup,
+    instances: planterSpecs.map((spec) => ({
+      position: new THREE.Vector3(spec.x, 0.08, spec.z),
+      rotationY: (spec.seed * 1.15) % (Math.PI * 2),
+      scale: spec.bushScale * 0.92,
+    })),
+    disposals,
+  });
 
   const mergedPlanterAoGeo = mergeAndDisposeGeometries(planterAoParts);
   if (mergedPlanterAoGeo) {
@@ -646,7 +669,7 @@ export function buildEnvironmentStage(
   });
 
   // 2b. Seamless courtyard rear horizon border (stone curb, cedar lane fence, stoneware planters & twilight mist)
-  buildSeamlessHorizonBorder(shopStageGroup);
+  buildSeamlessHorizonBorder(shopStageGroup, disposals);
 
   // 3. Museum-grade 3D Miniature Taiwanese Tea-Shop Storefront Facade (teashop_facade_v3.webp)
   // Replaces primitive geometric walls, flat roof boxes, and canvas-drawn awning stripes.
@@ -684,6 +707,8 @@ export function buildEnvironmentStage(
   const lanternGlowTex = createSoftDustTexture();
   const lanternPoolTex = createLanternPoolTexture();
 
+  const glbLoader = getSharedGlbPropLoader();
+
   for (const lx of [-3.35, 3.35]) {
     const lPivot = new THREE.Group();
     lPivot.position.set(lx, 2.55, -4.55);
@@ -697,8 +722,22 @@ export function buildEnvironmentStage(
       blending: THREE.AdditiveBlending,
     });
     const glowPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.02, 1.02), glowSpriteMat);
+    glowPlane.position.set(0, -0.02, 0.24);
     lPivot.add(glowPlane);
     lanternGlowMeshes.push(glowPlane);
+
+    // Tier 2 physical 3D bamboo-ribbed red paper lantern body swaying with lPivot
+    const lanternBodyHost = new THREE.Group();
+    lanternBodyHost.name = lx < 0 ? 'lantern_body_host_left' : 'lantern_body_host_right';
+    const lanternBodyFallback = new THREE.Group();
+    lanternBodyHost.add(lanternBodyFallback);
+    lPivot.add(lanternBodyHost);
+    glbLoader.mountPropWithFallback({
+      id: 'prop_lantern_pair',
+      hostGroup: lanternBodyHost,
+      fallbackGroup: lanternBodyFallback,
+      disposals,
+    });
 
     const sideLanternLight = new THREE.PointLight(0xffa94d, 1.15, 6.5, 1.8);
     sideLanternLight.position.set(0, 0, 0.35);
@@ -762,11 +801,20 @@ export function buildEnvironmentStage(
     envMapIntensity: MATERIAL_PBR_TIERS.satinWood.envMapIntensity,
   });
 
+  const teaCounterHost = new THREE.Group();
+  teaCounterHost.name = 'tea_counter_prop_host';
+  teaCounterHost.position.set(0, 0, -3.86);
+  const counterFallbackGroup = new THREE.Group();
+  counterFallbackGroup.name = 'tea_counter_procedural_fallback';
+  counterFallbackGroup.position.set(0, 0, 3.86);
+  teaCounterHost.add(counterFallbackGroup);
+  shopStageGroup.add(teaCounterHost);
+
   const counterBase = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.72, 0.84), counterBaseMat);
   counterBase.position.set(0, 0.36, -3.92);
   counterBase.castShadow = true;
   counterBase.receiveShadow = true;
-  shopStageGroup.add(counterBase);
+  counterFallbackGroup.add(counterBase);
 
   loadAssetTexture('tex_shop_counter_wood', (tex) => {
     if (counterBase.userData.__disposed) return;
@@ -795,7 +843,7 @@ export function buildEnvironmentStage(
     counterTop.name = 'counter_top_merged';
     counterTop.castShadow = true;
     counterTop.receiveShadow = true;
-    shopStageGroup.add(counterTop);
+    counterFallbackGroup.add(counterTop);
 
     loadAssetTexture('tex_hinoki_carved_wood', (tex) => {
       if (counterTop.userData.__disposed) return;
@@ -812,7 +860,15 @@ export function buildEnvironmentStage(
 
   const counterLip = new THREE.Mesh(new THREE.BoxGeometry(6.84, 0.045, 0.80), darkTrimMat);
   counterLip.position.set(0, 0.71, -3.83);
-  shopStageGroup.add(counterLip);
+  counterFallbackGroup.add(counterLip);
+
+  // Tier 2 handcrafted hinoki counter GLB (strictly seated at y = 0..0.84, z ≈ -3.86; saves 1 draw call)
+  glbLoader.mountPropWithFallback({
+    id: 'prop_tea_counter',
+    hostGroup: teaCounterHost,
+    fallbackGroup: counterFallbackGroup,
+    disposals,
+  });
 
   // Soft Contact AO shadow grounding the foreground tea counter onto the stone flagstones
   const counterAoGeo = new THREE.PlaneGeometry(7.35, 1.48);
@@ -973,7 +1029,6 @@ export function buildEnvironmentStage(
   );
 
   // 7a. 3D Miniature Tea Alchemy Cauldron beneath primary steam plume (GLB-ready Tier 1 prop)
-  const glbLoader = getSharedGlbPropLoader();
   const teaCauldronGroup = new THREE.Group();
   teaCauldronGroup.name = 'tea_cauldron_prop_host';
   teaCauldronGroup.position.set(0.86, STAGE_METRICS.counterTopY + 0.004, -4.06);
@@ -1024,12 +1079,27 @@ export function buildEnvironmentStage(
   });
   const gachaMachineWorldPos = new THREE.Vector3(3.22, 2.38, -3.50);
 
-  // 7d. 3D Physical Papercraft Race Notice Board ("檢定公告欄") tucked left of Bobo so her head & upper body are 100% clear (V-13)
-  const raceBoardGroup = createPapercraftRaceBoard();
+  // 7d. 3D Physical Race Notice Board ("檢定公告欄") tucked left of Bobo (V-13; GLB-ready Tier 2 prop)
+  const raceBoardGroup = new THREE.Group();
+  raceBoardGroup.name = 'race_board';
+  raceBoardGroup.userData = { interactiveKind: 'race_board' };
   raceBoardGroup.position.set(-4.12, 0.0, -3.38);
   raceBoardGroup.scale.setScalar(0.86);
   raceBoardGroup.rotation.y = 0.34;
+  const raceBoardFallback = createPapercraftRaceBoard();
+  raceBoardGroup.add(raceBoardFallback);
   shopStageGroup.add(raceBoardGroup);
+  glbLoader.mountPropWithFallback({
+    id: 'prop_notice_board',
+    hostGroup: raceBoardGroup,
+    fallbackGroup: raceBoardFallback,
+    disposals,
+    onMounted: (model) => {
+      model.traverse((obj) => {
+        obj.userData = { ...(obj.userData ?? {}), interactiveKind: 'race_board' };
+      });
+    },
+  });
   const raceBoardWorldPos = new THREE.Vector3(-4.12, 2.28, -3.38);
 
   // Warm floating bokeh dust motes

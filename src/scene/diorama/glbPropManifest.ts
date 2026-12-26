@@ -1,10 +1,18 @@
 import { MATERIAL_PBR_TIERS } from './lightingRig';
 
-export type GlbPropId =
+export type Tier1GlbPropId =
   | 'prop_tea_cauldron'
   | 'prop_gacha_machine'
   | 'prop_recycle_basin'
   | 'prop_cash_register';
+
+export type Tier2GlbPropId =
+  | 'prop_notice_board'
+  | 'prop_tea_counter'
+  | 'prop_lantern_pair'
+  | 'prop_planter_bonsai';
+
+export type GlbPropId = Tier1GlbPropId | Tier2GlbPropId;
 
 export type GlbMaterialTierKey = keyof typeof MATERIAL_PBR_TIERS;
 
@@ -52,7 +60,7 @@ export const GLB_MANIFEST_URL = '/models/manifest.json';
  * Combined triangle budget: 750 + 950 + 550 + 650 = 2,900 tris (well within 5,700 tris headroom).
  * Combined draw calls: <= 8 total, replacing existing procedural meshes for <= 0 net draw-call delta.
  */
-export const TIER1_GLB_PROP_MANIFEST: Record<GlbPropId, GlbPropSpec> = {
+export const TIER1_GLB_PROP_MANIFEST: Record<Tier1GlbPropId, GlbPropSpec> = {
   prop_tea_cauldron: {
     id: 'prop_tea_cauldron',
     fileName: 'prop_tea_cauldron.glb',
@@ -115,7 +123,86 @@ export const TIER1_GLB_PROP_MANIFEST: Record<GlbPropId, GlbPropSpec> = {
   },
 };
 
-export const TIER1_GLB_PROP_IDS = Object.keys(TIER1_GLB_PROP_MANIFEST) as GlbPropId[];
+export const TIER1_GLB_PROP_IDS = Object.keys(TIER1_GLB_PROP_MANIFEST) as Tier1GlbPropId[];
+
+/**
+ * Tier 2 P2 Structural & Atmosphere Props Manifest (aligned with `p2_glb_props_plan.md`).
+ * - `prop_notice_board`: replaces procedural race notice board standee (0 net draw-call delta)
+ * - `prop_tea_counter`: replaces 3-draw-call procedural counter (-1 draw call; strict topY = 0.84)
+ * - `prop_lantern_pair`: hanging bamboo-ribbed red paper lantern mounted on left & right eaves
+ * - `prop_planter_bonsai`: InstancedMesh x8 celadon tea-bonsai planter (saves ~1,900 tris vs spheres)
+ */
+export const TIER2_GLB_PROP_MANIFEST: Record<Tier2GlbPropId, GlbPropSpec> = {
+  prop_notice_board: {
+    id: 'prop_notice_board',
+    fileName: 'prop_notice_board.glb',
+    url: '/models/prop_notice_board.glb',
+    displayNameZh: '檢定公告欄',
+    targetHeight: 2.02,
+    yOffset: 0,
+    rotationY: 0,
+    maxTris: 600,
+    maxDrawCalls: 2,
+    maxBytes: 153_600,
+    defaultMaterialTier: 'matteWood',
+    castShadow: false,
+    receiveShadow: true,
+  },
+  prop_tea_counter: {
+    id: 'prop_tea_counter',
+    fileName: 'prop_tea_counter.glb',
+    url: '/models/prop_tea_counter.glb',
+    displayNameZh: '檜木手搖櫃台',
+    targetHeight: 0.84,
+    yOffset: 0,
+    rotationY: 0,
+    maxTris: 950,
+    maxDrawCalls: 2,
+    maxBytes: 153_600,
+    defaultMaterialTier: 'satinWood',
+    castShadow: false,
+    receiveShadow: true,
+  },
+  prop_lantern_pair: {
+    id: 'prop_lantern_pair',
+    fileName: 'prop_lantern_pair.glb',
+    url: '/models/prop_lantern_pair.glb',
+    displayNameZh: '紅紙竹骨燈籠',
+    targetHeight: 0.68,
+    yOffset: -0.38,
+    rotationY: 0,
+    maxTris: 400,
+    maxDrawCalls: 2,
+    maxBytes: 153_600,
+    defaultMaterialTier: 'mattePaper',
+    castShadow: false,
+    receiveShadow: false,
+  },
+  prop_planter_bonsai: {
+    id: 'prop_planter_bonsai',
+    fileName: 'prop_planter_bonsai.glb',
+    url: '/models/prop_planter_bonsai.glb',
+    displayNameZh: '青瓷茶樹盆栽',
+    targetHeight: 1.05,
+    yOffset: 0,
+    rotationY: 0,
+    maxTris: 450,
+    maxDrawCalls: 2,
+    maxBytes: 153_600,
+    defaultMaterialTier: 'satinCeramic',
+    castShadow: false,
+    receiveShadow: true,
+  },
+};
+
+export const TIER2_GLB_PROP_IDS = Object.keys(TIER2_GLB_PROP_MANIFEST) as Tier2GlbPropId[];
+
+export const ALL_GLB_PROP_MANIFEST: Record<GlbPropId, GlbPropSpec> = {
+  ...TIER1_GLB_PROP_MANIFEST,
+  ...TIER2_GLB_PROP_MANIFEST,
+};
+
+export const ALL_GLB_PROP_IDS = Object.keys(ALL_GLB_PROP_MANIFEST) as GlbPropId[];
 
 /**
  * Resolve a material name inside an imported `.glb` to one of our unified matte/satin PBR tiers.
@@ -127,12 +214,12 @@ export function resolveMaterialTierForName(
 ): GlbMaterialTierKey {
   const n = (materialName ?? '').toLowerCase();
   if (!n) return fallback;
-  if (/(brass|bronze|copper|gold|metal|iron|hoop|crank)/.test(n)) return 'antiqueBrass';
-  if (/(ceramic|porcelain|glaze|pot|dome|glass|acrylic|capsule|lacquer)/.test(n)) return 'satinCeramic';
-  if (/(satin_wood|polished_wood|mahogany|red_wood|vermilion_wood)/.test(n)) return 'satinWood';
-  if (/(wood|hinoki|cedar|walnut|timber|plank|crate|frame|tub|basin)/.test(n)) return 'matteWood';
-  if (/(paper|washi|label|slip|card|tag|sign|cloth|fabric|awning)/.test(n)) return 'mattePaper';
-  if (/(foliage|leaf|leaves|plant|bonsai|moss)/.test(n)) return 'matteFoliage';
-  if (/(stone|rock|brick|slate|curb|ember|charcoal)/.test(n)) return 'matteStone';
+  if (/(brass|bronze|copper|gold|metal|iron|hoop|crank|clasp|pin)/.test(n)) return 'antiqueBrass';
+  if (/(ceramic|porcelain|celadon|terracotta|glaze|pot|dome|glass|acrylic|capsule|lacquer)/.test(n)) return 'satinCeramic';
+  if (/(satin_wood|polished_wood|mahogany|red_wood|vermilion_wood|counter_top)/.test(n)) return 'satinWood';
+  if (/(wood|hinoki|cedar|walnut|timber|plank|crate|frame|tub|basin|bamboo|cork|bark|trunk)/.test(n)) return 'matteWood';
+  if (/(paper|washi|lantern|label|slip|card|tag|sign|cloth|fabric|awning|noren|apron|tassel)/.test(n)) return 'mattePaper';
+  if (/(foliage|leaf|leaves|plant|bonsai|moss|tea_bush)/.test(n)) return 'matteFoliage';
+  if (/(stone|rock|pebble|brick|slate|curb|ember|charcoal)/.test(n)) return 'matteStone';
   return fallback;
 }
