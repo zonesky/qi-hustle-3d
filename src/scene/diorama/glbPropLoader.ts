@@ -15,6 +15,70 @@ import {
 /** Minimum warm ink albedo floor (#4A3525 in linear space proxy) to forbid pure #000000. */
 const WARM_INK_FLOOR = new THREE.Color('#4A3525');
 
+/**
+ * Enhances a `.glb` `MeshStandardMaterial` with a lightweight handcrafted miniature clay/wood shader:
+ * - Soft warm golden rim-light along silhouette edges (studio tabletop diorama photography glow)
+ * - Warm tea-brown shadow fill lifting cold neutral grays toward the `#4A3525` ink art bible
+ * - Subtle world-space matte micro-grain eliminating sterile CG plastic flatness
+ */
+export function applyMiniatureCraftShader(mat: THREE.MeshStandardMaterial): void {
+  if (mat.userData?.__miniatureCraftShader) return;
+  mat.userData = { ...(mat.userData ?? {}), __miniatureCraftShader: true };
+
+  const prevKey = mat.customProgramCacheKey?.bind(mat);
+  mat.customProgramCacheKey = () =>
+    `${prevKey ? prevKey() : ''}|miniature_craft_v1`;
+
+  const prevCompile = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    if (prevCompile) {
+      prevCompile(shader, renderer);
+    }
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vCraftWorldPos;`
+      )
+      .replace(
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>
+vec4 craftWp = vec4( transformed, 1.0 );
+#ifdef USE_INSTANCING
+  craftWp = instanceMatrix * craftWp;
+#endif
+craftWp = modelMatrix * craftWp;
+vCraftWorldPos = craftWp.xyz;`
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vCraftWorldPos;
+float craftHash31(vec3 p) {
+  p = fract(p * 0.1031);
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
+}`
+      )
+      .replace(
+        '#include <dithering_fragment>',
+        `// Handcrafted miniature clay/wood finish: warm rim glow + warm tea-brown shadow lift + micro-grain
+vec3 craftViewDir = normalize( vViewPosition );
+float craftNdotV = clamp( dot( normalize( normal ), craftViewDir ), 0.0, 1.0 );
+float craftRim = pow( 1.0 - craftNdotV, 2.75 );
+vec3 craftWarmRim = vec3( 1.0, 0.86, 0.64 ) * ( craftRim * 0.16 );
+float craftLuma = dot( gl_FragColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+float craftShadowMask = smoothstep( 0.32, 0.04, craftLuma );
+vec3 craftWarmShadowLift = vec3( 0.042, 0.024, 0.014 ) * craftShadowMask;
+float craftGrain = ( craftHash31( floor( vCraftWorldPos * 96.0 ) ) - 0.5 ) * 0.022;
+gl_FragColor.rgb = max( vec3( 0.0 ), gl_FragColor.rgb + craftWarmRim + craftWarmShadowLift + craftGrain );
+#include <dithering_fragment>`
+      );
+  };
+}
+
 export interface GlbNormalizationReport {
   scale: number;
   boundsSize: THREE.Vector3;
@@ -125,6 +189,7 @@ export function calibrateGlbMaterials(root: THREE.Object3D, spec: GlbPropSpec): 
             std.color.copy(WARM_INK_FLOOR);
           }
         }
+        applyMiniatureCraftShader(std);
         std.needsUpdate = true;
       }
     }

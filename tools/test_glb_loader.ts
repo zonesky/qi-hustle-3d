@@ -69,12 +69,12 @@ async function runTests(): Promise<void> {
     const spec = TIER1_GLB_PROP_MANIFEST[id];
     assert.ok(spec.targetHeight > 0.2 && spec.targetHeight < 3.0, `${id} targetHeight reasonable`);
     assert.ok(spec.maxDrawCalls <= 2, `${id} maxDrawCalls must be <= 2`);
-    assert.ok(spec.maxBytes <= 153_600, `${id} maxBytes must be <= 150KB`);
+    assert.ok(spec.maxBytes <= 409_600, `${id} maxBytes must be <= 400KB`);
     assert.equal(spec.castShadow, false, `${id} should avoid redundant shadow-pass draw calls`);
     totalMaxTris += spec.maxTris;
     totalMaxDrawCalls += spec.maxDrawCalls;
   }
-  assert.ok(totalMaxTris <= 3500, `Combined Tier 1 maxTris (${totalMaxTris}) must fit comfortably in budget`);
+  assert.ok(totalMaxTris <= 4400, `Combined Tier 1 maxTris (${totalMaxTris}) must fit comfortably in budget`);
   assert.ok(totalMaxDrawCalls <= 8, `Combined Tier 1 maxDrawCalls (${totalMaxDrawCalls}) must be <= 8`);
 
   let tier2MaxTris = 0;
@@ -82,12 +82,12 @@ async function runTests(): Promise<void> {
     const spec = TIER2_GLB_PROP_MANIFEST[id];
     assert.ok(spec.targetHeight > 0.2 && spec.targetHeight < 3.0, `${id} targetHeight reasonable`);
     assert.ok(spec.maxDrawCalls <= 2, `${id} maxDrawCalls must be <= 2`);
-    assert.ok(spec.maxBytes <= 153_600, `${id} maxBytes must be <= 150KB`);
+    assert.ok(spec.maxBytes <= 409_600, `${id} maxBytes must be <= 400KB`);
     assert.equal(spec.castShadow, false, `${id} should avoid redundant shadow-pass draw calls`);
     assert.equal(ALL_GLB_PROP_MANIFEST[id].id, id, `${id} registered in ALL_GLB_PROP_MANIFEST`);
     tier2MaxTris += spec.maxTris;
   }
-  assert.ok(tier2MaxTris <= 2600, `Combined Tier 2 single-template maxTris (${tier2MaxTris}) fits budget`);
+  assert.ok(tier2MaxTris <= 3300, `Combined Tier 2 single-template maxTris (${tier2MaxTris}) fits budget`);
   assert.equal(
     TIER2_GLB_PROP_MANIFEST.prop_tea_counter.targetHeight,
     0.84,

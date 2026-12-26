@@ -4,6 +4,8 @@ import {
   EffectComposer,
   EffectPass,
   RenderPass,
+  SMAAEffect,
+  SMAAPreset,
   ToneMappingEffect,
   ToneMappingMode,
   VignetteEffect,
@@ -182,9 +184,11 @@ export class DioramaPostFx implements DisposableResource {
 
   private buildComposer(): void {
     const isHigh = this.options.quality === 'high';
+    const caps = this.renderer.capabilities;
+    const msaaSamples = caps.isWebGL2 ? Math.min(4, caps.maxSamples || 4) : 0;
     const composer = new EffectComposer(this.renderer, {
       frameBufferType: THREE.HalfFloatType,
-      multisampling: 0,
+      multisampling: msaaSamples,
     });
 
     const renderPass = new RenderPass(this.scene, this.camera);
@@ -204,7 +208,13 @@ export class DioramaPostFx implements DisposableResource {
       darkness: THREE.MathUtils.clamp(this.options.vignetteDarkness, 0, 0.65),
     });
 
-    const effects: Array<BloomEffect | VignetteEffect | ToneMappingEffect> = [bloom, vignette];
+    const effects: Array<BloomEffect | VignetteEffect | ToneMappingEffect | SMAAEffect> = [
+      bloom,
+      vignette,
+    ];
+    if (msaaSamples === 0) {
+      effects.push(new SMAAEffect({ preset: isHigh ? SMAAPreset.HIGH : SMAAPreset.MEDIUM }));
+    }
     if (this.options.toneMapping) {
       effects.push(
         new ToneMappingEffect({
