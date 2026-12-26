@@ -66,9 +66,9 @@ import {
   DioramaVfxManager,
   type OrderDeliveryFlightLaunchOptions,
 } from './diorama/vfxAndAnimation';
-import {
+import type {
+  GachaTheaterCallbacks,
   GachaTheaterController,
-  type GachaTheaterCallbacks,
 } from './gachaTheater/GachaTheaterController';
 import type { GachaTheaterPlan } from './gachaTheater/director';
 
@@ -154,6 +154,10 @@ export class DioramaGameController {
   private unsubscribeAudioSettings: (() => void) | null = null;
   private simElapsed = 0;
   private gachaTheater: GachaTheaterController | null = null;
+  private gachaTheaterActive = false;
+  private gachaTheaterLoadToken = 0;
+  private pendingGachaCrank = false;
+  private pendingGachaSkip = false;
 
   private rows = 6;
   private cols = 6;
@@ -1063,6 +1067,9 @@ export class DioramaGameController {
     this.gameFeel.reset();
     this.endGachaTheater();
 
+    this.gachaTheaterActive = true;
+    const loadToken = ++this.gachaTheaterLoadToken;
+
     const el = this.renderer?.domElement;
     if (el) {
       this.dragController.detach(el);
@@ -1072,8 +1079,27 @@ export class DioramaGameController {
       window.addEventListener('pointercancel', this.onTheaterPointerUp);
     }
 
-    this.gachaTheater = new GachaTheaterController(this.container, plan, callbacks, options);
-    this.gachaTheater.resize(this.container.clientWidth, this.container.clientHeight);
+    void import('./gachaTheater/GachaTheaterController')
+      .then(({ GachaTheaterController: TheaterCtor }) => {
+        if (this.disposed || loadToken !== this.gachaTheaterLoadToken) return;
+        const theater = new TheaterCtor(this.container, plan, callbacks, options);
+        theater.resize(this.container.clientWidth, this.container.clientHeight);
+        this.gachaTheater = theater;
+        if (this.pendingGachaSkip) {
+          this.pendingGachaSkip = false;
+          this.pendingGachaCrank = false;
+          theater.skip();
+        } else if (this.pendingGachaCrank) {
+          this.pendingGachaCrank = false;
+          theater.triggerCrank();
+        }
+      })
+      .catch((err) => {
+        console.error('[DioramaGameController] Failed to load GachaTheaterController:', err);
+        if (loadToken === this.gachaTheaterLoadToken) {
+          this.endGachaTheater();
+        }
+      });
   }
 
   public beginGachaPull(clientY = 0): void {
@@ -1089,11 +1115,19 @@ export class DioramaGameController {
   }
 
   public triggerGachaCrank(): void {
-    this.gachaTheater?.triggerCrank();
+    if (this.gachaTheater) {
+      this.gachaTheater.triggerCrank();
+    } else if (this.gachaTheaterActive) {
+      this.pendingGachaCrank = true;
+    }
   }
 
   public skipGachaTheater(): void {
-    this.gachaTheater?.skip();
+    if (this.gachaTheater) {
+      this.gachaTheater.skip();
+    } else if (this.gachaTheaterActive) {
+      this.pendingGachaSkip = true;
+    }
   }
 
   public focusGachaShowcaseSlot(index: number | null): void {
@@ -1101,17 +1135,22 @@ export class DioramaGameController {
   }
 
   public isGachaTheaterActive(): boolean {
-    return this.gachaTheater !== null;
+    return this.gachaTheaterActive || this.gachaTheater !== null;
   }
 
   public endGachaTheater(): void {
+    this.gachaTheaterLoadToken += 1;
+    this.pendingGachaCrank = false;
+    this.pendingGachaSkip = false;
+    const wasActive = this.gachaTheaterActive || this.gachaTheater !== null;
+    this.gachaTheaterActive = false;
     const el = this.renderer?.domElement;
     if (el) {
       el.removeEventListener('pointerdown', this.onTheaterPointerDown);
       window.removeEventListener('pointermove', this.onTheaterPointerMove);
       window.removeEventListener('pointerup', this.onTheaterPointerUp);
       window.removeEventListener('pointercancel', this.onTheaterPointerUp);
-      if (this.gachaTheater) {
+      if (wasActive) {
         this.dragController.attach(el);
       }
     }
