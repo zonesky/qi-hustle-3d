@@ -1126,6 +1126,10 @@ export function createQuarksVfxBank(scene: THREE.Scene): QuarksVfxBank {
       for (const m of burstMaterials) {
         m.dispose();
       }
+      for (const batch of batchedRenderer.batches) {
+        batch.dispose();
+      }
+      batchedRenderer.batches.length = 0;
       glowTex.dispose();
       scene.remove(batchedRenderer);
     },

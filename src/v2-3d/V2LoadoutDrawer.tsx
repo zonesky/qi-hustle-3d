@@ -16,6 +16,7 @@ import {
   type StageId,
 } from '../engine-v2';
 import { getAssetEntry } from '../data';
+import { PaperDollPreview } from '../ui/cosmetics/PaperDollPreview';
 import { ModalFrame, PaperButton, StampBadge } from '../ui/kit';
 import type { V2LayoutMode } from './v2CameraFraming';
 import {
@@ -33,6 +34,8 @@ export interface V2LoadoutDrawerProps {
   currentLoadout: LoadoutSelection;
   onToggleDevUnlockAll: (enabled: boolean) => void;
   onConfirmStart: (loadout: LoadoutSelection) => void;
+  onOpenGacha?: () => void;
+  onOpenWardrobe?: () => void;
 }
 
 const SLOT_BADGE_TONE = {
@@ -49,6 +52,8 @@ export function V2LoadoutDrawer({
   currentLoadout,
   onToggleDevUnlockAll,
   onConfirmStart,
+  onOpenGacha,
+  onOpenWardrobe,
 }: V2LoadoutDrawerProps) {
   const [stageId, setStageId] = useState<StageId>(currentLoadout.stageId);
   const [captainId, setCaptainId] = useState<CaptainId>(currentLoadout.captainId);
@@ -131,16 +136,50 @@ export function V2LoadoutDrawer({
       closeButtonTestId="v2-loadout-close"
       bodyClassName={isCompactLandscape ? '!p-2.5' : '!p-3.5'}
       headerAccessory={
-        <button
-          type="button"
-          data-v2-action="toggle-dev-unlock"
-          onClick={() => onToggleDevUnlockAll(!progress.devUnlockAll)}
-          className={`v2-pill-btn !min-h-[44px] !px-2.5 !text-[12px] ${
-            progress.devUnlockAll ? 'v2-pill-btn-active' : ''
-          }`}
-        >
-          {progress.devUnlockAll ? '全解鎖測評：開' : '全解鎖測評：關'}
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {onOpenGacha && (
+            <button
+              type="button"
+              data-v2-action="loadout-open-gacha"
+              onClick={onOpenGacha}
+              className={`v2-pill-btn relative !min-h-[44px] !min-w-[44px] gap-1 !px-2.5 !text-[12px] ${
+                progress.gacha.tickets > 0 ? 'v2-pill-btn-active' : ''
+              }`}
+            >
+              <img
+                src={getAssetEntry('prop_gacha_machine').path}
+                alt=""
+                className="h-4 w-4 object-contain"
+              />
+              <span className="v2-num">扭蛋({progress.gacha.tickets})</span>
+            </button>
+          )}
+          {onOpenWardrobe && (
+            <button
+              type="button"
+              data-v2-action="loadout-open-wardrobe"
+              onClick={() => onOpenWardrobe()}
+              className="v2-pill-btn !min-h-[44px] !min-w-[44px] gap-1 !px-2.5 !text-[12px]"
+            >
+              <img
+                src={getAssetEntry('ui_btn_wardrobe').path}
+                alt=""
+                className="h-4 w-4 object-contain"
+              />
+              <span>衣櫃</span>
+            </button>
+          )}
+          <button
+            type="button"
+            data-v2-action="toggle-dev-unlock"
+            onClick={() => onToggleDevUnlockAll(!progress.devUnlockAll)}
+            className={`v2-pill-btn !min-h-[44px] !min-w-[44px] !px-2.5 !text-[12px] ${
+              progress.devUnlockAll ? 'v2-pill-btn-active' : ''
+            }`}
+          >
+            {progress.devUnlockAll ? '測評：開' : '測評：關'}
+          </button>
+        </div>
       }
       footer={
         <div className="flex w-full items-center justify-between gap-2">
@@ -230,7 +269,7 @@ export function V2LoadoutDrawer({
                 const prof = CAPTAIN_PROFILES[cid];
                 const unlocked = isCaptainUnlocked(progress, cid);
                 const active = cid === captainId;
-                const portrait = getAssetEntry(prof.portraitAssetKey);
+                const charEquipped = progress.wardrobe.loadouts[cid]?.equipped ?? {};
                 return (
                   <button
                     key={cid}
@@ -246,10 +285,13 @@ export function V2LoadoutDrawer({
                         : 'cursor-not-allowed border-[#4A3525]/25 bg-[#e6dac8] text-[#8a7562] opacity-60'
                     }`}
                   >
-                    <img
-                      src={portrait.path}
-                      alt={prof.shortName}
-                      className="h-7 w-7 rounded-md object-contain"
+                    <PaperDollPreview
+                      charId={cid}
+                      equipped={charEquipped}
+                      sizeClassName="h-9 w-9 !border-0 !shadow-none !rounded-md"
+                      hideNameTag
+                      compact
+                      testId={`loadout-captain-avatar-${cid}`}
                     />
                     <span className="leading-none">{prof.shortName}</span>
                   </button>
@@ -273,7 +315,7 @@ export function V2LoadoutDrawer({
                 const unlocked = isCaptainUnlocked(progress, aid);
                 const sameAsCaptain = aid === captainId;
                 const active = aid === assistantId;
-                const portrait = getAssetEntry(skill.portraitAssetKey);
+                const charEquipped = progress.wardrobe.loadouts[aid]?.equipped ?? {};
                 return (
                   <button
                     key={aid}
@@ -291,10 +333,13 @@ export function V2LoadoutDrawer({
                         : 'cursor-not-allowed border-[#4A3525]/25 bg-[#e6dac8] text-[#8a7562] opacity-60'
                     }`}
                   >
-                    <img
-                      src={portrait.path}
-                      alt={skill.name}
-                      className="h-6 w-6 rounded-md object-contain"
+                    <PaperDollPreview
+                      charId={aid}
+                      equipped={charEquipped}
+                      sizeClassName="h-8 w-8 !border-0 !shadow-none !rounded-md"
+                      hideNameTag
+                      compact
+                      testId={`loadout-assistant-avatar-${aid}`}
                     />
                     <span className="leading-none">
                       {sameAsCaptain ? '已任隊長' : skill.name}

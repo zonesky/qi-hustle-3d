@@ -686,7 +686,7 @@ runTest('10. 軟鎖保底、高階杯免疫天降連消與同 seed 確定性回�
 // ---------------------------------------------------------------------------
 // 11. 輕量 versioned localStorage 進度持久化（可注入 StorageLike、零瀏覽器相依）
 // ---------------------------------------------------------------------------
-runTest('11. v2ProgressStore 序列化、損毀回退與逐關解鎖（零 Phase 2B-2 欄位）', () => {
+runTest('11. v2ProgressStore 序列化、損毀回退與逐關解鎖（Phase 2B-2 schema v2）', () => {
   const mem = new Map<string, string>();
   const mockStorage: StorageLike = {
     getItem: (k) => mem.get(k) ?? null,
@@ -700,26 +700,24 @@ runTest('11. v2ProgressStore 序列化、損毀回退與逐關解鎖（零 Phase
 
   // 空儲存回傳預設：僅解鎖關1、波波＋丹尼、6 件初始法寶
   const init = loadV2Progress(mockStorage);
-  assert.equal(init.schemaVersion, 1);
+  assert.equal(init.schemaVersion, 2);
   assert.equal(isStageUnlocked(init, 'stage_1_order'), true);
   assert.equal(isStageUnlocked(init, 'stage_2_ice'), false);
   assert.equal(isCaptainUnlocked(init, 'ahong'), false);
   assert.equal(isJokerUnlocked(init, 'joker_dandan_cheercup'), false);
 
-  // 首通第 1 關解鎖阿宏、旦旦打氣仙奶與第 2 關
+  // 首通第 1 關解鎖阿宏、旦旦打氣仙奶、第 2 關與首通 10 碎（自動合成 1 張機緣券）
   const res = recordStageVictory(init, 'stage_1_order', 2600, 1, mockStorage);
   assert.equal(res.newlyUnlockedCaptain, 'ahong');
   assert.deepEqual(res.newlyUnlockedJokers, ['joker_dandan_cheercup']);
   assert.equal(res.starsEarned, 3);
+  assert.equal(res.progress.gacha.tickets, 1);
 
   const reloaded = loadV2Progress(mockStorage);
   assert.equal(isStageUnlocked(reloaded, 'stage_2_ice'), true);
   assert.equal(isCaptainUnlocked(reloaded, 'ahong'), true);
   assert.equal(isJokerUnlocked(reloaded, 'joker_dandan_cheercup'), true);
-
-  // 驗證儲存內容不含任何 Phase 2B-2 抽獎券／碎片／時裝欄位
-  const rawSaved = mem.get(V2_PROGRESS_STORAGE_KEY) ?? '';
-  assert.ok(!rawSaved.includes('ticket') && !rawSaved.includes('shard') && !rawSaved.includes('cosmetic'));
+  assert.equal(reloaded.gacha.tickets, 1);
 
   // 寫入損毀 JSON 或錯誤版本時安全回退預設
   mockStorage.setItem(V2_PROGRESS_STORAGE_KEY, '{broken_json');

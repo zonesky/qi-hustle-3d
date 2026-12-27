@@ -137,6 +137,7 @@ export class GachaTheaterController {
   private showcaseElapsed = 0;
   private lastAnchorEmitKey = '';
   private preloadedImages: HTMLImageElement[] = [];
+  private pendingTimers = new Set<number>();
 
   private phase: GachaTheaterPhase = 'idle';
   private elapsed = 0;
@@ -1280,7 +1281,7 @@ export class GachaTheaterController {
         if (isDirectSsr && pulse.isGold) {
           this.lightningGroup.position.set(0, -0.1, -3.2);
           this.lightningGroup.visible = true;
-          window.setTimeout(() => {
+          this.scheduleTimer(() => {
             if (!this.disposed && this.phase === 'fountain') {
               this.lightningGroup.visible = false;
             }
@@ -1745,6 +1746,24 @@ export class GachaTheaterController {
     }
   }
 
+  private scheduleTimer(fn: () => void, ms: number): void {
+    if (this.disposed || typeof window === 'undefined') return;
+    const id = window.setTimeout(() => {
+      this.pendingTimers.delete(id);
+      if (!this.disposed) fn();
+    }, ms);
+    this.pendingTimers.add(id);
+  }
+
+  private clearPendingTimers(): void {
+    if (typeof window !== 'undefined') {
+      for (const id of this.pendingTimers) {
+        window.clearTimeout(id);
+      }
+    }
+    this.pendingTimers.clear();
+  }
+
   public skip(): void {
     if (this.disposed) return;
     this.launched = true;
@@ -1752,6 +1771,7 @@ export class GachaTheaterController {
     this.autoWindupActive = false;
     this.hitstopRemaining = 0;
     this.shakeIntensity = 0;
+    this.clearPendingTimers();
     this.container.classList.remove('gacha-impact-negative');
     this.container.style.cursor = '';
     gachaSfx.stopAll();
@@ -1976,18 +1996,23 @@ export class GachaTheaterController {
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.clearPendingTimers();
     this.container.classList.remove('gacha-impact-negative');
     this.container.style.cursor = '';
 
     this.timeline?.kill();
     this.timeline = null;
 
+    gachaSfx.stopAll();
     gachaSfx.endTheater();
     this.quarksVfx.dispose();
     this.postFx?.dispose();
     this.postFx = null;
 
     disposeObject3D(this.scene);
+    this.orbRuntimes = [];
+    this.showcaseRuntimes = [];
+    this.pondShockRings = [];
     this.preloadedImages = [];
   }
 }

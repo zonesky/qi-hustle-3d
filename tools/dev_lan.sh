@@ -122,9 +122,10 @@ if [[ "$RUN_TESTS" -eq 1 ]]; then
 
   echo ""
   echo "============================================================"
-  echo "🧪 Step 4/4: Playwright V2 主線（桌機 / 手機直屏 / 手機橫屏）自動化驗收"
+  echo "🧪 Step 4/4: Playwright V2 主線＋Phase 2B-2 扭蛋衣櫃（桌機 / 手機直屏 / 手機橫屏）自動化驗收"
   echo "============================================================"
   npx tsx tools/test_v2_3d_gate1b.ts
+  npx tsx tools/test_v2_phase2b2_e2e.ts
   echo "✅ 所有自動化測試皆通過！"
   echo ""
 

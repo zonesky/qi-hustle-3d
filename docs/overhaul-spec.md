@@ -1,9 +1,9 @@
 # 核心玩法大修決策規格書（Overhaul Specification）
 
-- **產出日期**：2026-12-27（2026-12-28 補齊 Phase 2B-1 戰鬥構築與首章 5 關規格定案）
+- **產出日期**：2026-12-27（2026-12-28 補齊 Phase 2B-1 與 Phase 2B-2 封板定案規格）
 - **適用專案**：`qi-hustle-3d`（全螢幕 2.5D 微縮模型箱修仙茶舖遊戲）
 - **對照來源**：[`docs/playtest-review.md`](./playtest-review.md)、[`docs/feel-ui-audit.md`](./feel-ui-audit.md)、[`docs/ARCHITECTURE.md`](./ARCHITECTURE.md)
-- **審計狀態**：Phase 1（Gate 1A / 1B）與 Phase 2A（舊殼拆除與主入口切換，`phase-2a-pass`）已封板；Phase 2B-1 四大核心設計決策已收斂定案。
+- **審計狀態**：Phase 1（Gate 1A / 1B）、Phase 2A（`phase-2a-pass`）、Phase 2B-1（`phase-2b-1-pass`）與 Phase 2B-2（`phase-2b-2-pass`）皆已全數驗收封板。
 - **用途**：作為後續 `/plan` 拆解 **Phase 2B-1**（戰鬥構築／5 隊長與副手／3 法寶木架／首章 5 關）與 **Phase 2B-2**（抽獎券碎片／3D 扭蛋機／時裝衣櫃）工程工單的唯一產品與系統設計依據。
 
 ---
@@ -138,7 +138,7 @@
 以下追蹤 Phase 2 分期（Phase 2A → Phase 2B-1 → Phase 2B-2）的前置狀態與長期紅線：
 
 1. **[✅ 已於第 7 節定案｜Phase 2B-1] 乘區天花板護欄**：已拍板「三池分槽（`BaseAdd × BoardMult × BuildMult`）＋ `chainMult` 邊際遞減封頂 `2.20×` ＋ `BuildMult` `> 2.5×` 溢出折半／硬頂 `3.5×`」，詳細規格見下方第 7.1 節。
-2. **[⏳ 延至 Phase 2B-2] 抽獎券、碎片經濟、3D 扭蛋機與時裝衣櫃**：本輪（Phase 2B-1）**明確不實作**抽獎券、碎片、3D 扭蛋機抽獎流程與紙娃娃時裝衣櫃，留待 Phase 2B-2 獨立定案與實裝。
+2. **[✅ 已於第 8 節定案封板｜Phase 2B-2] 抽獎券、碎片經濟、3D 扭蛋機與時裝衣櫃**：已於 `phase-2b-2-pass` 完整落地並通過三視口實機與零 WebGL 洩漏驗收，詳細規格見下方第 8 節。
 3. **[✅ 已於 Phase 2A 完成] 舊系統退場與測試遷移**：已於 `phase-2a-pass` 完成舊 `src/engine/*`、封存 Modal 與舊測試退場，並確立 `src/engine-v2/*` 單一核心與三視口 E2E 門檻。
 4. **[長期產品紅線記錄] 未來若新增扭蛋角色**：本次大修鎖死扭蛋純抽外觀時裝；若未來版本計畫引入扭蛋新角色，必須先行評估是否分拆「公平競技榜」與「養成休閒榜」，避免破壞核心競技公平性。
 
@@ -230,3 +230,37 @@ totalBlastScore = round((normalizedRawScore + BaseAdd) × BoardMult × effective
 1. **無頭單元測試（`npm run test:unit`）**：覆蓋三池公式與 `2.20× / 3.50×` 軟硬上限、5 隊長形狀與米米保溫留底重力行為、5 副手技確定性與不可與隊長同人約束、第 2 關碎冰 1 層裂冰／2 連環瞬破規則、第 4 關浮空炮台重力繞行、第 2 回合末三軸 3 選 1 確定性與 `localStorage` 序列化。
 2. **數值模擬健康紅線（擴充 `npm run sim:v2`）**：涵蓋 5 關 × 5 隊長 × 多組法寶配裝，驗證空裝 vs 頂配總得分差距 **`<= 3.5 倍`**、5 隊長強度差 **`<= ±15%`**、天降佔比維持 **`15%～30%`**（極端 `<= 45%`）。
 3. **3D 多視口實機與 E2E（`npm run test:e2e`）**：桌機 `1280×720`、手機直屏 `390×844`、手機橫屏 `844×390` 下，備戰抽屜、3D 法寶木架並行快閃、副手技按鈕與中段 3 選 1 浮動紙條皆零遮擋（交集 `0px²`），單回合極端連環＋法寶並行快閃總演出嚴守 **`<= 3.5 秒`**，且零新增任何 3D／貼圖資產。
+
+---
+
+## 8. Phase 2B-2 規格定案（抽獎券碎片經濟、3D 扭蛋劇場與時裝衣櫃閉環 — `phase-2b-2-pass`）
+
+- **範圍與工程紅線**：
+  - **100% 純外觀零戰鬥數值**：扭蛋產出、時裝衣櫃與套裝稱號完全不含加分、倍率、回合或格數加成，嚴格不觸碰 `src/engine-v2/blast.ts`；穿戴任意滿槽外觀前後，同種子盤面預估分與實得分 100% 一致。
+  - **零新增 3D／貼圖資產**：完整複用 `src/scene/gachaTheater/*`、`src/data/gacha.ts`、`src/data/gachaPools.ts`、`src/ui/cosmetics/PaperDollPreview.tsx`、`src/scene/builders/dieCutStandeeBuilder.ts` 與 `src/ui/kit/` 手作元件。
+
+### 8.1 抽獎券碎片經濟與首章掉落表（3 分鐘首次抽獎閉環）
+- **自動合券規則**：**`10 枚抽獎券碎片 = 1 張機緣券`**，滿 10 碎自動合成 1 券、餘數保留為碎片；單局結算採單局冪等鎖防 React StrictMode 重複發碎。
+- **惜敗進度保底條件**：結算為 `DEFEAT` 時須達 `score >= targetScore × 50%` 且至少主動出餐 `2` 回合，避免開局秒投降洗碎片。
+
+| 關卡 | 首通獎勵（一次性） | 重刷過關（1★ / 2★ / 3★） | 惜敗保底（`>= 50%` 且 `>= 2` 回） |
+| --- | --- | --- | --- |
+| **第 1 關（5×5 訂單）** | **`10` 碎（立刻 1 抽）** | `3 / 4 / 5` 碎 | `2` 碎 |
+| **第 2 關（5×5 碎冰）** | **`12` 碎** | `4 / 5 / 6` 碎 | `2` 碎 |
+| **第 3 關（6×6 大盤）** | **`15` 碎** | `5 / 6 / 7` 碎 | `3` 碎 |
+| **第 4 關（6×6 浮空）** | **`18` 碎** | `6 / 7 / 8` 碎 | `3` 碎 |
+| **第 5 關（6×6 Boss）** | **`25` 碎** | `7 / 9 / 10` 碎 | `4` 碎 |
+
+### 8.2 單一 26 件合輯台、保底數學與重複折返（`src/engine-v2/gachaEconomy.ts`）
+- **單一「機緣販賣機」26 件合輯台**：合併常駐 24 件＋夜市限定 2 件 SSR（`mount_dandan_gold_scooter`、`pet_mimi_drunk_slime`），無真實星期 LiveOps 牆；抽中 SSR 時啟用 **SSR 優先抽出未擁有**保護。
+- **基礎機率與保底（純無頭確定性 PRNG）**：
+  - 基礎機率：`SSR 3%` ／ `SR 15%` ／ `R 32%` ／ `N 50%`（單抽 `1` 券、十連 `10` 券，共用保底計數）。
+  - **SR+ 保底**：每第 **`10` 抽**硬保底必出 SR 以上。
+  - **SSR 軟＋硬保底**：第 **`14` 抽**起每抽 SSR 機率 **`+12%`**（14→19 抽依序 15%～75%），第 **`20` 抽**硬保底 `100%` 必出 SSR 並觸發天雷破殼反轉演出。
+- **重複時裝折返碎片**：`N: +2` ／ `R: +4` ／ `SR: +6` ／ **`SSR: +10`（100% 返還 1 張新券）**，折返後即時自動合券。
+- **先落盤後演出**：按下單抽／十連立即原子扣券、入庫、返碎、推進保底並寫入 `localStorage`，再啟動 3D 劇場演出，中途略過或重整絕不掉券。
+
+### 8.3 單一 `WebGLRenderer` 劇場宿主、三視口入口與衣櫃立牌同步
+- **單一 WebGLRenderer 複用與零洩漏**：`V2DioramaController` 透過 `openGachaTheater` / `closeGachaTheater` 將 `GachaTheaterController` 直接掛載於既有單一 `THREE.WebGLRenderer`（零第二 WebGL Context）；補齊 `three.quarks` `BatchedRenderer.batches` 釋放與閃電計時器清零，退出時完整還原 `renderTarget`、`scissorTest`、`viewport`、`clearColor`、`toneMapping`、`toneMappingExposure` 與 `DioramaPostFx`（連續 6 次進出實測 `geo Δ0`、`webglcontextlost = 0`）。
+- **桌機互動與三視口全通道**：桌機開啟右迴廊 `gachaMachineGroup` 暖金懸停與 Raycaster 點擊（動畫中、拖曳中、中段 3 選 1 待選與彈窗開啟期間完全鎖定）；直屏 `390×844` 與短高橫屏 `844×390` 隱藏茶舖立面，透過結算卡「去轉 3D 扭蛋」、緊湊 HUD 與備戰抽屜直達扭蛋與衣櫃；進入扭蛋介面與 3D 劇場期間自動隱藏 `.v2-hud-layer`，全 Modal 按鈕達 `>= 44×44px`、字級 `>= 12px`。
+- **存檔 `v1 → v2` 平滑遷移與衣櫃即時同步**：`v2ProgressStore.ts` 維持 key `qi_hustle_v2_progress_v1` 並升級 `schemaVersion: 2`，無損保留 Phase 2B-1 紀錄且一次性追溯補發已通關關卡首通碎片；`V2WardrobeModal` 支援 5 角色、8 槽位、未擁有試穿隔離與 `844×390` 雙欄防裁切，確認換裝後即時透過 `syncCosmeticLoadouts` 同步桌機 3D 櫃台立牌、HUD 隊長頭像與備戰抽屜迷你頭像（`PaperDollPreview compact`）。

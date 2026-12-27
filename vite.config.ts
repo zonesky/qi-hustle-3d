@@ -32,7 +32,7 @@ export default defineConfig({
             },
             {
               name: 'vendor-quarks',
-              test: /[\\/]node_modules[\\/]three\.quarks[\\/]/,
+              test: /[\\/]node_modules[\\/](three\.quarks|quarks\.core)[\\/]/,
               priority: 30,
             },
             {
