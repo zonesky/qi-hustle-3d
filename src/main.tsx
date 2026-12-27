@@ -7,13 +7,22 @@ const GrayboxApp = lazy(() =>
   import('./v2-graybox/GrayboxApp').then((m) => ({ default: m.GrayboxApp })),
 );
 
-const isV2Graybox =
-  typeof window !== 'undefined' &&
-  new URLSearchParams(window.location.search).get('mode') === 'v2-graybox';
+const V2DioramaApp = lazy(() =>
+  import('./v2-3d/V2DioramaApp').then((m) => ({ default: m.V2DioramaApp })),
+);
+
+const modeParam =
+  typeof window !== 'undefined'
+    ? new URLSearchParams(window.location.search).get('mode')
+    : null;
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {isV2Graybox ? (
+    {modeParam === 'v2' ? (
+      <Suspense fallback={<div className="p-4 text-sm text-[#4A3525]">載入 3D 茶舖棋盤中...</div>}>
+        <V2DioramaApp />
+      </Suspense>
+    ) : modeParam === 'v2-graybox' ? (
       <Suspense fallback={<div>Loading Gate 1A Graybox...</div>}>
         <GrayboxApp />
       </Suspense>

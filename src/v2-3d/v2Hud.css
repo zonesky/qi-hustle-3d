@@ -1,0 +1,213 @@
+/* Gate 1B (?mode=v2) 雙視口零遮擋手作和紙／檜木 HUD 樣式 */
+
+.v2-root {
+  --v2-safe-top: env(safe-area-inset-top, 0px);
+  --v2-safe-right: env(safe-area-inset-right, 0px);
+  --v2-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --v2-safe-left: env(safe-area-inset-left, 0px);
+  position: relative;
+  width: 100vw;
+  height: 100dvh;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  background: #3c4557;
+  font-family: 'Noto Sans TC', system-ui, sans-serif;
+  color: #4a3525;
+}
+
+.v2-canvas-host {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  --v2-safe-top: env(safe-area-inset-top, 0px);
+  --v2-safe-right: env(safe-area-inset-right, 0px);
+  --v2-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --v2-safe-left: env(safe-area-inset-left, 0px);
+}
+
+.v2-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.v2-hud-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.v2-hud-panel {
+  pointer-events: auto;
+}
+
+/* 手作和紙與檜木緊湊卡片（零白底 SaaS 感） */
+.v2-washi-box {
+  background: linear-gradient(180deg, #fff9ef 0%, #f5e6cf 100%);
+  border: 2px solid #4a3525;
+  border-radius: 12px;
+  box-shadow: 0 3px 0 #4a3525, inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  color: #4a3525;
+}
+
+.v2-wood-box {
+  background: linear-gradient(180deg, #d7a974 0%, #bc8650 100%);
+  border: 2px solid #4a3525;
+  border-radius: 12px;
+  box-shadow: 0 3px 0 #4a3525, inset 0 1px 0 rgba(255, 245, 224, 0.55);
+  color: #3f2818;
+}
+
+.v2-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 2px solid #4a3525;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: #4a3525;
+  background: linear-gradient(180deg, #fff8ec 0%, #edd7b8 100%);
+  box-shadow: 0 2px 0 #4a3525;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 90ms ease, background 120ms ease;
+}
+
+.v2-pill-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 #4a3525;
+}
+
+.v2-pill-btn-active {
+  background: linear-gradient(180deg, #ffe285 0%, #f1b642 100%);
+  color: #3f2614;
+}
+
+.v2-ms-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 7px;
+  border-radius: 8px;
+  border: 1.5px solid #4a3525;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+.v2-ms-ok {
+  background: #e1f4e5;
+  color: #1f6b3d;
+}
+
+.v2-ms-warn {
+  background: #fde4df;
+  color: #a62b1f;
+}
+
+/* ============================================================================
+   1. 手機直屏（390×844）：頂部雙列帶 (<= 142px) + 底部操作帶 (<= 124px)
+   ============================================================================ */
+
+.v2-portrait-top {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding: calc(var(--v2-safe-top) + 6px) calc(var(--v2-safe-right) + 8px) 4px calc(var(--v2-safe-left) + 8px);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.v2-portrait-bottom {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 4px calc(var(--v2-safe-right) + 10px) calc(var(--v2-safe-bottom) + 8px) calc(var(--v2-safe-left) + 10px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* ============================================================================
+   2. 手機橫屏（844×390，height <= 500）：左右雙欄 HUD（上下零橫條，零捲軸）
+   ============================================================================ */
+
+.v2-landscape-left {
+  position: fixed;
+  top: calc(var(--v2-safe-top) + 6px);
+  bottom: calc(var(--v2-safe-bottom) + 6px);
+  left: calc(var(--v2-safe-left) + 6px);
+  width: min(194px, calc(23vw - 4px));
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.v2-landscape-right {
+  position: fixed;
+  top: calc(var(--v2-safe-top) + 6px);
+  bottom: calc(var(--v2-safe-bottom) + 6px);
+  right: calc(var(--v2-safe-right) + 6px);
+  width: min(194px, calc(23vw - 4px));
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  overflow: hidden;
+}
+
+/* ============================================================================
+   3. 桌機寬螢幕：左上木牌狀態欄 + 右下出餐操作面板（完整露出微縮茶舖）
+   ============================================================================ */
+
+.v2-desktop-left {
+  position: fixed;
+  top: calc(var(--v2-safe-top) + 14px);
+  left: calc(var(--v2-safe-left) + 14px);
+  width: min(268px, 21vw);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.v2-desktop-right {
+  position: fixed;
+  bottom: calc(var(--v2-safe-bottom) + 16px);
+  right: calc(var(--v2-safe-right) + 14px);
+  width: min(272px, 21vw);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 出餐引爆朱紅印章脈動 */
+@keyframes v2DetonatePulse {
+  0%, 100% {
+    box-shadow: 0 4px 0 #4a3525, 0 0 0 0 rgba(232, 93, 74, 0.45);
+  }
+  50% {
+    box-shadow: 0 4px 0 #4a3525, 0 0 0 7px rgba(232, 93, 74, 0);
+  }
+}
+
+.v2-detonate-ready {
+  animation: v2DetonatePulse 1.45s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-detonate-ready {
+    animation: none;
+  }
+}
