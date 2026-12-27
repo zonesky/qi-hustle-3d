@@ -58,15 +58,42 @@ test('computePaperDollLayerMetrics calculates valid 256x256 bbox and respects ov
   assert.ok(ovrLayer.sizePx > layer0.sizePx);
 });
 
-test('auditPaperDollLoadout detects outfit + expression character_variant conflict (2D vs 3D divergence)', () => {
+test('auditPaperDollLoadout suppresses character_variant overlay and flags shadowed priority cleanly', () => {
   const conflictLoadout = buildVariantConflictLoadout('bobo');
   assert.ok(conflictLoadout.equipped.outfit, 'bobo should have an outfit variant');
   assert.ok(conflictLoadout.equipped.expression, 'bobo should have an expression variant');
 
+  const metrics = computePaperDollLayerMetrics('bobo', conflictLoadout.equipped);
+  const exprLayer = metrics.layers.find((l) => l.slot === 'expression');
+  assert.ok(exprLayer?.skipOverlayRender, 'shadowed character_variant expression must skip overlay rendering');
+
+  // Cross-character exclusive character_variant outfit must ALSO skip overlay rendering (never paste mini-Bobo onto Ahong)
+  const crossCharMetrics = computePaperDollLayerMetrics('ahong', {
+    outfit: 'outfit_bobo_nightmarket',
+  });
+  const outfitLayer = crossCharMetrics.layers.find((l) => l.slot === 'outfit');
+  assert.ok(outfitLayer?.skipOverlayRender, 'cross-char exclusive character_variant must never paste onto another character');
+
   const issues = auditPaperDollLoadout('bobo', conflictLoadout.equipped);
   const conflictIssue = issues.find((i) => i.code === 'VARIANT_CONFLICT');
-  assert.ok(conflictIssue, 'must flag VARIANT_CONFLICT when outfit + expression variants are both equipped');
-  assert.equal(conflictIssue.severity, 'error');
+  assert.ok(conflictIssue, 'must emit VARIANT_CONFLICT info when outfit shadows expression');
+  assert.equal(conflictIssue.severity, 'info');
+});
+
+test('mount riderTransform lifts character and worn accessories together while keeping mount grounded', () => {
+  const unmounted = computePaperDollLayerMetrics('dandan', {
+    headgear: 'lb_headgear_expert_crown',
+  });
+  const mounted = computePaperDollLayerMetrics('dandan', {
+    mount: 'mount_dandan_gold_scooter',
+    headgear: 'lb_headgear_expert_crown',
+  });
+  assert.ok(mounted.riderTransform.offsetY < 0, 'scooter should elevate rider');
+  assert.ok(mounted.riderTransform.scale < 1, 'scooter should scale rider cleanly into cockpit');
+  const hatUnmounted = unmounted.layers.find((l) => l.slot === 'headgear')!;
+  const hatMounted = mounted.layers.find((l) => l.slot === 'headgear')!;
+  assert.notEqual(hatMounted.effY, hatUnmounted.effY, 'headgear must follow rider elevation');
+  assert.ok(hatMounted.sizePx < hatUnmounted.sizePx, 'headgear must follow rider scale');
 });
 
 test('auditPaperDollLoadout detects canvas overflow, incompatible cross-char equip, and image telemetry errors', () => {

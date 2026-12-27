@@ -26,6 +26,8 @@ export const PAPER_DOLL_SLOT_Z: Record<CosmeticSlot, number> = {
   pet_follower: 9,
 };
 
+export const PAPER_DOLL_MOUNT_FG_Z = 4;
+
 export const PAPER_DOLL_SLOT_COLORS: Record<CosmeticSlot, string> = {
   headgear: '#D94B38',
   face_acc: '#C67B17',
@@ -95,12 +97,20 @@ export interface PaperDollLayerMetrics {
   /** True when this item provides the active full-standee variant replacing the base body. */
   isActiveStandeeVariant: boolean;
   /**
-   * True when this item is a `character_variant` with a per-character standee asset,
-   * yet another higher-priority variant (e.g., `outfit` beating `expression`) won
-   * `resolveCharacterStandeeAsset`, causing 2D preview to fall through and render
-   * `item.assetPath` as a floating overlay while 3D skips it.
+   * True when this item is a `character_variant` that is NOT the active standee
+   * (either shadowed by a higher-priority variant like `outfit`, or missing a
+   * variant asset for `charId`). Renderers always suppress `character_variant`
+   * items from floating overlay rendering so no mini-character ever gets pasted.
    */
   isShadowedVariant: boolean;
+  /** True when this item must be skipped from attached-prop overlay rendering. */
+  skipOverlayRender: boolean;
+}
+
+export interface ResolvedRiderTransform {
+  offsetX: number;
+  offsetY: number;
+  scale: number;
 }
 
 export type PaperDollIssueSeverity = 'error' | 'warn' | 'info';
@@ -183,11 +193,18 @@ export function computePaperDollLayerMetrics(
   baseSrc: string;
   resolvedVariantSrc: string;
   usingVariant: boolean;
+  riderTransform: ResolvedRiderTransform;
   layers: PaperDollLayerMetrics[];
 } {
   const rig = CHARACTER_RIGS[charId];
   if (!rig) {
-    return { baseSrc: '', resolvedVariantSrc: '', usingVariant: false, layers: [] };
+    return {
+      baseSrc: '',
+      resolvedVariantSrc: '',
+      usingVariant: false,
+      riderTransform: { offsetX: 0, offsetY: 0, scale: 1 },
+      layers: [],
+    };
   }
 
   const resolvedVariantSrc = resolveCharacterStandeeAsset(charId, {
@@ -196,6 +213,13 @@ export function computePaperDollLayerMetrics(
   });
   const usingVariant = resolvedVariantSrc !== rig.baseBodyAsset && !variantFailed;
   const baseSrc = usingVariant ? resolvedVariantSrc : rig.baseBodyAsset;
+
+  const mountItem = equipped.mount ? COSMETIC_ITEMS_BY_ID[equipped.mount] : undefined;
+  const riderTransform: ResolvedRiderTransform = {
+    offsetX: mountItem?.riderTransform?.offsetX ?? 0,
+    offsetY: mountItem?.riderTransform?.offsetY ?? 0,
+    scale: mountItem?.riderTransform?.scale ?? 1.0,
+  };
 
   const layers: PaperDollLayerMetrics[] = [];
 
@@ -209,26 +233,38 @@ export function computePaperDollLayerMetrics(
     if (!baseAnchor || !effectiveAnchor) continue;
 
     const itemTf = resolveEffectiveItemTransform(item, overrides);
-    const totalScale = effectiveAnchor.scale * itemTf.physicalScale;
+    const followsRider = slot !== 'mount' && slot !== 'pet_follower';
+    const riderScale = followsRider ? riderTransform.scale : 1.0;
+    const totalScale = effectiveAnchor.scale * itemTf.physicalScale * riderScale;
     const zIndex = itemTf.renderBehind ? 2 : PAPER_DOLL_SLOT_Z[slot];
 
+    const isVariantItem = item.renderMode === 'character_variant';
     const isActiveStandeeVariant =
-      item.renderMode === 'character_variant' &&
+      isVariantItem &&
       usingVariant &&
       item.perCharacterAssets?.[charId] === resolvedVariantSrc;
 
     const isShadowedVariant =
-      item.renderMode === 'character_variant' &&
+      isVariantItem &&
       Boolean(item.perCharacterAssets?.[charId]) &&
       !isActiveStandeeVariant &&
       !variantFailed;
 
-    const effX = item.fullCanvas
+    const skipOverlayRender = isVariantItem;
+
+    const rawEffX = item.fullCanvas
       ? effectiveAnchor.x
       : effectiveAnchor.x + itemTf.anchorOffsetX;
-    const effY = item.fullCanvas
+    const rawEffY = item.fullCanvas
       ? effectiveAnchor.y
       : effectiveAnchor.y + itemTf.anchorOffsetY;
+
+    const effX = followsRider
+      ? rig.pivot.x + (rawEffX - rig.pivot.x) * riderTransform.scale + riderTransform.offsetX
+      : rawEffX;
+    const effY = followsRider
+      ? rig.pivot.y + (rawEffY - rig.pivot.y) * riderTransform.scale + riderTransform.offsetY
+      : rawEffY;
 
     const baseRatio = item.fullCanvas
       ? 1.0
@@ -238,12 +274,8 @@ export function computePaperDollLayerMetrics(
     const sizePx = baseRatio * 256 * totalScale;
     const sizePct = baseRatio * 100 * totalScale;
 
-    const leftPct = item.fullCanvas
-      ? 50 + ((effectiveAnchor.x - 128) / 256) * 100
-      : (effX / 256) * 100;
-    const topPct = item.fullCanvas
-      ? 50 + ((effectiveAnchor.y - 128) / 256) * 100
-      : (effY / 256) * 100;
+    const leftPct = (effX / 256) * 100;
+    const topPct = (effY / 256) * 100;
 
     const left = effX - itemTf.attachPointX * sizePx;
     const top = effY - itemTf.attachPointY * sizePx;
@@ -280,15 +312,16 @@ export function computePaperDollLayerMetrics(
         bottom: overflowBottom,
         left: overflowLeft,
         maxPx,
-        isOverflowing: !isActiveStandeeVariant && maxPx > 4,
+        isOverflowing: !skipOverlayRender && maxPx > 4,
       },
       isCompatible: isCosmeticCompatibleWithChar(item, charId),
       isActiveStandeeVariant,
       isShadowedVariant,
+      skipOverlayRender,
     });
   }
 
-  return { baseSrc, resolvedVariantSrc, usingVariant, layers };
+  return { baseSrc, resolvedVariantSrc, usingVariant, riderTransform, layers };
 }
 
 /**
@@ -339,18 +372,23 @@ export function auditPaperDollLoadout(
     }
 
     if (layer.isShadowedVariant) {
-      const outfitId = equipped.outfit;
-      const outfitName = outfitId ? COSMETIC_ITEMS_BY_ID[outfitId]?.name ?? outfitId : '服裝變體';
+      const winnerSlot = equipped.outfit
+        ? 'outfit'
+        : equipped.headgear && COSMETIC_ITEMS_BY_ID[equipped.headgear]?.renderMode === 'character_variant'
+          ? 'headgear'
+          : 'expression';
+      const winnerId = equipped[winnerSlot];
+      const winnerName = winnerId ? COSMETIC_ITEMS_BY_ID[winnerId]?.name ?? winnerId : '立牌變體';
       issues.push({
-        id: `variant_conflict:${charId}:${item.id}:${outfitId ?? ''}`,
-        severity: 'error',
+        id: `variant_conflict:${charId}:${item.id}:${winnerId ?? ''}`,
+        severity: 'info',
         code: 'VARIANT_CONFLICT',
         charId,
         slot,
         itemId: item.id,
-        message: `2D/3D 變體衝突：「${outfitName}」覆蓋了「${item.name}」`,
+        message: `整套立牌優先：「${winnerName}」優先顯示，暫時略過「${item.name}」`,
         detail:
-          '兩者皆為整張立牌替換（character_variant）；目前 2D 預覽會把表情 assetPath 直接浮貼在臉上，而 3D 舞台會直接隱藏表情層，導致 2D 與 3D 不一致。',
+          '2D 與 3D 皆已統一不重複貼圖（不會再出現臉部／身體疊加小人）；卸下優先變體即可顯示此項。',
       });
     }
 

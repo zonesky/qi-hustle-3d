@@ -6,12 +6,7 @@ import {
   TOPPINGS_BY_ID,
   resolveLicenseModifiers,
 } from '../../data';
-import {
-  CHARACTER_RIGS,
-  COSMETIC_ITEMS_BY_ID,
-  COSMETIC_SLOT_SIZE_RATIO,
-  resolveCharacterStandeeAsset,
-} from '../../data/gacha';
+import { CHARACTER_RIGS } from '../../data/gacha';
 import {
   canFulfillOrder,
   estimateOrderScore,
@@ -21,19 +16,12 @@ import {
 import { mapCustomerToStandeeKey } from '../../scene/diorama/types';
 import { useGameStore } from '../../store/useGameStore';
 import type { CustomerOrder, NeighborhoodErrand } from '../../types/board';
-import type { CosmeticItem, CosmeticSlot } from '../../types/cosmetics';
+import type { CosmeticSlot } from '../../types/cosmetics';
+import {
+  PAPER_DOLL_MOUNT_FG_Z,
+  computePaperDollLayerMetrics,
+} from '../debug/paperDollDiagnostics';
 import { CraftIcon } from '../kit';
-
-const SLOT_PREVIEW_Z: Record<CosmeticSlot, number> = {
-  mount: 1,
-  aura_back: 2,
-  outfit: 4,
-  expression: 5,
-  face_acc: 6,
-  headgear: 7,
-  held_prop: 8,
-  pet_follower: 9,
-};
 
 function SpiritStoneMiniGlyph({ className = 'h-3 w-3 shrink-0' }: { className?: string }) {
   return (
@@ -84,24 +72,22 @@ const MobileBoboCounterPortrait = memo(function MobileBoboCounterPortrait({
 
   useEffect(() => {
     setVariantFailed(false);
-  }, [equipped.outfit, equipped.expression]);
+  }, [equipped.outfit, equipped.headgear, equipped.expression]);
 
-  const resolvedBaseSrc = resolveCharacterStandeeAsset('bobo', {
-    characterId: 'bobo',
-    equipped,
-  });
-  const usingVariant = rig && resolvedBaseSrc !== rig.baseBodyAsset && !variantFailed;
-  const baseSrc = usingVariant
-    ? resolvedBaseSrc
-    : rig?.baseBodyAsset ?? '/assets/characters/standee_bobo.webp';
-
-  const equippedEntries = Object.entries(equipped)
-    .map(([slotKey, itemId]) => {
-      const slot = slotKey as CosmeticSlot;
-      const item = itemId ? COSMETIC_ITEMS_BY_ID[itemId] : undefined;
-      return item ? { slot, item } : null;
-    })
-    .filter((entry): entry is { slot: CosmeticSlot; item: CosmeticItem } => Boolean(entry));
+  const { baseSrc: resolvedBase, usingVariant, riderTransform, layers } =
+    computePaperDollLayerMetrics('bobo', equipped, undefined, variantFailed);
+  const baseSrc = resolvedBase || '/assets/characters/standee_bobo.webp';
+  const hasRiderOffset =
+    riderTransform.offsetX !== 0 ||
+    riderTransform.offsetY !== 0 ||
+    riderTransform.scale !== 1;
+  const baseBodyStyle: React.CSSProperties | undefined =
+    rig && hasRiderOffset
+      ? {
+          transformOrigin: `${(rig.pivot.x / 256) * 100}% ${(rig.pivot.y / 256) * 100}%`,
+          transform: `translate(${(riderTransform.offsetX / 256) * 100}%, ${(riderTransform.offsetY / 256) * 100}%) scale(${riderTransform.scale})`,
+        }
+      : undefined;
 
   return (
     <button
@@ -135,74 +121,45 @@ const MobileBoboCounterPortrait = memo(function MobileBoboCounterPortrait({
           onError={() => {
             if (usingVariant) setVariantFailed(true);
           }}
+          style={baseBodyStyle}
           className="pointer-events-none absolute inset-0 z-[3] h-full w-full object-contain"
         />
-        {rig &&
-          equippedEntries.map(({ slot, item }) => {
-            if (
-              item.renderMode === 'character_variant' &&
-              usingVariant &&
-              item.perCharacterAssets?.bobo === resolvedBaseSrc
-            ) {
-              return null;
-            }
-            const anchor = rig.anchors[slot];
-            if (!anchor) return null;
-            const rot = anchor.rotation ?? 0;
-            const scale = (anchor.scale ?? 1.0) * (item.physicalScale ?? 1.0);
-            const ax = item.attachPoint?.x ?? 0.5;
-            const ay = item.attachPoint?.y ?? 0.5;
-            const layerZ = item.renderBehind ? 2 : SLOT_PREVIEW_Z[slot];
-
-            if (item.fullCanvas) {
-              const leftPct = 50 + ((anchor.x - 128) / 256) * 100;
-              const topPct = 50 + ((anchor.y - 128) / 256) * 100;
-              const sizePct = scale * 100;
-              return (
-                <img
-                  key={`${slot}-${item.id}`}
-                  src={item.assetPath}
-                  alt={item.name}
-                  decoding="async"
-                  draggable={false}
-                  style={{
-                    left: `${leftPct}%`,
-                    top: `${topPct}%`,
-                    width: `${sizePct}%`,
-                    height: `${sizePct}%`,
-                    zIndex: layerZ,
-                    transform: `translate(-${ax * 100}%, -${ay * 100}%) rotate(${rot}deg)`,
-                  }}
-                  className="pointer-events-none absolute object-contain"
-                />
-              );
-            }
-
-            const effX = anchor.x + (item.anchorOffset?.x ?? 0);
-            const effY = anchor.y + (item.anchorOffset?.y ?? 0);
-            const leftPct = (effX / 256) * 100;
-            const topPct = (effY / 256) * 100;
-            const sizePct =
-              (item.replacesBaseBody ? 58 : COSMETIC_SLOT_SIZE_RATIO[slot] * 100) * scale;
-            return (
+        {layers.map((layer) => {
+          if (layer.skipOverlayRender) return null;
+          const { slot, item, effectiveAnchor, attachPoint, leftPct, topPct, sizePct, zIndex } =
+            layer;
+          const imgStyle: React.CSSProperties = {
+            left: `${leftPct}%`,
+            top: `${topPct}%`,
+            width: `${sizePct}%`,
+            height: `${sizePct}%`,
+            zIndex,
+            transform: `translate(-${attachPoint.x * 100}%, -${attachPoint.y * 100}%) rotate(${effectiveAnchor.rotation}deg)`,
+          };
+          return (
+            <div key={`${slot}-${item.id}`} className="contents">
               <img
-                key={`${slot}-${item.id}`}
                 src={item.assetPath}
                 alt={item.name}
                 decoding="async"
                 draggable={false}
-                style={{
-                  left: `${leftPct}%`,
-                  top: `${topPct}%`,
-                  width: `${sizePct}%`,
-                  height: `${sizePct}%`,
-                  zIndex: layerZ,
-                  transform: `translate(-${ax * 100}%, -${ay * 100}%) rotate(${rot}deg)`,
-                }}
+                style={imgStyle}
                 className="pointer-events-none absolute object-contain"
               />
-            );
-          })}
+              {slot === 'mount' && item.foregroundAssetPath && (
+                <img
+                  src={item.foregroundAssetPath}
+                  alt=""
+                  aria-hidden="true"
+                  decoding="async"
+                  draggable={false}
+                  style={{ ...imgStyle, zIndex: PAPER_DOLL_MOUNT_FG_Z }}
+                  className="pointer-events-none absolute object-contain"
+                />
+              )}
+            </div>
+          );
+        })}
       </div>
 
       {/* Bottom wooden nametag */}

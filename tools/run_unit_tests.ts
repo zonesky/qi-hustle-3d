@@ -79,13 +79,20 @@ function verifyAssetIntegrity(): void {
         }
       }
     }
-    if (item.characterAssetPaths) {
-      for (const [charId, charPath] of Object.entries(item.characterAssetPaths)) {
+    if (item.foregroundAssetPath) {
+      const fgRel = item.foregroundAssetPath.replace(/^\/+/, '');
+      const fgFull = path.join(PUBLIC_DIR, fgRel);
+      if (!fs.existsSync(fgFull)) {
+        missing.push(`COSMETIC_ITEMS.${item.id}.foregroundAssetPath -> ${item.foregroundAssetPath}`);
+      }
+    }
+    if (item.perCharacterAssets) {
+      for (const [charId, charPath] of Object.entries(item.perCharacterAssets)) {
         if (!charPath) continue;
         const rel = charPath.replace(/^\/+/, '');
         const full = path.join(PUBLIC_DIR, rel);
         if (!fs.existsSync(full)) {
-          missing.push(`COSMETIC_ITEMS.${item.id}.characterAssetPaths.${charId} -> ${charPath}`);
+          missing.push(`COSMETIC_ITEMS.${item.id}.perCharacterAssets.${charId} -> ${charPath}`);
         }
       }
     }

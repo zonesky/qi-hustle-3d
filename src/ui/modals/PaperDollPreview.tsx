@@ -7,6 +7,7 @@ import {
 } from '../../data/gacha';
 import type { CosmeticSlot } from '../../types/cosmetics';
 import {
+  PAPER_DOLL_MOUNT_FG_Z,
   PAPER_DOLL_SLOT_COLORS,
   type LayerImageTelemetry,
   type PaperDollTransformOverrides,
@@ -71,11 +72,11 @@ export const PaperDollPreview = memo(function PaperDollPreview({
 
   useEffect(() => {
     setVariantFailed(false);
-  }, [charId, equipped.outfit, equipped.expression]);
+  }, [charId, equipped.outfit, equipped.headgear, equipped.expression]);
 
   if (!rig) return null;
 
-  const { baseSrc, usingVariant, layers } = computePaperDollLayerMetrics(
+  const { baseSrc, usingVariant, riderTransform, layers } = computePaperDollLayerMetrics(
     charId,
     equipped,
     debug?.overrides,
@@ -91,6 +92,17 @@ export const PaperDollPreview = memo(function PaperDollPreview({
   const backdropMode: PaperDollBackdropMode = debug?.backdrop ?? 'wood';
   const zoom = debug?.zoom ?? 1;
   const hasSvgOverlay = Boolean(debug?.showGrid || debug?.showAnchors || debug?.showBBoxes);
+  const hasRiderOffset =
+    !debug?.soloSlot &&
+    (riderTransform.offsetX !== 0 ||
+      riderTransform.offsetY !== 0 ||
+      riderTransform.scale !== 1);
+  const baseBodyStyle: React.CSSProperties | undefined = hasRiderOffset
+    ? {
+        transformOrigin: `${(rig.pivot.x / 256) * 100}% ${(rig.pivot.y / 256) * 100}%`,
+        transform: `translate(${(riderTransform.offsetX / 256) * 100}%, ${(riderTransform.offsetY / 256) * 100}%) scale(${riderTransform.scale})`,
+      }
+    : undefined;
 
   return (
     <div
@@ -136,6 +148,7 @@ export const PaperDollPreview = memo(function PaperDollPreview({
                 });
                 if (usingVariant) setVariantFailed(true);
               }}
+              style={baseBodyStyle}
               className="pointer-events-none absolute inset-0 z-[3] h-full w-full object-contain"
             />
           )}
@@ -144,59 +157,86 @@ export const PaperDollPreview = memo(function PaperDollPreview({
             <div
               aria-hidden="true"
               style={{
-                left: `${(mountAnchor.x / 256) * 100}%`,
-                top: `${(rig.pivot.y / 256) * 100}%`,
-                width: '36%',
-                height: '8%',
+                left: `${((mountAnchor.x + riderTransform.offsetX) / 256) * 100}%`,
+                top: `${((rig.pivot.y + (mountLayer.item.contactShadowOffsetY ?? riderTransform.offsetY)) / 256) * 100}%`,
+                width: `${Math.round(34 * riderTransform.scale)}%`,
+                height: '7%',
                 zIndex: 2,
                 transform: 'translate(-50%, -50%)',
                 background:
-                  'radial-gradient(ellipse at center, rgba(74,53,37,0.26) 0%, rgba(74,53,37,0) 75%)',
+                  'radial-gradient(ellipse at center, rgba(74,53,37,0.34) 0%, rgba(74,53,37,0) 75%)',
               }}
               className="pointer-events-none absolute rounded-full"
             />
           )}
 
           {visibleLayers.map((layer) => {
-            if (layer.isActiveStandeeVariant) {
+            if (layer.skipOverlayRender) {
               return null;
             }
 
             const { slot, item, effectiveAnchor, attachPoint, leftPct, topPct, sizePct, zIndex } =
               layer;
             const telemetryKey = `${slot}:${item.id}`;
+            const imgStyle: React.CSSProperties = {
+              left: `${leftPct}%`,
+              top: `${topPct}%`,
+              width: `${sizePct}%`,
+              height: `${sizePct}%`,
+              zIndex,
+              transform: `translate(-${attachPoint.x * 100}%, -${attachPoint.y * 100}%) rotate(${effectiveAnchor.rotation}deg)`,
+            };
 
             return (
-              <img
-                key={`${slot}-${item.id}`}
-                src={item.assetPath}
-                alt={item.name}
-                decoding="async"
-                draggable={false}
-                onLoad={(e) => {
-                  debug?.onImageTelemetry?.(telemetryKey, {
-                    src: item.assetPath,
-                    status: 'loaded',
-                    naturalWidth: e.currentTarget.naturalWidth,
-                    naturalHeight: e.currentTarget.naturalHeight,
-                  });
-                }}
-                onError={() => {
-                  debug?.onImageTelemetry?.(telemetryKey, {
-                    src: item.assetPath,
-                    status: 'error',
-                  });
-                }}
-                style={{
-                  left: `${leftPct}%`,
-                  top: `${topPct}%`,
-                  width: `${sizePct}%`,
-                  height: `${sizePct}%`,
-                  zIndex,
-                  transform: `translate(-${attachPoint.x * 100}%, -${attachPoint.y * 100}%) rotate(${effectiveAnchor.rotation}deg)`,
-                }}
-                className="pointer-events-none absolute object-contain"
-              />
+              <div key={`${slot}-${item.id}`} className="contents">
+                <img
+                  src={item.assetPath}
+                  alt={item.name}
+                  decoding="async"
+                  draggable={false}
+                  onLoad={(e) => {
+                    debug?.onImageTelemetry?.(telemetryKey, {
+                      src: item.assetPath,
+                      status: 'loaded',
+                      naturalWidth: e.currentTarget.naturalWidth,
+                      naturalHeight: e.currentTarget.naturalHeight,
+                    });
+                  }}
+                  onError={() => {
+                    debug?.onImageTelemetry?.(telemetryKey, {
+                      src: item.assetPath,
+                      status: 'error',
+                    });
+                  }}
+                  style={imgStyle}
+                  className="pointer-events-none absolute object-contain"
+                />
+                {slot === 'mount' && item.foregroundAssetPath && (
+                  <img
+                    src={item.foregroundAssetPath}
+                    alt=""
+                    aria-hidden="true"
+                    decoding="async"
+                    draggable={false}
+                    onLoad={(e) => {
+                      debug?.onImageTelemetry?.(`${telemetryKey}:fg`, {
+                        src: item.foregroundAssetPath!,
+                        status: 'loaded',
+                        naturalWidth: e.currentTarget.naturalWidth,
+                        naturalHeight: e.currentTarget.naturalHeight,
+                      });
+                    }}
+                    onError={() => {
+                      debug?.onImageTelemetry?.(`${telemetryKey}:fg`, {
+                        src: item.foregroundAssetPath!,
+                        status: 'error',
+                      });
+                    }}
+                    style={{ ...imgStyle, zIndex: PAPER_DOLL_MOUNT_FG_Z }}
+                    className="pointer-events-none absolute object-contain"
+                  />
+                )}
+              </div>
             );
           })}
 
@@ -257,12 +297,11 @@ export const PaperDollPreview = memo(function PaperDollPreview({
               {/* Bounding boxes & attach-point crosshairs for active equipped layers */}
               {debug?.showBBoxes &&
                 visibleLayers.map((layer) => {
-                  if (layer.isActiveStandeeVariant) return null;
+                  if (layer.skipOverlayRender) return null;
                   const isHighlighted = debug?.highlightSlot === layer.slot;
-                  const color =
-                    layer.isShadowedVariant || layer.overflow.isOverflowing
-                      ? '#D92D20'
-                      : PAPER_DOLL_SLOT_COLORS[layer.slot];
+                  const color = layer.overflow.isOverflowing
+                    ? '#D92D20'
+                    : PAPER_DOLL_SLOT_COLORS[layer.slot];
                   return (
                     <g key={`bbox-${layer.slot}`}>
                       <rect
