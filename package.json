@@ -12,6 +12,7 @@
     "sim:v2": "tsx tools/sim_engine_v2.ts",
     "test:e2e": "bash tools/dev_lan.sh --test-only",
     "test:e2e:v2": "tsx tools/test_v2_3d_gate1b.ts",
+    "test:e2e:2b2": "tsx tools/test_v2_phase2b2_e2e.ts",
     "assets:thumbs": "tsx tools/sync_cosmetic_thumbs.ts",
     "assets:thumbs:check": "tsx tools/sync_cosmetic_thumbs.ts --check",
     "audit:glb": "node tools/audit_glb_models.mjs",

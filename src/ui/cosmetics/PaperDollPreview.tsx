@@ -35,6 +35,7 @@ export interface PaperDollPreviewProps {
   equipped: Partial<Record<CosmeticSlot, string>>;
   sizeClassName?: string;
   hideNameTag?: boolean;
+  compact?: boolean;
   testId?: string;
   debug?: PaperDollDebugOptions;
 }
@@ -64,6 +65,7 @@ export const PaperDollPreview = memo(function PaperDollPreview({
   equipped,
   sizeClassName = 'h-44 w-44 sm:h-52 sm:w-52',
   hideNameTag = false,
+  compact = false,
   testId = 'wardrobe-doll-preview',
   debug,
 }: PaperDollPreviewProps) {
@@ -116,7 +118,7 @@ export const PaperDollPreview = memo(function PaperDollPreview({
         style={BACKDROP_STYLES[backdropMode]}
       />
       <div
-        className="pointer-events-none absolute inset-2.5"
+        className={`pointer-events-none absolute ${compact ? 'inset-0.5' : 'inset-2.5'}`}
         style={
           zoom !== 1
             ? {

@@ -31,6 +31,7 @@ interface TestSuite {
 
 const SUITES: TestSuite[] = [
   { name: 'V2 核心無頭引擎確定性單元測試', script: 'tools/test_engine_v2.ts' },
+  { name: 'Phase 2B-2 扭蛋碎片經濟、保底與存檔遷移單元測試', script: 'tools/test_gacha_economy.ts' },
   { name: '紙娃娃與全衣櫃多層合成診斷測試', script: 'tools/test_paperdoll_debug.ts' },
   { name: '扭蛋劇場時間軸與演出導演測試', script: 'tools/test_gacha_theater.ts' },
   { name: '手感 Hit-Stop、震動、無障礙與音效語音系統測試', script: 'tools/test_game_feel.ts' },

@@ -8,6 +8,7 @@ import {
   JOKER_SPECS,
   STAGE_CONFIGS,
   STAGE_IDS,
+  V2_SHARDS_PER_TICKET,
   createStageRun,
   debugForceLv1SoftlockBoard,
   dispatchV2Action,
@@ -26,16 +27,27 @@ import {
   type StageRunState,
 } from '../engine-v2';
 import { getAssetEntry } from '../data';
+import { COSMETIC_SLOT_ORDER } from '../data/gacha';
+import type { CosmeticSlot } from '../types/cosmetics';
 import { audioManager } from '../audio';
+import { PaperDollPreview } from '../ui/cosmetics/PaperDollPreview';
 import { PaperButton, StampBadge } from '../ui/kit/CraftPrimitives';
 import { V2DioramaController, type V2SceneLayoutInfo } from './V2DioramaController';
+import { V2GachaTheaterOverlay } from './V2GachaTheaterOverlay';
 import { V2LoadoutDrawer } from './V2LoadoutDrawer';
 import { V2MidStageDraftBar } from './V2MidStageDraftBar';
+import { V2WardrobeModal } from './V2WardrobeModal';
 import type { V2PlaybackProgress } from './v2PlaybackRunner';
 import {
+  commitV2GachaPull,
+  grantDevTestTickets,
   loadV2Progress,
+  recordStageDefeatReward,
   recordStageVictory,
   saveV2Progress,
+  updateCharacterCosmeticEquip,
+  type CommittedGachaPullResult,
+  type StageDefeatRewardResult,
   type StageVictoryUnlockResult,
   type V2ProgressState,
 } from './v2ProgressStore';
@@ -50,8 +62,11 @@ interface V2DebugBridge {
     activeCupCount: number;
     rendererStats: ReturnType<V2DioramaController['getRendererStats']> | null;
     progress: V2ProgressState;
+    gachaTheaterOpen: boolean;
+    appliedCaptainCosmeticSig: string;
   };
   getCellScreenCenter: (row: number, col: number) => { x: number; y: number } | null;
+  getGachaMachineScreenRect: () => ReturnType<V2DioramaController['getGachaMachineScreenRect']>;
   restart: (seed?: string) => void;
   switchCaptain: (captainId: CaptainId) => void;
   switchStage: (stageId: StageId, seed?: string) => void;
@@ -59,6 +74,8 @@ interface V2DebugBridge {
   useAssistant: () => void;
   pickDraft: (optionId: DraftOptionId) => void;
   openLoadoutDrawer: (open: boolean) => void;
+  openGachaOverlay: (open: boolean) => void;
+  openWardrobeModal: (open: boolean) => void;
   forceSoftlock: () => void;
   loadChainStressScenario: () => void;
 }
@@ -167,6 +184,9 @@ export function V2DioramaApp() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<V2DioramaController | null>(null);
   const seedCounterRef = useRef(1);
+  const runIdRef = useRef(1);
+  const settledRunIdRef = useRef(0);
+  const pullSeedCounterRef = useRef(1);
 
   const [progress, setProgress] = useState<V2ProgressState>(() => loadV2Progress());
   const progressRef = useRef(progress);
@@ -179,9 +199,13 @@ export function V2DioramaApp() {
   stateRef.current = state;
 
   const [loadoutDrawerOpen, setLoadoutDrawerOpen] = useState(false);
+  const [gachaOverlayOpen, setGachaOverlayOpen] = useState(false);
+  const [wardrobeModalOpen, setWardrobeModalOpen] = useState(false);
+  const [wardrobeFocusItemId, setWardrobeFocusItemId] = useState<string | null>(null);
   const [victoryUnlockInfo, setVictoryUnlockInfo] = useState<StageVictoryUnlockResult | null>(
     null,
   );
+  const [defeatRewardInfo, setDefeatRewardInfo] = useState<StageDefeatRewardResult | null>(null);
 
   const [layoutInfo, setLayoutInfo] = useState<V2SceneLayoutInfo | null>(null);
   const layoutInfoRef = useRef<V2SceneLayoutInfo | null>(null);
@@ -233,11 +257,13 @@ export function V2DioramaApp() {
   }, [hintText]);
 
   const applyImmediateStateChange = useCallback((nextState: StageRunState) => {
+    runIdRef.current += 1;
     setIsAnimating(false);
     isAnimatingRef.current = false;
     setWaveBanner(null);
     setHintText(null);
     setVictoryUnlockInfo(null);
+    setDefeatRewardInfo(null);
     setState(nextState);
     stateRef.current = nextState;
     setDisplayedScore(nextState.stats.totalScore);
@@ -315,6 +341,68 @@ export function V2DioramaApp() {
       return updated;
     });
   }, []);
+
+  const handleCommitGachaPull = useCallback((count: 1 | 10): CommittedGachaPullResult => {
+    pullSeedCounterRef.current += 1;
+    const seed = `v2-gacha-${progressRef.current.gacha.pullCounter}-${pullSeedCounterRef.current}-${Date.now()}`;
+    const committed = commitV2GachaPull(
+      progressRef.current,
+      count,
+      seed,
+      undefined,
+      new Date().toISOString(),
+    );
+    if (committed.pullResult.ok) {
+      progressRef.current = committed.progress;
+      setProgress(committed.progress);
+    }
+    return committed;
+  }, []);
+
+  const handleGrantDevTickets = useCallback(() => {
+    const next = grantDevTestTickets(progressRef.current, 10);
+    if (next !== progressRef.current) {
+      progressRef.current = next;
+      setProgress(next);
+      showTransientHint('測評模式：已補發 +10 張機緣券');
+    }
+  }, [showTransientHint]);
+
+  const handleOpenGachaFromAnywhere = useCallback(() => {
+    setLoadoutDrawerOpen(false);
+    setWardrobeModalOpen(false);
+    setGachaOverlayOpen(true);
+  }, []);
+
+  const handleOpenWardrobeFromAnywhere = useCallback((focusItemId?: string) => {
+    setLoadoutDrawerOpen(false);
+    setGachaOverlayOpen(false);
+    setWardrobeFocusItemId(focusItemId ?? null);
+    setWardrobeModalOpen(true);
+  }, []);
+
+  const handleConfirmWardrobeEquip = useCallback(
+    (characterId: CaptainId, nextEquipped: Partial<Record<CosmeticSlot, string>>) => {
+      let updated = progressRef.current;
+      for (const slot of COSMETIC_SLOT_ORDER) {
+        const targetItemId = nextEquipped[slot] ?? null;
+        const currentItemId = updated.wardrobe.loadouts[characterId]?.equipped[slot] ?? null;
+        if (targetItemId !== currentItemId) {
+          updated = updateCharacterCosmeticEquip(updated, characterId, slot, targetItemId);
+        }
+      }
+      if (updated !== progressRef.current) {
+        progressRef.current = updated;
+        setProgress(updated);
+        controllerRef.current?.syncCosmeticLoadouts(
+          updated.wardrobe.loadouts,
+          stateRef.current.captainId,
+        );
+        showTransientHint(`已同步 ${CAPTAIN_PROFILES[characterId].shortName} 的最新時裝穿搭！`);
+      }
+    },
+    [showTransientHint],
+  );
 
   const handleUseAssistant = useCallback(() => {
     if (isAnimatingRef.current) return;
@@ -417,26 +505,52 @@ export function V2DioramaApp() {
         setState(finalState);
         stateRef.current = finalState;
         setDisplayedScore(finalState.stats.totalScore);
-        if (finalState.outcome === 'VICTORY') {
-          audioManager.playSfx('sfx_coin_cascade');
-          const unlockRes = recordStageVictory(
-            progressRef.current,
-            finalState.stageId,
-            finalState.stats.totalScore,
-            finalState.turnsLeft,
-          );
-          progressRef.current = unlockRes.progress;
-          setProgress(unlockRes.progress);
-          setVictoryUnlockInfo(unlockRes);
+        // 工程防呆 #1：單局發碎冪等鎖，防止 React StrictMode 或重覆事件導致重複發碎
+        if (
+          finalState.outcome !== 'PLAYING' &&
+          settledRunIdRef.current !== runIdRef.current
+        ) {
+          settledRunIdRef.current = runIdRef.current;
+          if (finalState.outcome === 'VICTORY') {
+            audioManager.playSfx('sfx_coin_cascade');
+            const unlockRes = recordStageVictory(
+              progressRef.current,
+              finalState.stageId,
+              finalState.stats.totalScore,
+              finalState.turnsLeft,
+            );
+            progressRef.current = unlockRes.progress;
+            setProgress(unlockRes.progress);
+            setVictoryUnlockInfo(unlockRes);
+            setDefeatRewardInfo(null);
+          } else if (finalState.outcome === 'DEFEAT') {
+            const turnsSpent = Math.max(0, finalState.maxTurns - finalState.turnsLeft);
+            const defeatRes = recordStageDefeatReward(
+              progressRef.current,
+              finalState.stageId,
+              finalState.stats.totalScore,
+              turnsSpent,
+            );
+            progressRef.current = defeatRes.progress;
+            setProgress(defeatRes.progress);
+            setDefeatRewardInfo(defeatRes);
+            setVictoryUnlockInfo(null);
+          }
         }
       },
       onLayoutChange: (info) => {
         setLayoutInfo(info);
       },
+      onGachaMachineClick: () => {
+        setLoadoutDrawerOpen(false);
+        setWardrobeModalOpen(false);
+        setGachaOverlayOpen(true);
+      },
       onWebGLFailed: () => setWebglFailed(true),
     });
 
     controllerRef.current = ctrl;
+    ctrl.syncCosmeticLoadouts(progressRef.current.wardrobe.loadouts, stateRef.current.captainId);
     ctrl.syncState(stateRef.current);
 
     return () => {
@@ -451,6 +565,29 @@ export function V2DioramaApp() {
     }
   }, [state, isAnimating]);
 
+  // 工程防呆 #2：動畫中、中段 3 選 1 待選中、結算中或任意彈窗開啟時，停用 3D 扭蛋機懸停與點擊
+  useEffect(() => {
+    controllerRef.current?.setGachaInteractionLocked(
+      isAnimating ||
+        loadoutDrawerOpen ||
+        gachaOverlayOpen ||
+        wardrobeModalOpen ||
+        state.outcome !== 'PLAYING' ||
+        state.pendingDraftChoices !== null,
+    );
+  }, [
+    isAnimating,
+    loadoutDrawerOpen,
+    gachaOverlayOpen,
+    wardrobeModalOpen,
+    state.outcome,
+    state.pendingDraftChoices,
+  ]);
+
+  useEffect(() => {
+    controllerRef.current?.syncCosmeticLoadouts(progress.wardrobe.loadouts, state.captainId);
+  }, [progress.wardrobe.loadouts, state.captainId]);
+
   useEffect(() => {
     window.__V2_3D_DEBUG__ = {
       getSnapshot: () => ({
@@ -461,9 +598,14 @@ export function V2DioramaApp() {
         activeCupCount: controllerRef.current?.getActiveCupVisualCount() ?? 0,
         rendererStats: controllerRef.current?.getRendererStats() ?? null,
         progress: progressRef.current,
+        gachaTheaterOpen: controllerRef.current?.isGachaTheaterOpen() ?? false,
+        appliedCaptainCosmeticSig:
+          controllerRef.current?.getAppliedCaptainCosmeticSignature() ?? '',
       }),
       getCellScreenCenter: (row: number, col: number) =>
         controllerRef.current?.getCellScreenCenter(row, col) ?? null,
+      getGachaMachineScreenRect: () =>
+        controllerRef.current?.getGachaMachineScreenRect() ?? null,
       restart: (seed?: string) => handleRestart(seed),
       switchCaptain: (captainId: CaptainId) => handleSwitchCaptain(captainId),
       switchStage: (stageId: StageId, seed?: string) => handleSwitchStage(stageId, seed),
@@ -472,6 +614,8 @@ export function V2DioramaApp() {
       useAssistant: () => handleUseAssistant(),
       pickDraft: (optionId: DraftOptionId) => handlePickDraft(optionId),
       openLoadoutDrawer: (open: boolean) => setLoadoutDrawerOpen(open),
+      openGachaOverlay: (open: boolean) => setGachaOverlayOpen(open),
+      openWardrobeModal: (open: boolean) => setWardrobeModalOpen(open),
       forceSoftlock: () => {
         const forced = debugForceLv1SoftlockBoard(stateRef.current);
         applyImmediateStateChange(forced);
@@ -775,7 +919,9 @@ export function V2DioramaApp() {
 
       {/* ================================================================
           HUD 疊層（依直屏 / 短高橫屏 / 桌機精準避開 3D 棋盤＋法寶木架安全盒）
+          進入扭蛋大廳／3D 劇場演出與結算期間完整隱藏，關閉後無縫恢復
          ================================================================ */}
+      {!gachaOverlayOpen && (
       <div className="v2-hud-layer">
         {layoutMode === 'portrait' && (
           <>
@@ -799,7 +945,7 @@ export function V2DioramaApp() {
                 <div className="flex shrink-0 items-center gap-1">
                   <button
                     type="button"
-                    className="v2-pill-btn v2-pill-btn-active"
+                    className="v2-pill-btn v2-pill-btn-active !px-2"
                     data-v2-action="open-loadout"
                     onClick={() => setLoadoutDrawerOpen(true)}
                   >
@@ -807,7 +953,17 @@ export function V2DioramaApp() {
                   </button>
                   <button
                     type="button"
-                    className="v2-pill-btn"
+                    className={`v2-pill-btn !px-2 ${
+                      progress.gacha.tickets > 0 ? 'v2-pill-btn-active' : ''
+                    }`}
+                    data-v2-action="open-gacha"
+                    onClick={handleOpenGachaFromAnywhere}
+                  >
+                    <span className="v2-num">扭蛋{progress.gacha.tickets > 0 ? `·${progress.gacha.tickets}` : ''}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="v2-pill-btn !px-2"
                     data-v2-action="restart"
                     onClick={() => handleRestart()}
                   >
@@ -885,10 +1041,10 @@ export function V2DioramaApp() {
               <div className="v2-washi-box px-2 py-1.5">{renderOrderOrBossLines(false)}</div>
 
               <div className="v2-washi-box flex flex-col gap-1.5 px-2 py-1.5">
-                <div className="grid grid-cols-2 gap-1">
+                <div className="grid grid-cols-3 gap-1">
                   <button
                     type="button"
-                    className="v2-pill-btn v2-pill-btn-active"
+                    className="v2-pill-btn v2-pill-btn-active !min-w-0 !px-1"
                     data-v2-action="open-loadout"
                     onClick={() => setLoadoutDrawerOpen(true)}
                   >
@@ -896,7 +1052,17 @@ export function V2DioramaApp() {
                   </button>
                   <button
                     type="button"
-                    className="v2-pill-btn"
+                    className={`v2-pill-btn !min-w-0 !px-1 ${
+                      progress.gacha.tickets > 0 ? 'v2-pill-btn-active' : ''
+                    }`}
+                    data-v2-action="open-gacha"
+                    onClick={handleOpenGachaFromAnywhere}
+                  >
+                    <span className="v2-num">扭蛋{progress.gacha.tickets > 0 ? progress.gacha.tickets : ''}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="v2-pill-btn !min-w-0 !px-1"
                     data-v2-action="restart"
                     onClick={() => handleRestart()}
                   >
@@ -994,15 +1160,55 @@ export function V2DioramaApp() {
                     1 秒重開
                   </button>
                 </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    className={`v2-pill-btn gap-1 !px-2 ${
+                      progress.gacha.tickets > 0 ? 'v2-pill-btn-active' : ''
+                    }`}
+                    data-v2-action="open-gacha"
+                    onClick={handleOpenGachaFromAnywhere}
+                  >
+                    <img
+                      src={getAssetEntry('prop_gacha_machine').path}
+                      alt=""
+                      className="h-4 w-4 object-contain"
+                    />
+                    <span className="v2-num">扭蛋({progress.gacha.tickets})</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="v2-pill-btn gap-1 !px-2"
+                    data-v2-action="open-wardrobe"
+                    onClick={() => handleOpenWardrobeFromAnywhere()}
+                  >
+                    <img
+                      src={getAssetEntry('ui_btn_wardrobe').path}
+                      alt=""
+                      className="h-4 w-4 object-contain"
+                    />
+                    <span>時裝衣櫃</span>
+                  </button>
+                </div>
               </div>
             </aside>
 
             <aside className="v2-desktop-right v2-hud-panel" data-v2-hud-region="right">
               <div className="v2-washi-box flex flex-col gap-2 px-3 py-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-[13px] font-black text-[#4A3525]">
-                    {captainCfg.name}
-                  </span>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <PaperDollPreview
+                      charId={state.captainId}
+                      equipped={progress.wardrobe.loadouts[state.captainId]?.equipped ?? {}}
+                      sizeClassName="h-10 w-10 !border !border-[#4A3525]/50 !shadow-none !rounded-lg"
+                      hideNameTag
+                      compact
+                      testId="v2-hud-captain-avatar"
+                    />
+                    <span className="truncate text-[13px] font-black text-[#4A3525]">
+                      {captainCfg.name}
+                    </span>
+                  </div>
                   <span className="shrink-0 text-[12px] font-bold text-[#7a5a3f]">
                     {captainCfg.shapeLabel}
                   </span>
@@ -1015,8 +1221,9 @@ export function V2DioramaApp() {
           </>
         )}
       </div>
+      )}
 
-      {/* 單層手作和紙備戰抽屜（零多層彈窗牆，含全解鎖測評開關） */}
+      {/* 單層手作和紙備戰抽屜（零多層彈窗牆，含全解鎖測評開關與扭蛋／衣櫃快捷入口） */}
       <V2LoadoutDrawer
         open={loadoutDrawerOpen}
         onClose={() => setLoadoutDrawerOpen(false)}
@@ -1025,6 +1232,35 @@ export function V2DioramaApp() {
         currentLoadout={currentLoadout}
         onToggleDevUnlockAll={handleToggleDevUnlockAll}
         onConfirmStart={(lo) => handleConfigureLoadout(lo)}
+        onOpenGacha={handleOpenGachaFromAnywhere}
+        onOpenWardrobe={handleOpenWardrobeFromAnywhere}
+      />
+
+      {/* Phase 2B-2：3D 扭蛋劇場與開抽大廳（複用單一 WebGLRenderer） */}
+      <V2GachaTheaterOverlay
+        open={gachaOverlayOpen}
+        onClose={() => setGachaOverlayOpen(false)}
+        layoutMode={layoutMode}
+        progress={progress}
+        controller={controllerRef.current}
+        onCommitPull={handleCommitGachaPull}
+        onGrantDevTickets={handleGrantDevTickets}
+        onOpenWardrobe={handleOpenWardrobeFromAnywhere}
+      />
+
+      {/* Phase 2B-2：紙娃娃時裝衣櫃（純外觀零戰力，確認即同步 3D 櫃台立牌與頭像） */}
+      <V2WardrobeModal
+        open={wardrobeModalOpen}
+        onClose={() => {
+          setWardrobeModalOpen(false);
+          setWardrobeFocusItemId(null);
+        }}
+        layoutMode={layoutMode}
+        progress={progress}
+        initialCharacterId={state.captainId}
+        focusItemId={wardrobeFocusItemId}
+        onConfirmEquip={handleConfirmWardrobeEquip}
+        onOpenGacha={handleOpenGachaFromAnywhere}
       />
 
       {/* 第 2～5 關第 2 回合末中段三軸 3 選 1 可收合浮動紙條 */}
@@ -1036,81 +1272,137 @@ export function V2DioramaApp() {
         />
       )}
 
-      {/* 勝負結算橫幅（免教學、直指具體差額與新解鎖項目、1 秒直接重開或進下一關） */}
-      {!isAnimating && state.outcome !== 'PLAYING' && (
-        <div
-          className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-[#2c1e15]/55 p-4"
-          data-v2-modal="settlement"
-        >
-          <div className="v2-washi-box flex w-full max-w-[360px] flex-col gap-3 p-4 text-center">
-            <div className="text-[20px] font-black text-[#4A3525]">
-              {state.outcome === 'VICTORY'
-                ? `出餐過關！${victoryUnlockInfo ? ' ' + '★'.repeat(victoryUnlockInfo.starsEarned) : ''}`
-                : '差一點點！'}
-            </div>
-            <div className="v2-num text-[15px] font-extrabold text-[#b83a2a]">
-              總分 {state.stats.totalScore} / 目標 {state.targetScore}
-            </div>
-            {victoryUnlockInfo &&
-              (victoryUnlockInfo.newlyUnlockedCaptain ||
-                victoryUnlockInfo.newlyUnlockedJokers.length > 0) && (
-                <div className="rounded-lg border border-[#2f8c55]/45 bg-[#e3f5e8] px-3 py-2 text-[12px] font-extrabold text-[#1e5c35]">
-                  <div>首通解鎖新戰力！</div>
-                  {victoryUnlockInfo.newlyUnlockedCaptain && (
-                    <div>
-                      新角色：{CAPTAIN_PROFILES[victoryUnlockInfo.newlyUnlockedCaptain].name}
+      {/* 勝負結算橫幅（免教學、直指具體差額／碎片合券回饋與直達去轉扭蛋按鈕） */}
+      {!isAnimating &&
+        state.outcome !== 'PLAYING' &&
+        !gachaOverlayOpen &&
+        !wardrobeModalOpen &&
+        !loadoutDrawerOpen && (
+          <div
+            className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-[#2c1e15]/55 p-4"
+            data-v2-modal="settlement"
+          >
+            <div className="v2-washi-box flex w-full max-w-[380px] flex-col gap-2.5 p-4 text-center">
+              <div className="text-[20px] font-black text-[#4A3525]">
+                {state.outcome === 'VICTORY'
+                  ? `出餐過關！${victoryUnlockInfo ? ' ' + '★'.repeat(victoryUnlockInfo.starsEarned) : ''}`
+                  : '差一點點！'}
+              </div>
+              <div className="v2-num text-[15px] font-extrabold text-[#b83a2a]">
+                總分 {state.stats.totalScore} / 目標 {state.targetScore}
+              </div>
+
+              {/* Phase 2B-2：本局抽獎券碎片與自動合券回饋 */}
+              {(() => {
+                const shardReward =
+                  victoryUnlockInfo?.shardReward ?? defeatRewardInfo?.shardReward ?? null;
+                const convertedTickets =
+                  victoryUnlockInfo?.ticketsConverted ?? defeatRewardInfo?.ticketsConverted ?? 0;
+                const rewardLabel =
+                  shardReward?.reason === 'first_clear'
+                    ? '首通獎勵'
+                    : shardReward?.reason === 'repeat_clear'
+                    ? '過關星等獎勵'
+                    : shardReward?.reason === 'defeat_consolation'
+                    ? '惜敗進度保底'
+                    : null;
+                return (
+                  <div
+                    className="rounded-lg border-2 border-[#d67d19]/65 bg-[#fff5d8] px-3 py-2 text-[12px] font-extrabold text-[#5c3610]"
+                    data-v2-settlement-gacha="summary"
+                  >
+                    {shardReward && shardReward.shardsAwarded > 0 && rewardLabel ? (
+                      <div className="v2-num">
+                        {rewardLabel}：獲得 +{shardReward.shardsAwarded} 枚碎片
+                        {convertedTickets > 0 ? `（自動合成 +${convertedTickets} 張機緣券！）` : ''}
+                      </div>
+                    ) : (
+                      <div className="text-[#7a5a3f]">
+                        過關或達 50% 進度且出餐 2 回合以上即掉落抽獎券碎片
+                      </div>
+                    )}
+                    <div className="v2-num mt-1 text-[12px] font-black text-[#b83a2a]">
+                      目前持有：機緣券 {progress.gacha.tickets} 張・碎片 {progress.gacha.shards}/
+                      {V2_SHARDS_PER_TICKET}
                     </div>
-                  )}
-                  {victoryUnlockInfo.newlyUnlockedJokers.length > 0 && (
-                    <div>
-                      新法寶：
-                      {victoryUnlockInfo.newlyUnlockedJokers
-                        .map((id) => JOKER_SPECS[id].name)
-                        .join('、')}
-                    </div>
-                  )}
+                  </div>
+                );
+              })()}
+
+              {victoryUnlockInfo &&
+                (victoryUnlockInfo.newlyUnlockedCaptain ||
+                  victoryUnlockInfo.newlyUnlockedJokers.length > 0) && (
+                  <div className="rounded-lg border border-[#2f8c55]/45 bg-[#e3f5e8] px-3 py-2 text-[12px] font-extrabold text-[#1e5c35]">
+                    <div>首通解鎖新戰力！</div>
+                    {victoryUnlockInfo.newlyUnlockedCaptain && (
+                      <div>
+                        新角色：{CAPTAIN_PROFILES[victoryUnlockInfo.newlyUnlockedCaptain].name}
+                      </div>
+                    )}
+                    {victoryUnlockInfo.newlyUnlockedJokers.length > 0 && (
+                      <div>
+                        新法寶：
+                        {victoryUnlockInfo.newlyUnlockedJokers
+                          .map((id) => JOKER_SPECS[id].name)
+                          .join('、')}
+                      </div>
+                    )}
+                  </div>
+                )}
+              {state.deficit && (
+                <div className="rounded-lg border border-[#4A3525]/30 bg-[#fdece4] px-3 py-2 text-[13px] font-bold text-[#9c2f22]">
+                  {state.deficit.headline}
                 </div>
               )}
-            {state.deficit && (
-              <div className="rounded-lg border border-[#4A3525]/30 bg-[#fdece4] px-3 py-2 text-[13px] font-bold text-[#9c2f22]">
-                {state.deficit.headline}
-              </div>
-            )}
-            <div className="flex gap-2">
-              <PaperButton
-                variant="vermilion"
-                size="md"
-                onClick={() => handleRestart()}
-                data-v2-action="settlement-restart"
-                className="flex-1 !font-black"
-              >
-                1 秒再拚一把
-              </PaperButton>
-              {state.outcome === 'VICTORY' && nextStageId ? (
+
+              {/* 有券時優先呈現直達 3D 扭蛋按鈕 */}
+              {progress.gacha.tickets >= 1 && (
                 <PaperButton
                   variant="gold"
                   size="md"
-                  onClick={() => handleSwitchStage(nextStageId)}
-                  data-v2-action="settlement-next-stage"
-                  className="flex-1 !font-black"
+                  onClick={handleOpenGachaFromAnywhere}
+                  data-v2-action="settlement-open-gacha"
+                  className="w-full !min-h-[44px] !font-black"
                 >
-                  挑戰下一關
-                </PaperButton>
-              ) : (
-                <PaperButton
-                  variant="gold"
-                  size="md"
-                  onClick={() => setLoadoutDrawerOpen(true)}
-                  data-v2-action="settlement-loadout"
-                  className="flex-1 !font-black"
-                >
-                  調整備戰
+                  去轉 3D 扭蛋（{progress.gacha.tickets} 抽就緒！）
                 </PaperButton>
               )}
+
+              <div className="flex gap-2">
+                <PaperButton
+                  variant="vermilion"
+                  size="md"
+                  onClick={() => handleRestart()}
+                  data-v2-action="settlement-restart"
+                  className="flex-1 !font-black"
+                >
+                  1 秒再拚一把
+                </PaperButton>
+                {state.outcome === 'VICTORY' && nextStageId ? (
+                  <PaperButton
+                    variant="jade"
+                    size="md"
+                    onClick={() => handleSwitchStage(nextStageId)}
+                    data-v2-action="settlement-next-stage"
+                    className="flex-1 !font-black"
+                  >
+                    挑戰下一關
+                  </PaperButton>
+                ) : (
+                  <PaperButton
+                    variant="washi"
+                    size="md"
+                    onClick={() => setLoadoutDrawerOpen(true)}
+                    data-v2-action="settlement-loadout"
+                    className="flex-1 !font-black"
+                  >
+                    調整備戰
+                  </PaperButton>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
       {webglFailed && (
         <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-[#f7efe2]/95 p-6 text-center text-[#4A3525]">

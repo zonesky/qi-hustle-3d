@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type {
   BlastPreview,
+  CaptainId,
   Coord,
   CupEntity,
   OrderProgressState,
@@ -13,6 +14,8 @@ import {
   doesCupMatchUnfinishedOrder,
 } from '../engine-v2';
 import { getAssetEntry } from '../data';
+import { resolveCharacterStandeeAsset } from '../data/gacha';
+import type { CharacterLoadout } from '../types/cosmetics';
 import { audioManager } from '../audio';
 import {
   DisposalRegistry,
@@ -20,11 +23,18 @@ import {
   type RendererMemorySnapshot,
 } from '../scene/core/disposalRegistry';
 import {
+  applyMountRiderTransformToStandee,
   clearAndDisposeGroup,
+  createCosmeticsOverlayGroup,
   createDieCutPapercraftMesh,
   disposeObject3D,
   updateDieCutStandeeTexturePath,
 } from '../scene/builders/dieCutStandeeBuilder';
+import {
+  GachaTheaterController,
+  type GachaTheaterCallbacks,
+} from '../scene/gachaTheater/GachaTheaterController';
+import type { GachaTheaterPlan } from '../scene/gachaTheater/director';
 import {
   buildEnvironmentStage,
   STAGE_METRICS,
@@ -96,6 +106,7 @@ export interface V2DioramaCallbacks {
   onPlaybackProgress?: (progress: V2PlaybackProgress) => void;
   onPlaybackComplete?: (finalState: StageRunState, actualPlaybackMs: number) => void;
   onLayoutChange?: (info: V2SceneLayoutInfo) => void;
+  onGachaMachineClick?: () => void;
   onWebGLFailed?: () => void;
 }
 
@@ -143,17 +154,28 @@ export class V2DioramaController {
   private lastState: StageRunState | null = null;
   private lastPreviewSignature = '';
   private boboGroup: THREE.Group | null = null;
+  private boboStandeeMesh: THREE.Object3D | null = null;
+  private captainCosmeticsOverlay: THREE.Group | null = null;
+  private cosmeticLoadoutsByCaptain: Partial<Record<CaptainId, CharacterLoadout>> = {};
+  private lastCaptainCosmeticSig = '';
   private boboStepCrate: THREE.Group | null = null;
   private landladyBossGroup: THREE.Group | null = null;
   private landladyHitPhase = 0;
   private gachaMachineGroup: THREE.Group | null = null;
+  private gachaHoverHaloMat: THREE.MeshBasicMaterial | null = null;
+  private gachaHoverIntensity = 0;
+  private gachaMachineHovered = false;
+  private gachaInteractionLocked = false;
+  private gachaRaycaster = new THREE.Raycaster();
+  private gachaPointerDownPos: { x: number; y: number } | null = null;
+  private activeGachaTheater: GachaTheaterController | null = null;
   private raceBoardGroup: THREE.Group | null = null;
   private dustPoints: THREE.Points | null = null;
   private stageAmbienceRig: StageAmbienceRig | null = null;
 
   private rows = 5;
   private cols = 5;
-  private currentCaptainId: string = 'bobo';
+  private currentCaptainId: CaptainId = 'bobo';
   private framing: V2FramingResult | null = null;
   private reducedMotion = false;
   private isSoftwareRenderer = false;
@@ -281,14 +303,18 @@ export class V2DioramaController {
 
     const stage = buildEnvironmentStage(this.shopStageGroup, this.disposals);
     this.boboGroup = stage.boboGroup;
+    this.boboStandeeMesh = stage.boboGroup.children[0] ?? null;
     this.boboStepCrate = stage.boboStepCrate;
     this.gachaMachineGroup = stage.gachaMachineGroup;
     this.raceBoardGroup = stage.raceBoardGroup;
     this.dustPoints = stage.dustPoints;
     this.stageAmbienceRig = stage.ambienceRig;
 
-    // Phase 2B-1 嚴守邊界：維持隱藏扭蛋機與公告欄立牌（扭蛋互動歸 Phase 2B-2）
-    if (this.gachaMachineGroup) this.gachaMachineGroup.visible = false;
+    // Phase 2B-2：桌機開啟 3D 扭蛋機並掛載暖金懸停微光（公告欄維持隱藏）
+    if (this.gachaMachineGroup) {
+      this.gachaMachineGroup.visible = true;
+      this.attachGachaHoverHalo(this.gachaMachineGroup);
+    }
     if (this.raceBoardGroup) this.raceBoardGroup.visible = false;
 
     // 第 5 關包租婆 Boss 立牌（零新資產，複用 standee_landlady，平時隱藏、桌機進第 5 關才顯現）
@@ -328,6 +354,7 @@ export class V2DioramaController {
       onFeedbackHint: (msg) => this.callbacks.onFeedbackHint?.(msg),
     });
     this.dragController.attach(this.renderer.domElement);
+    this.attachGachaPointerListeners(this.renderer.domElement);
 
     this.playbackRunner = new V2PlaybackRunner({
       cupLayerGroup: this.cupLayerGroup,
@@ -649,11 +676,11 @@ export class V2DioramaController {
 
     if (state.captainId !== this.currentCaptainId && this.boboGroup) {
       this.currentCaptainId = state.captainId;
-      const assetKey = CAPTAIN_PROFILES[state.captainId].standeeAssetKey;
-      const entry = getAssetEntry(assetKey);
-      if (entry.path) {
-        updateDieCutStandeeTexturePath(this.boboGroup, entry.path);
-      }
+      this.applyCaptainStandeeAndCosmetics(
+        state.captainId,
+        this.cosmeticLoadoutsByCaptain[state.captainId],
+        true,
+      );
     }
 
     if (this.landladyBossGroup) {
@@ -736,7 +763,16 @@ export class V2DioramaController {
       this.landladyBossGroup.visible =
         showArch && this.lastState?.stageId === 'stage_5_boss_landlady';
     }
-    if (this.gachaMachineGroup) this.gachaMachineGroup.visible = false;
+    if (this.gachaMachineGroup) {
+      this.gachaMachineGroup.visible = showArch;
+      if (!showArch) {
+        this.gachaMachineHovered = false;
+        this.gachaHoverIntensity = 0;
+        if (this.renderer?.domElement) {
+          this.renderer.domElement.style.cursor = '';
+        }
+      }
+    }
     if (this.raceBoardGroup) this.raceBoardGroup.visible = false;
 
     this.callbacks.onLayoutChange?.({
@@ -754,8 +790,363 @@ export class V2DioramaController {
     const h = Math.max(1, this.container.clientHeight);
     this.renderer.setSize(w, h);
     this.postFx?.resize(w, h);
+    this.activeGachaTheater?.resize(w, h);
     this.updateCameraFraming();
   };
+
+  private attachGachaHoverHalo(machineGroup: THREE.Group): void {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const grad = ctx.createRadialGradient(64, 64, 12, 64, 64, 60);
+      grad.addColorStop(0, 'rgba(255, 240, 175, 0.92)');
+      grad.addColorStop(0.55, 'rgba(255, 185, 76, 0.45)');
+      grad.addColorStop(1, 'rgba(255, 150, 48, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 128, 128);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const geo = new THREE.PlaneGeometry(2.35, 2.35);
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const halo = new THREE.Mesh(geo, mat);
+    halo.name = 'gacha_hover_halo';
+    halo.position.set(0, 1.15, 0.36);
+    halo.renderOrder = 4;
+    machineGroup.add(halo);
+    this.gachaHoverHaloMat = mat;
+    this.disposals.track(tex);
+    this.disposals.track(geo);
+    this.disposals.track(mat);
+  }
+
+  private canInteractWithGachaMachine(): boolean {
+    if (this.disposed) return false;
+    if (this.activeGachaTheater !== null) return false;
+    if (this.gachaInteractionLocked) return false;
+    if (this.inputLocked) return false;
+    if (this.playbackRunner?.isPlaying()) return false;
+    if (this.dragController?.isActivelyDragging()) return false;
+    if (!this.gachaMachineGroup || !this.gachaMachineGroup.visible) return false;
+    return Boolean(this.framing?.showFullDioramaArchitecture);
+  }
+
+  private raycastGachaMachine(clientX: number, clientY: number): boolean {
+    if (!this.gachaMachineGroup || !this.gachaMachineGroup.visible || !this.renderer) {
+      return false;
+    }
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ndcY = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.gachaRaycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
+
+    // 棋盤格優先：若射線同時命中棋盤格，絕不搶奪棋盤合併/預覽互動
+    const slotMeshes: THREE.Object3D[] = [];
+    for (const cv of this.cellVisuals.values()) {
+      slotMeshes.push(cv.slotMesh);
+    }
+    if (slotMeshes.length > 0 && this.gachaRaycaster.intersectObjects(slotMeshes, false).length > 0) {
+      return false;
+    }
+
+    const hits = this.gachaRaycaster.intersectObject(this.gachaMachineGroup, true);
+    return hits.some(
+      (h) =>
+        h.object.name !== 'gacha_machine_contact_ao' &&
+        h.object.name !== 'gacha_hover_halo',
+    );
+  }
+
+  private handleCanvasPointerMove = (e: PointerEvent): void => {
+    if (this.disposed) return;
+    if (this.activeGachaTheater) {
+      this.activeGachaTheater.handlePointerMove(e.clientX, e.clientY);
+      return;
+    }
+    if (!this.canInteractWithGachaMachine()) {
+      if (this.gachaMachineHovered) {
+        this.gachaMachineHovered = false;
+        if (this.renderer?.domElement) this.renderer.domElement.style.cursor = '';
+      }
+      return;
+    }
+    const hit = this.raycastGachaMachine(e.clientX, e.clientY);
+    if (hit !== this.gachaMachineHovered) {
+      this.gachaMachineHovered = hit;
+      if (this.renderer?.domElement) {
+        this.renderer.domElement.style.cursor = hit ? 'pointer' : '';
+      }
+    }
+  };
+
+  private handleCanvasPointerDown = (e: PointerEvent): void => {
+    if (this.disposed) return;
+    if (this.activeGachaTheater) {
+      this.activeGachaTheater.handlePointerDown(e.clientX, e.clientY);
+      return;
+    }
+    if (!this.canInteractWithGachaMachine()) {
+      this.gachaPointerDownPos = null;
+      return;
+    }
+    if (this.raycastGachaMachine(e.clientX, e.clientY)) {
+      this.gachaPointerDownPos = { x: e.clientX, y: e.clientY };
+    } else {
+      this.gachaPointerDownPos = null;
+    }
+  };
+
+  private handleCanvasPointerUp = (e: PointerEvent): void => {
+    if (this.disposed) return;
+    if (this.activeGachaTheater) {
+      this.activeGachaTheater.handlePointerUp();
+      return;
+    }
+    const downPos = this.gachaPointerDownPos;
+    this.gachaPointerDownPos = null;
+    if (!downPos || !this.canInteractWithGachaMachine()) return;
+    const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+    if (dist <= 10 && this.raycastGachaMachine(e.clientX, e.clientY)) {
+      this.gachaMachineHovered = false;
+      if (this.renderer?.domElement) {
+        this.renderer.domElement.style.cursor = '';
+      }
+      this.callbacks.onGachaMachineClick?.();
+    }
+  };
+
+  private handleCanvasPointerLeave = (): void => {
+    this.gachaPointerDownPos = null;
+    if (this.gachaMachineHovered) {
+      this.gachaMachineHovered = false;
+      if (this.renderer?.domElement) {
+        this.renderer.domElement.style.cursor = '';
+      }
+    }
+  };
+
+  private attachGachaPointerListeners(domElement: HTMLElement): void {
+    domElement.addEventListener('pointermove', this.handleCanvasPointerMove);
+    domElement.addEventListener('pointerdown', this.handleCanvasPointerDown);
+    window.addEventListener('pointerup', this.handleCanvasPointerUp);
+    domElement.addEventListener('pointerleave', this.handleCanvasPointerLeave);
+  }
+
+  private detachGachaPointerListeners(domElement?: HTMLElement | null): void {
+    if (domElement) {
+      domElement.removeEventListener('pointermove', this.handleCanvasPointerMove);
+      domElement.removeEventListener('pointerdown', this.handleCanvasPointerDown);
+      domElement.removeEventListener('pointerleave', this.handleCanvasPointerLeave);
+    }
+    window.removeEventListener('pointerup', this.handleCanvasPointerUp);
+  }
+
+  public setGachaInteractionLocked(locked: boolean): void {
+    this.gachaInteractionLocked = locked;
+    if (locked) {
+      this.gachaMachineHovered = false;
+      this.gachaPointerDownPos = null;
+      if (this.renderer?.domElement) {
+        this.renderer.domElement.style.cursor = '';
+      }
+    }
+  }
+
+  public getGachaMachineScreenRect(): V2ScreenRect | null {
+    if (
+      this.disposed ||
+      !this.gachaMachineGroup ||
+      !this.gachaMachineGroup.visible ||
+      !this.renderer
+    ) {
+      return null;
+    }
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    this.gachaMachineGroup.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(this.gachaMachineGroup);
+    if (box.isEmpty()) return null;
+    const corners = [
+      new THREE.Vector3(box.min.x, box.min.y, box.min.z),
+      new THREE.Vector3(box.min.x, box.min.y, box.max.z),
+      new THREE.Vector3(box.min.x, box.max.y, box.min.z),
+      new THREE.Vector3(box.min.x, box.max.y, box.max.z),
+      new THREE.Vector3(box.max.x, box.min.y, box.min.z),
+      new THREE.Vector3(box.max.x, box.min.y, box.max.z),
+      new THREE.Vector3(box.max.x, box.max.y, box.min.z),
+      new THREE.Vector3(box.max.x, box.max.y, box.max.z),
+    ];
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const c of corners) {
+      c.project(this.camera);
+      const sx = (c.x * 0.5 + 0.5) * w;
+      const sy = (-c.y * 0.5 + 0.5) * h;
+      if (sx < minX) minX = sx;
+      if (sx > maxX) maxX = sx;
+      if (sy < minY) minY = sy;
+      if (sy > maxY) maxY = sy;
+    }
+    return {
+      left: minX,
+      right: maxX,
+      top: minY,
+      bottom: maxY,
+      width: Math.max(0, maxX - minX),
+      height: Math.max(0, maxY - minY),
+    };
+  }
+
+  /**
+   * 單一 WebGLRenderer 宿主：進入 3D 扭蛋劇場（零第二 WebGLContext）。
+   */
+  public openGachaTheater(
+    plan: GachaTheaterPlan,
+    callbacks: GachaTheaterCallbacks = {},
+    options: { startSettled?: boolean } = {},
+  ): void {
+    if (this.disposed || !this.renderer) return;
+    if (this.activeGachaTheater) {
+      this.activeGachaTheater.dispose();
+      this.activeGachaTheater = null;
+    }
+    this.dragController?.cancelActiveDrag();
+    this.inputLocked = true;
+    this.gachaMachineHovered = false;
+    this.gachaPointerDownPos = null;
+    this.renderer.domElement.style.cursor = '';
+
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    const theater = new GachaTheaterController(this.container, plan, callbacks, options);
+    theater.resize(w, h);
+    this.activeGachaTheater = theater;
+  }
+
+  /**
+   * 退出 3D 扭蛋劇場：徹底釋放劇場資源、停掉殘留音效並完整還原茶舖 Renderer 狀態。
+   */
+  public closeGachaTheater(): void {
+    if (this.activeGachaTheater) {
+      this.activeGachaTheater.dispose();
+      this.activeGachaTheater = null;
+    }
+    if (this.renderer && !this.disposed) {
+      const w = Math.max(1, this.container.clientWidth);
+      const h = Math.max(1, this.container.clientHeight);
+      this.renderer.setRenderTarget(null);
+      this.renderer.setScissorTest(false);
+      this.renderer.setViewport(0, 0, w, h);
+      this.renderer.setClearColor(0x3c4557, 1);
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.06;
+      this.renderer.domElement.style.cursor = '';
+      this.postFx?.resize(w, h);
+    }
+    this.inputLocked = Boolean(this.playbackRunner?.isPlaying());
+    this.gachaMachineHovered = false;
+    this.gachaPointerDownPos = null;
+  }
+
+  public triggerGachaTheaterCrank(): void {
+    this.activeGachaTheater?.triggerCrank();
+  }
+
+  public skipGachaTheater(): void {
+    this.activeGachaTheater?.skip();
+  }
+
+  public focusGachaTheaterSlot(index: number | null): void {
+    this.activeGachaTheater?.focusShowcaseSlot(index);
+  }
+
+  public isGachaTheaterOpen(): boolean {
+    return this.activeGachaTheater !== null;
+  }
+
+  /**
+   * 同步全部角色穿搭表，並即時更新目前櫃台 3D 隊長立牌與紙娃娃疊層。
+   */
+  public syncCosmeticLoadouts(
+    loadouts: Partial<Record<CaptainId, CharacterLoadout>>,
+    activeCaptainId?: CaptainId,
+  ): void {
+    this.cosmeticLoadoutsByCaptain = { ...loadouts };
+    const cid = activeCaptainId ?? this.currentCaptainId;
+    this.currentCaptainId = cid;
+    this.applyCaptainStandeeAndCosmetics(cid, this.cosmeticLoadoutsByCaptain[cid], false);
+  }
+
+  private applyCaptainStandeeAndCosmetics(
+    captainId: CaptainId,
+    loadout: CharacterLoadout | undefined,
+    force: boolean,
+  ): void {
+    if (this.disposed || !this.boboGroup) return;
+    const eqSig = loadout
+      ? Object.entries(loadout.equipped)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([k, v]) => `${k}:${v ?? ''}`)
+          .join('|')
+      : '';
+    const fullSig = `${captainId}::${eqSig}`;
+    if (!force && fullSig === this.lastCaptainCosmeticSig) return;
+    this.lastCaptainCosmeticSig = fullSig;
+
+    // 1. 解析基礎立牌（含 character_variant 與雙變體組合貼圖）
+    const resolvedVariantPath = resolveCharacterStandeeAsset(captainId, loadout);
+    const fallbackEntry = getAssetEntry(CAPTAIN_PROFILES[captainId].standeeAssetKey);
+    const targetPath = resolvedVariantPath || fallbackEntry.path;
+    if (targetPath) {
+      updateDieCutStandeeTexturePath(this.boboGroup, targetPath);
+    }
+
+    // 2. 套用座駕騎乘位姿（與 2D PaperDollPreview 1:1 對位）
+    if (this.boboStandeeMesh) {
+      applyMountRiderTransformToStandee(this.boboStandeeMesh, {
+        characterId: captainId,
+        loadout,
+        standeeWidth: STAGE_METRICS.boboStandeeWidth,
+        standeeHeight: STAGE_METRICS.boboStandeeHeight,
+        baseY: 0,
+      });
+    }
+
+    // 3. 清除舊 3D 飾品疊層並重建（徹底釋放避免記憶體累積）
+    if (this.captainCosmeticsOverlay) {
+      this.boboGroup.remove(this.captainCosmeticsOverlay);
+      disposeObject3D(this.captainCosmeticsOverlay);
+      this.captainCosmeticsOverlay = null;
+    }
+
+    if (loadout && Object.keys(loadout.equipped).length > 0) {
+      const overlay = createCosmeticsOverlayGroup({
+        characterId: captainId,
+        loadout,
+        standeeWidth: STAGE_METRICS.boboStandeeWidth,
+        standeeHeight: STAGE_METRICS.boboStandeeHeight,
+        tiltX: -0.06,
+      });
+      this.boboGroup.add(overlay);
+      this.captainCosmeticsOverlay = overlay;
+    }
+  }
+
+  public getAppliedCaptainCosmeticSignature(): string {
+    return this.lastCaptainCosmeticSig;
+  }
 
   private startLoop(): void {
     if (!this.renderer) return;
@@ -763,6 +1154,13 @@ export class V2DioramaController {
       if (this.disposed || !this.renderer) return;
       this.timer.update();
       const realDt = Math.min(0.05, Math.max(0, this.timer.getDelta()));
+
+      // 單一 WebGLRenderer 切換至 3D 扭蛋劇場演出（暫停茶舖繪製）
+      if (this.activeGachaTheater) {
+        this.activeGachaTheater.updateAndRender(this.renderer, realDt);
+        return;
+      }
+
       const feelStep = this.gameFeel.step(realDt);
       this.simElapsed += feelStep.simDt;
 
@@ -907,6 +1305,19 @@ export class V2DioramaController {
       }
     }
 
+    // 1d. 桌機 3D 扭蛋機懸停微光與輕微呼吸浮升
+    if (this.gachaMachineGroup && this.gachaMachineGroup.visible) {
+      const targetHover = this.gachaMachineHovered && this.canInteractWithGachaMachine() ? 1 : 0;
+      const glowLerp = 1 - Math.exp(-12 * dt);
+      this.gachaHoverIntensity += (targetHover - this.gachaHoverIntensity) * glowLerp;
+      if (this.gachaHoverHaloMat) {
+        const pulse = this.reducedMotion ? 1 : 0.85 + Math.sin(elapsed * 5.2) * 0.15;
+        this.gachaHoverHaloMat.opacity = this.gachaHoverIntensity * 0.72 * pulse;
+      }
+      const scaleBoost = 1 + this.gachaHoverIntensity * 0.038;
+      this.gachaMachineGroup.scale.setScalar(scaleBoost);
+    }
+
     // 2. 預覽起爆瞄準環、外輪廓發光粗框與 ⚡ 連環弧線脈動
     if (!this.reducedMotion && this.previewGroup.children.length > 0) {
       const pulse = 1 + Math.sin(elapsed * 6.0) * 0.065;
@@ -955,12 +1366,20 @@ export class V2DioramaController {
     this.gameFeel.reset();
     this.unsubscribeAudioSettings?.();
     this.unsubscribeAudioSettings = null;
+    this.closeGachaTheater();
+    this.detachGachaPointerListeners(this.renderer?.domElement);
     this.dragController?.detach(this.renderer?.domElement);
     this.dragController?.dispose();
     this.dragController = null;
     this.playbackRunner?.dispose();
     this.playbackRunner = null;
     window.removeEventListener('resize', this.handleResize);
+
+    if (this.captainCosmeticsOverlay && this.boboGroup) {
+      this.boboGroup.remove(this.captainCosmeticsOverlay);
+      disposeObject3D(this.captainCosmeticsOverlay);
+      this.captainCosmeticsOverlay = null;
+    }
 
     this.disposals.disposeAll();
     resetSharedGlbPropLoader();

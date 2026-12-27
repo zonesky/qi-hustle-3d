@@ -580,7 +580,7 @@ async function runDesktopSuite(page: Page, errors: string[]) {
   );
   check(
     'desktop localStorage persists qi_hustle_v2_progress_v1 cleanly',
-    Boolean(savedProgressRaw && savedProgressRaw.includes('"schemaVersion":1')),
+    Boolean(savedProgressRaw && savedProgressRaw.includes('"schemaVersion":2')),
   );
   check('desktop zero console/page errors', errors.length === 0, errors.slice(0, 5).join(' | '));
 }
