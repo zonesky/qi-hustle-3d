@@ -11,6 +11,10 @@ declare global {
       jumpSection: (targetId: DebugJumpTargetId) => boolean;
       jumpDay: (day: number) => void;
       setMockDate: (iso: string | null) => void;
+      openWardrobeDebug: (focus?: { charId: string; slot?: import('../types/cosmetics').CosmeticSlot; itemId?: string }) => void;
+      unlockAllCosmetics: () => number;
+      equipStressTest: () => void;
+      restoreStageLoadouts: () => void;
     };
   }
 }
@@ -28,6 +32,7 @@ const JUMP_TARGETS: Array<{ id: DebugJumpTargetId; label: string }> = [
   { id: 'stage_settle_lose', label: '日結算 (失敗)' },
   { id: 'shop', label: '夜市批發店' },
   { id: 'gacha', label: '衣櫃與扭蛋' },
+  { id: 'wardrobe_debug', label: '紙娃娃除錯台' },
   { id: 'recipe_book', label: '靈茶圖鑑' },
   { id: 'day_guide', label: '每日營業指南' },
   { id: 'weekend_market', label: '週末巷口市集' },
@@ -56,6 +61,11 @@ export function DebugOverlay({
   const debugClearSave = useGameStore((s) => s.debugClearSave);
   const openLeaderboardModal = useGameStore((s) => s.openLeaderboardModal);
   const startGachaTheaterPreview = useGameStore((s) => s.startGachaTheaterPreview);
+  const setShowWardrobeDebug = useGameStore((s) => s.setShowWardrobeDebug);
+  const debugUnlockAllCosmetics = useGameStore((s) => s.debugUnlockAllCosmetics);
+  const debugEquipStressTestOnStage = useGameStore((s) => s.debugEquipStressTestOnStage);
+  const debugRestoreStageLoadouts = useGameStore((s) => s.debugRestoreStageLoadouts);
+  const debugPreviewSavedLoadouts = useGameStore((s) => s.debugPreviewSavedLoadouts);
   const debugInjectPreviousSeasonLeaderboard = useGameStore(
     (s) => s.debugInjectPreviousSeasonLeaderboard
   );
@@ -77,6 +87,12 @@ export function DebugOverlay({
       setMockDate: (iso: string | null) => {
         useGameStore.getState().setMockClockIso(iso);
       },
+      openWardrobeDebug: (focus) => {
+        useGameStore.getState().setShowWardrobeDebug(true, focus ?? null);
+      },
+      unlockAllCosmetics: () => useGameStore.getState().debugUnlockAllCosmetics(),
+      equipStressTest: () => useGameStore.getState().debugEquipStressTestOnStage(),
+      restoreStageLoadouts: () => useGameStore.getState().debugRestoreStageLoadouts(),
     };
 
     if (typeof window !== 'undefined') {
@@ -196,6 +212,55 @@ export function DebugOverlay({
                 {label}
               </button>
             ))}
+          </div>
+        </div>
+
+        <div>
+          <div className="mb-1.5 font-black text-[#8C5E35]">🎎 紙娃娃與全衣櫃除錯</div>
+          <div className="flex flex-col gap-1.5">
+            <button
+              type="button"
+              data-testid="debug-open-paperdoll-workbench"
+              onClick={() => {
+                onClose();
+                setShowWardrobeDebug(true);
+              }}
+              className="cursor-pointer rounded-xl border border-[#4A3525] bg-[#FFE6B8] px-2.5 py-1.5 text-left font-black hover:bg-[#F4B942]"
+            >
+              開啟紙娃娃＆全衣櫃除錯台
+            </button>
+            <button
+              type="button"
+              data-testid="debug-unlock-all-cosmetics"
+              onClick={() => {
+                debugUnlockAllCosmetics();
+              }}
+              className="cursor-pointer rounded-xl border border-[#4A3525] bg-[#D8E8C8] px-2.5 py-1.5 text-left font-bold hover:bg-[#C3DFAC]"
+            >
+              一鍵解鎖全部 32 件衣櫃造型
+            </button>
+            <button
+              type="button"
+              data-testid="debug-equip-stress-test"
+              onClick={() => {
+                debugEquipStressTestOnStage();
+              }}
+              className="cursor-pointer rounded-xl border border-[#4A3525] bg-[#EFE3F7] px-2.5 py-1.5 text-left font-bold hover:bg-[#DFC9EE]"
+            >
+              5 角色 8 槽滿裝預覽（不寫入存檔）
+            </button>
+            {debugPreviewSavedLoadouts && (
+              <button
+                type="button"
+                data-testid="debug-restore-stage-loadouts"
+                onClick={() => {
+                  debugRestoreStageLoadouts();
+                }}
+                className="cursor-pointer rounded-xl border border-[#4A3525] bg-[#F5E6D3] px-2.5 py-1.5 text-left font-bold hover:bg-[#EAD2B5]"
+              >
+                還原原始衣櫃穿搭
+              </button>
+            )}
           </div>
         </div>
 

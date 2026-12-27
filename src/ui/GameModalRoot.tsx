@@ -15,6 +15,9 @@ const ShopModal = lazy(() =>
 const GachaDressingModal = lazy(() =>
   import('./modals/GachaDressingModal').then((m) => ({ default: m.GachaDressingModal })),
 );
+const PaperDollDebugModal = lazy(() =>
+  import('./modals/PaperDollDebugModal').then((m) => ({ default: m.PaperDollDebugModal })),
+);
 const LeaderboardModal = lazy(() =>
   import('./modals/LeaderboardModal').then((m) => ({ default: m.LeaderboardModal })),
 );
@@ -42,6 +45,7 @@ const DayGuideModal = lazy(() =>
 export function GameModalRoot() {
   const phase = useGameStore((s) => s.phase);
   const showGachaDressing = useGameStore((s) => s.showGachaDressing);
+  const showWardrobeDebug = useGameStore((s) => s.showWardrobeDebug);
   const activeGachaTheater = useGameStore((s) => s.activeGachaTheater);
   const showLeaderboardModal = useGameStore((s) => s.showLeaderboardModal);
   const showLeaderboardSettleModal = useGameStore((s) => s.showLeaderboardSettleModal);
@@ -62,6 +66,7 @@ export function GameModalRoot() {
         {phase === 'STAGE_SETTLE' && <StageSettleModal />}
         {phase === 'SHOP_PHASE' && <ShopModal />}
         {showGachaDressing && !activeGachaTheater && <GachaDressingModal />}
+        {showWardrobeDebug && !activeGachaTheater && <PaperDollDebugModal />}
         {showLeaderboardModal && <LeaderboardModal />}
         {showLeaderboardSettleModal && <LeaderboardSettleModal />}
         {(showRaceModal || showRaceShop) && <RaceModal />}

@@ -36,6 +36,7 @@ const SUITES: TestSuite[] = [
   { name: '難度分檔與月制賽季框架測試', script: 'tools/test_season_brackets.ts' },
   { name: '營業執照 Phase 2 測試', script: 'tools/test_license_phase2.ts' },
   { name: '扭蛋造型收集與紙娃娃衣櫃測試', script: 'tools/test_gacha.ts' },
+  { name: '紙娃娃與全衣櫃除錯檢視台測試', script: 'tools/test_paperdoll_debug.ts' },
   { name: '扭蛋劇場時間軸與演出導演測試', script: 'tools/test_gacha_theater.ts' },
   { name: '競速對戰單元與 10,000 場模擬測試', script: 'tools/test_race.ts' },
   { name: '排行榜分檔分榜與月結算測試', script: 'tools/test_leaderboard.ts' },
