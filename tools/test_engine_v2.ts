@@ -310,6 +310,23 @@ runTest('5. 高階杯免疫天降連消與自動亂合，僅 Lv.1 觸發 3+ 天�
 // 6. Lv.1 軟鎖保底清除（softlock_only 預設 vs always 開關）
 // ---------------------------------------------------------------------------
 runTest('6. Lv.1 軟鎖保底單格清除與滿盤重力補料驗證', () => {
+  // 開局全 Lv.1 但仍有合法合併時，軟鎖保底不得開啟且不可直接鎖定 Lv.1
+  const openingRun = createStageRun({ stageId: 'stage_1_order', seed: 'softlock-opening-check' });
+  assert.equal(
+    openingRun.isSoftlockFallbackActive,
+    false,
+    '開局雖無 Lv.2+ 但尚有合法合併，不應誤亮軟鎖保底',
+  );
+  const blockedOpeningLv1 = dispatchV2Action(openingRun, {
+    type: 'SELECT_TARGET',
+    target: { row: 0, col: 0 },
+  });
+  assert.equal(
+    blockedOpeningLv1.selectedCoord,
+    null,
+    '開局尚有合法合併時不應允許直接鎖定 Lv.1 保底',
+  );
+
   // 當場上有 Lv.2+ 炸彈杯且 lv1FallbackMode === 'softlock_only' 時，不可選 Lv.1
   const boardWithBomb = makeBoard(5, 5, (r, c) =>
     r === 0 && c === 0 ? makeCup('qingcha', 2) : makeCup('boba', 1),

@@ -113,7 +113,7 @@ export function isSoftlockFallbackAvailable(
   scoring: ScoringFormulaConfig = SCORING_CONFIG,
 ): boolean {
   if (scoring.lv1FallbackMode === 'always') return true;
-  return !hasAnyBombCup(board);
+  return !hasAnyBombCup(board) && !hasAnyLegalMerge(board);
 }
 
 /**
@@ -659,9 +659,12 @@ export function dispatchV2Action(
 
       const fallbackAllowed = isSoftlockFallbackAvailable(state.board, scoring);
       if (cup.tier === 1 && !fallbackAllowed) {
+        const hasBomb = hasAnyBombCup(state.board);
         return {
           ...state,
-          lastError: '盤面仍有 Lv.2+ 炸彈杯，請點選高階杯預覽，或先合併再鎖定',
+          lastError: hasBomb
+            ? '盤面仍有 Lv.2+ 炸彈杯，請點選高階杯預覽，或先合併再鎖定'
+            : '尚有同口味同階杯可合併，請先拖曳同口味同階杯合併造出 Lv.2+ 炸彈杯',
         };
       }
 
