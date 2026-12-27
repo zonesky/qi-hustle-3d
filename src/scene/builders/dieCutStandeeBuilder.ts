@@ -30,6 +30,11 @@ export interface DieCutMeshOptions {
   castShadow?: boolean;
   contactShadow?: boolean;
   feetOffsetFrac?: number;
+  /**
+   * Renders pre-shaded sculpted-clay item artwork as a single razor-sharp unlit sRGB plane
+   * (no double-lighting muddiness, no ACES desaturation, no triple-cardboard edge fringing).
+   */
+  crispUnlit?: boolean;
 }
 
 /**
@@ -51,6 +56,7 @@ export function createDieCutPapercraftMesh(opts: DieCutMeshOptions): THREE.Group
     castShadow = true,
     contactShadow = false,
     feetOffsetFrac = 0,
+    crispUnlit = false,
   } = opts;
 
   const group = new THREE.Group();
@@ -85,50 +91,64 @@ export function createDieCutPapercraftMesh(opts: DieCutMeshOptions): THREE.Group
   );
 
   const frontGeo = new THREE.PlaneGeometry(width, height);
-  const frontMat = new THREE.MeshStandardMaterial({
-    map: fallbackTex,
-    transparent: true,
-    alphaTest: 0.28,
-    roughness: 0.72,
-    metalness: 0.02,
-    side: THREE.DoubleSide,
-  });
+  const frontMat = crispUnlit
+    ? new THREE.MeshBasicMaterial({
+        map: fallbackTex,
+        transparent: true,
+        alphaTest: 0.08,
+        toneMapped: false,
+        side: THREE.DoubleSide,
+      })
+    : new THREE.MeshStandardMaterial({
+        map: fallbackTex,
+        transparent: true,
+        alphaTest: 0.28,
+        roughness: 0.72,
+        metalness: 0.02,
+        side: THREE.DoubleSide,
+      });
 
   const frontMesh = new THREE.Mesh(frontGeo, frontMat);
-  frontMesh.position.set(0, height * 0.5, 0.024);
+  frontMesh.position.set(0, height * 0.5, crispUnlit ? 0.01 : 0.024);
   frontMesh.castShadow = false;
   frontMesh.receiveShadow = false;
   pivot.add(frontMesh);
 
-  // Cream cardboard backing thickness layer (single unified shadow caster)
-  const backGeo = new THREE.PlaneGeometry(width * 1.03, height * 1.03);
-  const backMat = new THREE.MeshStandardMaterial({
-    map: fallbackTex,
-    color: backingColor,
-    transparent: true,
-    alphaTest: 0.25,
-    roughness: 0.9,
-    metalness: 0.0,
-    side: THREE.DoubleSide,
-  });
-  const backMesh = new THREE.Mesh(backGeo, backMat);
-  backMesh.position.set(0, height * 0.5, -0.014);
-  backMesh.castShadow = castShadow;
-  pivot.add(backMesh);
+  let backMesh: THREE.Mesh | null = null;
+  let backMat: THREE.MeshStandardMaterial | null = null;
+  let coreMat: THREE.MeshStandardMaterial | null = null;
 
-  // Mid cardboard core layer for 2.5D thickness
-  const coreMat = new THREE.MeshStandardMaterial({
-    map: fallbackTex,
-    color: 0xd8b892,
-    transparent: true,
-    alphaTest: 0.25,
-    roughness: 0.95,
-    side: THREE.DoubleSide,
-  });
-  const coreMesh = new THREE.Mesh(backGeo, coreMat);
-  coreMesh.position.set(0, height * 0.5, 0.004);
-  coreMesh.castShadow = false;
-  pivot.add(coreMesh);
+  if (!crispUnlit) {
+    // Cream cardboard backing thickness layer (single unified shadow caster)
+    const backGeo = new THREE.PlaneGeometry(width * 1.03, height * 1.03);
+    backMat = new THREE.MeshStandardMaterial({
+      map: fallbackTex,
+      color: backingColor,
+      transparent: true,
+      alphaTest: 0.25,
+      roughness: 0.9,
+      metalness: 0.0,
+      side: THREE.DoubleSide,
+    });
+    backMesh = new THREE.Mesh(backGeo, backMat);
+    backMesh.position.set(0, height * 0.5, -0.014);
+    backMesh.castShadow = castShadow;
+    pivot.add(backMesh);
+
+    // Mid cardboard core layer for 2.5D thickness
+    coreMat = new THREE.MeshStandardMaterial({
+      map: fallbackTex,
+      color: 0xd8b892,
+      transparent: true,
+      alphaTest: 0.25,
+      roughness: 0.95,
+      side: THREE.DoubleSide,
+    });
+    const coreMesh = new THREE.Mesh(backGeo, coreMat);
+    coreMesh.position.set(0, height * 0.5, 0.004);
+    coreMesh.castShadow = false;
+    pivot.add(coreMesh);
+  }
 
   const applyTexture = (tex: THREE.Texture, silKey: string) => {
     if (group.userData.__disposed) {
@@ -136,12 +156,16 @@ export function createDieCutPapercraftMesh(opts: DieCutMeshOptions): THREE.Group
     }
     frontMat.map = tex;
     frontMat.needsUpdate = true;
-    backMat.map = tex;
-    backMat.needsUpdate = true;
-    coreMat.map = tex;
-    coreMat.needsUpdate = true;
+    if (backMat) {
+      backMat.map = tex;
+      backMat.needsUpdate = true;
+    }
+    if (coreMat) {
+      coreMat.map = tex;
+      coreMat.needsUpdate = true;
+    }
 
-    if (castShadow) {
+    if (castShadow && backMesh) {
       const silTex = getOrCreateDilatedSilhouetteTexture(silKey, tex);
       if (silTex) {
         backMesh.customDepthMaterial = new THREE.MeshDepthMaterial({

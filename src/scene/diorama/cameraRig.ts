@@ -117,26 +117,39 @@ export class DioramaCameraRig {
     this.lastViewportWidth = w;
 
     this.camera.aspect = aspect;
-    this.baseFov = isPortrait ? 26.0 : 30.5;
+    this.baseFov = isPortrait ? 24.0 : 30.5;
     this.camera.fov = this.baseFov;
     this.appliedFovPunch = 0;
     this.camera.updateProjectionMatrix();
 
     const bounds = this.computeBoardOuterBounds(rows, cols);
-    const targetBottomDvh = isPortrait ? 10.6 : 3.0;
+    // On portrait mobile (3D buildings hidden), center the 3D board cleanly inside the open vertical playfield
+    // between the 2D Bobo+Order Counter (~220px from top) and the Hinoki Bottom Thumb Dock (~82px from bottom)
+    // so there is zero awkward empty stone void on any phone aspect ratio (360x800, 390x844, 430x932).
+    let targetBottomDvh = 3.0;
+    if (isPortrait) {
+      const topReservedPx = 222;
+      const bottomReservedPx = 86;
+      const openHeightPx = Math.max(260, h - topReservedPx - bottomReservedPx);
+      const estBoardHeightPx = Math.min(w * 0.985 * Math.sin(THREE.MathUtils.degToRad(74.0)), openHeightPx);
+      const extraSpacePx = Math.max(0, openHeightPx - estBoardHeightPx);
+      // Slight ergonomic bias (45% bottom / 55% top of spare room) keeps board comfortable for one-handed thumb reach
+      const desiredBottomPx = bottomReservedPx + extraSpacePx * 0.44;
+      targetBottomDvh = THREE.MathUtils.clamp((desiredBottomPx / h) * 100, 12.0, 24.0);
+    }
     let targetBoardVw = isPortrait
-      ? 98.0
+      ? 98.5
       : aspect > 1.82
       ? THREE.MathUtils.lerp(60.0, 58.2, THREE.MathUtils.clamp((aspect - 1.82) / 0.45, 0, 1))
       : 60.0;
 
     let pitchDeg: number;
     if (isPortrait) {
-      // Dedicated portrait mobile merge-board angle:
-      // - 52.5° + telephoto 26° FOV reduces top-row foreshortening so every board cell is taller/squarer
-      //   while keeping Bobo's face visible under the awning and warm alley houses framed at top
-      // - Paired with 98vw board width + 10.6dvh bottom dock runway + collapsed 3D joker shelf.
-      pitchDeg = 52.5;
+      // Dedicated clean top-down portrait merge-board framing (3D buildings hidden on portrait):
+      // - 74° pitch + 24° telephoto FOV renders crisp near-square tiles (sin 74° = 0.961)
+      // - 98.5vw board width maximizes tile touch area (~62px cells) and minimizes misclicks
+      // - 13.5dvh bottom runway centers the board cleanly between the 2D Bobo+Order Counter and Bottom Thumb Dock
+      pitchDeg = 74.0;
     } else if (aspect <= 1.78) {
       const tAspect = THREE.MathUtils.clamp((aspect - 1.0) / (1.78 - 1.0), 0, 1);
       pitchDeg = THREE.MathUtils.lerp(38.0, 33.4, tAspect);
@@ -226,13 +239,7 @@ export class DioramaCameraRig {
 
     let solved = solveForPitch(pitchDeg, targetBoardVw);
 
-    if (isPortrait && solved.skyTopNdcY < 1.02) {
-      // Viewport stage-bounds clamp: prevent ultra-tall portrait screens from exposing empty void above the skyline backdrop.
-      for (let step = 0; step < 6 && solved.skyTopNdcY < 1.02; step++) {
-        pitchDeg = Math.min(64.0, pitchDeg + 1.0);
-        solved = solveForPitch(pitchDeg, targetBoardVw);
-      }
-    } else if (!isPortrait && solved.roofNdcY > 0.96) {
+    if (!isPortrait && solved.roofNdcY > 0.96) {
       for (let step = 0; step < 6 && solved.roofNdcY > 0.96; step++) {
         pitchDeg = Math.max(24.5, pitchDeg - 1.4);
         targetBoardVw = Math.max(58.0, targetBoardVw - 0.35);
