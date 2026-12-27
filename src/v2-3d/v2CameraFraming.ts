@@ -105,11 +105,11 @@ export function computeV2SafePlayfield(
   let bottom: number;
 
   if (mode === 'portrait') {
-    // 390×844 手機直屏：頂部雙列狀態/訂單帶 + 底部預覽與出餐引爆實體鍵帶
+    // 390×844 手機直屏：頂部雙列狀態/訂單帶 + 底部預覽與副手／出餐雙實體鍵帶
     left = insets.left + 10;
     right = w - insets.right - 10;
     top = insets.top + 150;
-    bottom = h - insets.bottom - 134;
+    bottom = h - insets.bottom - 142;
   } else if (mode === 'landscape-compact') {
     // 844×390 短高橫屏：左右雙欄 HUD，上下零橫條，棋盤獨享 100% 垂直高度
     const railW = Math.min(198, Math.max(172, Math.round(w * 0.23)));
@@ -156,6 +156,13 @@ function getBoardWorldTestPoints(rows: number, cols: number): THREE.Vector3[] {
   // 包含後排杯體頂部安全高度，避免斜視角下高階杯頂端超進頂部 HUD 區
   const cupCrownY = (0.24 + 0.66) * s;
 
+  // 納入棋盤上緣 3 格法寶木架（slotCount = 3, totalWidth = 2.88, shelfZ = boardTopZ - 0.48）與立牌頂端
+  const boardTopLocalZ = BOARD_Z_OFFSET - (rows * CELL_STEP) / 2;
+  const shelfBackLocalZ = boardTopLocalZ - 0.48 - 0.42;
+  const shelfHalfW = 1.48 * s;
+  const shelfBackWorldZ = BOARD_Z_OFFSET + (shelfBackLocalZ - BOARD_Z_OFFSET) * s;
+  const shelfCrownY = 0.96 * s;
+
   return [
     new THREE.Vector3(leftX, trayY, topZ),
     new THREE.Vector3(rightX, trayY, topZ),
@@ -163,6 +170,10 @@ function getBoardWorldTestPoints(rows: number, cols: number): THREE.Vector3[] {
     new THREE.Vector3(leftX, trayY, bottomZ),
     new THREE.Vector3(leftX, cupCrownY, topZ + outerHalfCell * 0.45 * s),
     new THREE.Vector3(rightX, cupCrownY, topZ + outerHalfCell * 0.45 * s),
+    new THREE.Vector3(-shelfHalfW, trayY, shelfBackWorldZ),
+    new THREE.Vector3(shelfHalfW, trayY, shelfBackWorldZ),
+    new THREE.Vector3(-shelfHalfW, shelfCrownY, shelfBackWorldZ + 0.18 * s),
+    new THREE.Vector3(shelfHalfW, shelfCrownY, shelfBackWorldZ + 0.18 * s),
   ];
 }
 
@@ -319,6 +330,10 @@ export function solveV2CameraFraming(params: {
             lzHi = curLz;
           }
         }
+      }
+      if (layoutMode === 'desktop') {
+        // 桌機取上界 lzHi，保證 m.bottom <= targetBottom，避免 14 步二分尾差導致 6×6 誤判 fitsHeight=false 而大幅拉遠鏡頭
+        curLz = lzHi;
       }
 
       // 內層二分求解 lookX（處理左右不對稱 safe-area insets）

@@ -185,10 +185,20 @@ export function createDieCutPapercraftMesh(opts: DieCutMeshOptions): THREE.Group
   group.userData.__applyStandeeTexture = applyTexture;
 
   // Load real WebP texture asynchronously and hot-swap onto front/back/core + dilated shadow depth
+  // Always dispatch via group.userData.__applyStandeeTexture so caller overrides (e.g. oolong tint)
+  // are never overwritten by a late-arriving async texture callback.
+  const dispatchApply = (tex: THREE.Texture, silKey: string) => {
+    const fn = group.userData.__applyStandeeTexture;
+    if (typeof fn === 'function') {
+      (fn as (t: THREE.Texture, k: string) => void)(tex, silKey);
+    } else {
+      applyTexture(tex, silKey);
+    }
+  };
   if (texturePathOverride) {
-    loadPathTexture(texturePathOverride, (tex) => applyTexture(tex, texturePathOverride));
+    loadPathTexture(texturePathOverride, (tex) => dispatchApply(tex, texturePathOverride));
   } else {
-    loadAssetTexture(assetKey, (tex) => applyTexture(tex, assetKey));
+    loadAssetTexture(assetKey, (tex) => dispatchApply(tex, assetKey));
   }
 
   return group;

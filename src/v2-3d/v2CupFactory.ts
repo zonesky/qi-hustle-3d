@@ -180,7 +180,26 @@ export function loadOolongTintedTexture(onReady: (tex: THREE.CanvasTexture) => v
 // 2. 快取 3D 紙札小標（階級 Lv.1~4 / 訂單 🎯 / 汙染 汙2·汙1·焦糊）
 // ============================================================================
 
+const BADGE_FONT_FAMILY =
+  '"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif';
+
 const badgeTextureCache = new Map<string, THREE.CanvasTexture>();
+const badgeTextureRedraws = new Map<string, () => void>();
+let badgeFontReadyHooked = false;
+
+function ensureBadgeFontReadyHook(): void {
+  if (badgeFontReadyHooked || typeof document === 'undefined' || !document.fonts) {
+    return;
+  }
+  badgeFontReadyHooked = true;
+  const redrawAll = () => {
+    for (const redraw of badgeTextureRedraws.values()) {
+      redraw();
+    }
+  };
+  void document.fonts.ready.then(redrawAll);
+  document.fonts.addEventListener?.('loadingdone', redrawAll);
+}
 
 function getOrCreateBadgeTexture(
   key: string,
@@ -193,38 +212,50 @@ function getOrCreateBadgeTexture(
   if (existing) return existing;
   if (typeof document === 'undefined') return null;
 
+  ensureBadgeFontReadyHook();
+
   const canvas = document.createElement('canvas');
   canvas.width = 160;
   canvas.height = 72;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-  // 手作和紙圓角印章卡片
-  const pad = 6;
-  const w = canvas.width - pad * 2;
-  const h = canvas.height - pad * 2;
-  const r = 18;
-  ctx.beginPath();
-  ctx.roundRect(pad, pad, w, h, r);
-  ctx.fillStyle = bgHex;
-  ctx.fill();
-  ctx.lineWidth = 6;
-  ctx.strokeStyle = borderHex;
-  ctx.stroke();
-
-  ctx.fillStyle = textHex;
-  ctx.font = '800 34px "Noto Sans TC", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 2);
-
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.userData.__sharedCache = true;
-  tex.needsUpdate = true;
+
+  const draw = () => {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // 手作和紙圓角印章卡片
+    const pad = 6;
+    const w = canvas.width - pad * 2;
+    const h = canvas.height - pad * 2;
+    const r = 18;
+    ctx.beginPath();
+    ctx.roundRect(pad, pad, w, h, r);
+    ctx.fillStyle = bgHex;
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = borderHex;
+    ctx.stroke();
+
+    ctx.fillStyle = textHex;
+    ctx.font = `800 34px ${BADGE_FONT_FAMILY}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 2);
+    tex.needsUpdate = true;
+  };
+
+  draw();
   badgeTextureCache.set(key, tex);
+  badgeTextureRedraws.set(key, draw);
+
+  // 主動觸發對應 CJK unicode-range 子集下載，完成後原地重繪消除冷啟動豆腐框
+  if (document.fonts?.load) {
+    void document.fonts.load(`800 34px "Noto Sans TC"`, text).then(draw);
+  }
   return tex;
 }
 
@@ -297,7 +328,7 @@ function getOrCreateTierStampTexture(tier: 2 | 3 | 4): THREE.CanvasTexture | nul
   }
 
   // 大號粗體印章數字（2 / 3 / 4）
-  ctx.font = '900 76px "Noto Sans TC", sans-serif';
+  ctx.font = `900 76px ${BADGE_FONT_FAMILY}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
@@ -332,34 +363,158 @@ export function getCupTiltForLayout(layoutMode: V2LayoutMode): {
   return { tiltX: -0.58, baseZ: 0.28, baseSize: 0.80 };
 }
 
+let cachedIceCrackTexture: THREE.CanvasTexture | null = null;
+let cachedThickIceFrameTexture: THREE.CanvasTexture | null = null;
+
+function getOrCreateThickIceFrameTexture(): THREE.CanvasTexture | null {
+  if (cachedThickIceFrameTexture) return cachedThickIceFrameTexture;
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.clearRect(0, 0, 256, 256);
+  // 中心保持通透讓飲料口味清晰辨認，僅在六邊形外框繪製結霜冰稜與高光角
+  const cx = 128;
+  const cy = 128;
+  const drawHex = (radius: number) => {
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (Math.PI / 3) * i - Math.PI / 6;
+      const x = cx + Math.cos(a) * radius;
+      const y = cy + Math.sin(a) * radius;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+  };
+
+  drawHex(112);
+  ctx.strokeStyle = 'rgba(43, 135, 184, 0.92)';
+  ctx.lineWidth = 18;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+
+  drawHex(108);
+  ctx.strokeStyle = 'rgba(218, 246, 255, 0.94)';
+  ctx.lineWidth = 8;
+  ctx.stroke();
+
+  // 四角微冰稜高光（不遮擋中央杯體）
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(64, 52);
+  ctx.lineTo(84, 70);
+  ctx.moveTo(192, 52);
+  ctx.lineTo(172, 70);
+  ctx.moveTo(58, 196);
+  ctx.lineTo(80, 178);
+  ctx.moveTo(198, 196);
+  ctx.lineTo(176, 178);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData.__sharedCache = true;
+  tex.needsUpdate = true;
+  cachedThickIceFrameTexture = tex;
+  return tex;
+}
+
+function getOrCreateIceCrackTexture(): THREE.CanvasTexture | null {
+  if (cachedIceCrackTexture) return cachedIceCrackTexture;
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.clearRect(0, 0, 256, 256);
+  // 繪製鮮明裂冰線與微藍半透明冰片邊緣
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.lineWidth = 6;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(46, 36);
+  ctx.lineTo(116, 118);
+  ctx.lineTo(192, 92);
+  ctx.moveTo(116, 118);
+  ctx.lineTo(92, 206);
+  ctx.moveTo(116, 118);
+  ctx.lineTo(188, 198);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(54, 152, 204, 0.72)';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  cachedIceCrackTexture = tex;
+  return tex;
+}
+
+export function getOrCreateFloatingBadgeTexture(
+  cacheKey: string,
+  text: string,
+  bgHex: string,
+  borderHex: string,
+  textHex: string,
+): THREE.CanvasTexture | null {
+  return getOrCreateBadgeTexture(cacheKey, text, bgHex, borderHex, textHex);
+}
+
 export function buildCupVisualSignature(
   cup: CupEntity,
   matchesOrder: boolean,
   layoutMode: V2LayoutMode,
+  options: { floatingBombs?: boolean; ripeOnlyForCounterBonus?: boolean } = {},
 ): string {
-  return `${cup.kind}:${cup.tier}:${cup.corruptionCountdown ?? 'n'}:${matchesOrder ? 'o' : 'x'}:${layoutMode}`;
+  const fl = options.floatingBombs && cup.tier >= 2 ? 'f' : 'g';
+  const rp = options.ripeOnlyForCounterBonus ? 'r' : 'a';
+  return `${cup.kind}:${cup.tier}:${cup.corruptionCountdown ?? 'n'}:i${cup.iceLayers}:${matchesOrder ? 'o' : 'x'}:${fl}:${rp}:${layoutMode}`;
 }
 
 /**
  * 在 boardRootGroup 區域座標系中建立單一 3D 杯體模型（零新美術資產）：
  * - 複用既有立牌幾何與貼圖（oolong 走離屏去飽和亮紫重著色）
  * - Lv.1~Lv.4 明確縮放階梯 ＋ 杯墊光環 ＋ 快取紙札階級標
- * - 訂單目標防誤合護環（🎯）
- * - Boss 汙染（汙2／汙1／焦糊）暗紫染色與 3D 標籤
+ * - 訂單目標防誤合護環（◎）
+ * - 碎冰 2 層厚冰／1 層裂冰（複用 obstacle_ice＋裂紋疊片）
+ * - 第 4 關浮空炮台光環與「浮」角標
+ * - Boss 汙染（汙2／汙1／焦糊；第 5 關臨界 汙1·3×! 區隔）
  */
 export function createV2CupVisual(params: {
   cup: CupEntity;
   orders: readonly OrderProgressState[];
   layoutMode: V2LayoutMode;
   isDragProxy?: boolean;
+  floatingBombs?: boolean;
+  ripeOnlyForCounterBonus?: boolean;
 }): THREE.Group {
-  const { cup, orders, layoutMode, isDragProxy = false } = params;
+  const {
+    cup,
+    orders,
+    layoutMode,
+    isDragProxy = false,
+    floatingBombs = false,
+    ripeOnlyForCounterBonus = false,
+  } = params;
   const style = V2_CUP_STYLES[cup.kind];
   const { tiltX, baseZ, baseSize } = getCupTiltForLayout(layoutMode);
   const tierScale = TIER_SCALE_TABLE[cup.tier];
   const isCorrupted = cup.corruptionCountdown !== null;
   const isSludge = cup.corruptionCountdown === 0;
-  const matchesOrder = !isCorrupted && doesCupMatchUnfinishedOrder(cup, orders);
+  const isIced = cup.iceLayers > 0;
+  const isFloatingBomb = floatingBombs && cup.tier >= 2 && !isDragProxy;
+  const matchesOrder = !isCorrupted && !isIced && doesCupMatchUnfinishedOrder(cup, orders);
 
   const root = new THREE.Group();
   root.userData = {
@@ -369,6 +524,8 @@ export function createV2CupVisual(params: {
     isBomb: cup.tier >= 2,
     isCorrupted,
     isSludge,
+    iceLayers: cup.iceLayers,
+    isFloatingBomb,
   };
 
   // 1. 底部木杯墊（帶口味專屬色緣）
@@ -455,6 +612,40 @@ export function createV2CupVisual(params: {
     }
   }
 
+  if (!isDragProxy && isFloatingBomb) {
+    const floatRingGeo = new THREE.RingGeometry(0.32, 0.42, 24);
+    const floatRingMat = new THREE.MeshBasicMaterial({
+      color: 0x52d6ff,
+      transparent: true,
+      opacity: 0.88,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const floatRing = new THREE.Mesh(floatRingGeo, floatRingMat);
+    floatRing.rotation.x = -Math.PI / 2;
+    floatRing.position.set(0, -0.12, 0);
+    floatRing.name = 'v2_float_ring';
+    root.add(floatRing);
+  }
+
+  if (!isDragProxy && isIced) {
+    const iceRingGeo = new THREE.RingGeometry(0.35, 0.44, 6);
+    const iceRingMat = new THREE.MeshBasicMaterial({
+      color: cup.iceLayers === 2 ? 0x3caae0 : 0x9ce2ff,
+      transparent: true,
+      opacity: cup.iceLayers === 2 ? 0.94 : 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const iceRing = new THREE.Mesh(iceRingGeo, iceRingMat);
+    iceRing.rotation.x = -Math.PI / 2;
+    iceRing.position.set(0, 0.028, 0);
+    iceRing.name = 'v2_ice_ring';
+    iceRing.userData.iceLayers = cup.iceLayers;
+    root.add(iceRing);
+  }
+
   // 3. 主杯體立牌（crispUnlit 保留清晰黏土筆觸與描邊）
   const cupSize = baseSize * tierScale;
   const cupStandee = createDieCutPapercraftMesh({
@@ -475,8 +666,15 @@ export function createV2CupVisual(params: {
 
   // 若為烏龍茶（oolong），將離屏去飽和亮紫重著色貼圖掛回立牌前端材質
   if (cup.kind === 'oolong') {
+    const origApply = cupStandee.userData.__applyStandeeTexture as
+      | ((tex: THREE.Texture, silKey: string) => void)
+      | undefined;
     const applyOolong = (tex: THREE.CanvasTexture) => {
       if (root.userData.__disposed || cupStandee.userData.__disposed) return;
+      if (origApply) {
+        origApply(tex, 'oolong_tinted');
+        return;
+      }
       cupStandee.traverse((obj) => {
         if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshBasicMaterial) {
           // 僅替換杯體主立牌平面，不動底部 Contact Shadow 圓盤
@@ -533,19 +731,141 @@ export function createV2CupVisual(params: {
       }
     }
 
+    if (isIced) {
+      // 複用核准貼圖 obstacle_ice：降低中心遮擋不透明度並下移底座，改由冰藍外框＋裂紋區辨厚冰2／裂冰1，確保杯內飲料口味一目了然
+      const iceScale = cup.iceLayers === 2 ? 0.78 : 0.68;
+      const iceMat = new THREE.MeshBasicMaterial({
+        color: 0xe6f8ff,
+        transparent: true,
+        opacity: cup.iceLayers === 2 ? 0.52 : 0.34,
+        depthWrite: false,
+      });
+      loadAssetTexture('obstacle_ice', (tex) => {
+        if (root.userData.__disposed) return;
+        iceMat.map = tex;
+        iceMat.needsUpdate = true;
+      });
+      const icePlane = new THREE.Mesh(
+        new THREE.PlaneGeometry(cupSize * iceScale, cupSize * iceScale),
+        iceMat,
+      );
+      icePlane.position.set(0, cupSize * (cup.iceLayers === 2 ? 0.32 : 0.28), 0.044);
+      icePlane.renderOrder = 8;
+      pivot.add(icePlane);
+
+      if (cup.iceLayers === 2) {
+        const frameTex = getOrCreateThickIceFrameTexture();
+        if (frameTex) {
+          const framePlane = new THREE.Mesh(
+            new THREE.PlaneGeometry(cupSize * 0.96, cupSize * 0.96),
+            new THREE.MeshBasicMaterial({
+              map: frameTex,
+              transparent: true,
+              opacity: 0.95,
+              depthWrite: false,
+              toneMapped: false,
+            }),
+          );
+          framePlane.position.set(0, cupSize * 0.48, 0.05);
+          framePlane.renderOrder = 9;
+          pivot.add(framePlane);
+        }
+      } else if (cup.iceLayers === 1) {
+        const crackTex = getOrCreateIceCrackTexture();
+        if (crackTex) {
+          const crackPlane = new THREE.Mesh(
+            new THREE.PlaneGeometry(cupSize * 0.9, cupSize * 0.9),
+            new THREE.MeshBasicMaterial({
+              map: crackTex,
+              transparent: true,
+              opacity: 0.95,
+              depthWrite: false,
+              toneMapped: false,
+            }),
+          );
+          crackPlane.position.set(0, cupSize * 0.48, 0.052);
+          crackPlane.renderOrder = 9;
+          pivot.add(crackPlane);
+        }
+      }
+
+      const iceLabel = cup.iceLayers === 2 ? '冰2' : '冰1';
+      const iceBg = cup.iceLayers === 2 ? '#2B87B8' : '#5EBCE6';
+      const iceBadgeTex = getOrCreateBadgeTexture(
+        `ice_${iceLabel}`,
+        iceLabel,
+        iceBg,
+        '#FFFFFF',
+        '#FFFFFF',
+      );
+      if (iceBadgeTex) {
+        const iceBadge = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.38, 0.19),
+          new THREE.MeshBasicMaterial({
+            map: iceBadgeTex,
+            transparent: true,
+            depthTest: false,
+            depthWrite: false,
+            toneMapped: false,
+          }),
+        );
+        iceBadge.renderOrder = 13;
+        iceBadge.position.set(-cupSize * 0.22, cupSize * 0.78, 0.062);
+        pivot.add(iceBadge);
+      }
+    }
+
+    if (isFloatingBomb) {
+      const flTex = getOrCreateBadgeTexture(
+        'floating_turret_tag',
+        '浮空',
+        '#1D83C6',
+        '#E2F6FF',
+        '#FFFFFF',
+      );
+      if (flTex) {
+        const flBadge = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.38, 0.175),
+          new THREE.MeshBasicMaterial({
+            map: flTex,
+            transparent: true,
+            depthTest: false,
+            depthWrite: false,
+            toneMapped: false,
+          }),
+        );
+        flBadge.renderOrder = 12;
+        flBadge.position.set(-cupSize * 0.22, cupSize * 0.82, 0.056);
+        pivot.add(flBadge);
+      }
+    }
+
     if (isCorrupted) {
-      const cLabel = isSludge ? '焦糊' : `汙${cup.corruptionCountdown}`;
-      const cBg = isSludge ? '#3A234A' : cup.corruptionCountdown === 1 ? '#D63864' : '#7A42B5';
+      const cLabel = isSludge
+        ? '焦糊'
+        : ripeOnlyForCounterBonus
+        ? cup.corruptionCountdown === 1
+          ? '汙1·3×!'
+          : '汙2·等1'
+        : `汙${cup.corruptionCountdown}`;
+      const cBg = isSludge
+        ? '#3A234A'
+        : cup.corruptionCountdown === 1
+        ? '#D63864'
+        : ripeOnlyForCounterBonus
+        ? '#5E447D'
+        : '#7A42B5';
       const cTex = getOrCreateBadgeTexture(
         `corr_${cLabel}`,
         cLabel,
         cBg,
-        '#FFF3D6',
+        cup.corruptionCountdown === 1 && ripeOnlyForCounterBonus ? '#FFE047' : '#FFF3D6',
         '#FFF8EE',
       );
       if (cTex) {
+        const badgeW = ripeOnlyForCounterBonus && !isSludge ? 0.54 : 0.42;
         const cBadge = new THREE.Mesh(
-          new THREE.PlaneGeometry(0.42, 0.205),
+          new THREE.PlaneGeometry(badgeW, 0.205),
           new THREE.MeshBasicMaterial({
             map: cTex,
             transparent: true,
@@ -558,7 +878,7 @@ export function createV2CupVisual(params: {
         cBadge.position.set(-cupSize * 0.20, cupSize * 0.78, 0.052);
         pivot.add(cBadge);
       }
-    } else if (matchesOrder) {
+    } else if (matchesOrder && !isFloatingBomb) {
       const ordTex = getOrCreateBadgeTexture(
         'order_target',
         '◎訂單',

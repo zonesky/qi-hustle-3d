@@ -7,7 +7,11 @@ import type {
   StageRunState,
   TurnResolution,
 } from '../engine-v2';
-import { doesCupMatchUnfinishedOrder } from '../engine-v2';
+import {
+  CAPTAIN_PROFILES,
+  STAGE_CONFIGS,
+  doesCupMatchUnfinishedOrder,
+} from '../engine-v2';
 import { getAssetEntry } from '../data';
 import { audioManager } from '../audio';
 import {
@@ -17,6 +21,7 @@ import {
 } from '../scene/core/disposalRegistry';
 import {
   clearAndDisposeGroup,
+  createDieCutPapercraftMesh,
   disposeObject3D,
   updateDieCutStandeeTexturePath,
 } from '../scene/builders/dieCutStandeeBuilder';
@@ -31,14 +36,17 @@ import {
   detectRecommendedPostFxQuality,
   DioramaPostFx,
 } from '../scene/diorama/dioramaPostFx';
-import { rebuildBoardFrame } from '../scene/diorama/boardAndShelfBuilder';
+import {
+  rebuildBoardFrame,
+  rebuildJokerShelf,
+} from '../scene/diorama/boardAndShelfBuilder';
 import {
   evaluateOvershootPopScale,
   GameFeelCoordinator,
 } from '../scene/diorama/gameFeel';
 import { resetSharedGlbPropLoader } from '../scene/diorama/glbPropLoader';
 import { setTextureMaxAnisotropy } from '../scene/textures/textureCache';
-import type { CellVisualState } from '../scene/diorama/types';
+import type { CellVisualState, JokerSlotVisualState } from '../scene/diorama/types';
 import {
   getCellLocalPos,
   getCellWorldPos,
@@ -113,6 +121,7 @@ export class V2DioramaController {
   /** 統一承載 5×5 / 6×6 等比縮放 s = 5/N 與 Z 補償，所有棋盤物件/杯體/拖曳代理/特效皆掛於此空間下 */
   private boardRootGroup = new THREE.Group();
   private boardFrameGroup = new THREE.Group();
+  private jokerShelfGroup = new THREE.Group();
   private boardGroup = new THREE.Group();
   private cupLayerGroup = new THREE.Group();
   private previewGroup = new THREE.Group();
@@ -124,6 +133,10 @@ export class V2DioramaController {
   private inputLocked = false;
 
   private cellVisuals = new Map<string, CellVisualState>();
+  private jokerSlotVisuals: JokerSlotVisualState[] = [];
+  private jokerGlowMeshes: THREE.Mesh[] = [];
+  private triggeredJokerSlots = new Set<number>();
+  private lastEquippedJokersSig = '';
   private cupVisuals = new Map<string, V2CupVisualRecord>();
   private previewActive = false;
   private previewSolidKeys = new Set<string>();
@@ -131,6 +144,8 @@ export class V2DioramaController {
   private lastPreviewSignature = '';
   private boboGroup: THREE.Group | null = null;
   private boboStepCrate: THREE.Group | null = null;
+  private landladyBossGroup: THREE.Group | null = null;
+  private landladyHitPhase = 0;
   private gachaMachineGroup: THREE.Group | null = null;
   private raceBoardGroup: THREE.Group | null = null;
   private dustPoints: THREE.Points | null = null;
@@ -230,6 +245,7 @@ export class V2DioramaController {
     this.rootGroup.add(this.shopStageGroup);
     this.rootGroup.add(this.boardRootGroup);
     this.boardRootGroup.add(this.boardFrameGroup);
+    this.boardRootGroup.add(this.jokerShelfGroup);
     this.boardRootGroup.add(this.boardGroup);
     this.boardRootGroup.add(this.cupLayerGroup);
     this.boardRootGroup.add(this.previewGroup);
@@ -271,9 +287,23 @@ export class V2DioramaController {
     this.dustPoints = stage.dustPoints;
     this.stageAmbienceRig = stage.ambienceRig;
 
-    // Gate 1B 零 Phase 2 膨脹：隱藏扭蛋機與公告欄立牌，保持畫面專注在茶舖與核心棋盤
+    // Phase 2B-1 嚴守邊界：維持隱藏扭蛋機與公告欄立牌（扭蛋互動歸 Phase 2B-2）
     if (this.gachaMachineGroup) this.gachaMachineGroup.visible = false;
     if (this.raceBoardGroup) this.raceBoardGroup.visible = false;
+
+    // 第 5 關包租婆 Boss 立牌（零新資產，複用 standee_landlady，平時隱藏、桌機進第 5 關才顯現）
+    const landladyStandee = createDieCutPapercraftMesh({
+      assetKey: 'standee_landlady',
+      width: 2.08,
+      height: 2.12,
+      tiltX: -0.14,
+      contactShadow: true,
+    });
+    landladyStandee.name = 'v2_boss_landlady_standee';
+    landladyStandee.position.set(2.58, 0.24, -4.18);
+    landladyStandee.visible = false;
+    this.shopStageGroup.add(landladyStandee);
+    this.landladyBossGroup = landladyStandee;
 
     this.rebuildBoard(5, 5);
     this.updateCameraFraming();
@@ -303,10 +333,23 @@ export class V2DioramaController {
       cupLayerGroup: this.cupLayerGroup,
       boardEffectsGroup: this.boardEffectsGroup,
       cupVisuals: this.cupVisuals,
+      getJokerSlotVisuals: () => this.jokerSlotVisuals,
       gameFeel: this.gameFeel,
       getLayoutMode: () => this.getCurrentLayoutMode(),
+      isFloatingBombsStage: () =>
+        Boolean(this.lastState && STAGE_CONFIGS[this.lastState.stageId].modifiers.floatingBombs),
+      isRipeOnlyStage: () =>
+        Boolean(
+          this.lastState &&
+            STAGE_CONFIGS[this.lastState.stageId].modifiers.ripeOnlyForCounterBonus,
+        ),
       isReducedMotion: () => this.reducedMotion,
       getNowSec: () => this.timer.getElapsed(),
+      onBossShieldHit: (damage) => {
+        if (damage > 0) {
+          this.landladyHitPhase = 1.0;
+        }
+      },
       onProgress: (p) => this.callbacks.onPlaybackProgress?.(p),
       onComplete: (finalState, actualMs) => {
         this.inputLocked = false;
@@ -356,6 +399,35 @@ export class V2DioramaController {
       disposals: this.disposals,
     });
 
+    // 掛載 3 格法寶木槽架（直接複用已解耦之 rebuildJokerShelf）
+    this.jokerGlowMeshes = [];
+    this.jokerSlotVisuals = rebuildJokerShelf({
+      jokerShelfGroup: this.jokerShelfGroup,
+      maxJokerSlots: 3,
+      rows,
+      themeId: 'classic_hinoki',
+      slotCount: 3,
+      disposals: this.disposals,
+    });
+    for (const slot of this.jokerSlotVisuals) {
+      const glowGeo = new THREE.RingGeometry(0.28, 0.39, 24);
+      const glowMat = new THREE.MeshBasicMaterial({
+        color: 0xffd84d,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      const glowMesh = new THREE.Mesh(glowGeo, glowMat);
+      glowMesh.rotation.x = -Math.PI / 2;
+      glowMesh.position.set(slot.worldPos.x, 0.195, slot.worldPos.z);
+      glowMesh.visible = false;
+      this.jokerShelfGroup.add(glowMesh);
+      this.jokerGlowMeshes.push(glowMesh);
+    }
+    this.lastEquippedJokersSig = '';
+
     // 重建棋盤尺寸時清空既有杯體與預覽層，避免尺寸殘留
     this.clearCupVisuals();
     clearAndDisposeGroup(this.previewGroup);
@@ -375,7 +447,41 @@ export class V2DioramaController {
 
   private buildPreviewSignature(preview: BlastPreview | null): string {
     if (!preview) return '';
-    return `${preview.origin.row},${preview.origin.col}:${preview.cells.length}:${preview.chainLinks.length}:${preview.breakdown.totalBlastScore}:${preview.isFallbackSingleClear ? 1 : 0}`;
+    const trigSig = preview.breakdown.jokerTriggers
+      .map((j) => (j.triggered ? '1' : '0'))
+      .join('');
+    return `${preview.origin.row},${preview.origin.col}:${preview.cells.length}:${preview.chainLinks.length}:${preview.breakdown.totalBlastScore}:${preview.isFallbackSingleClear ? 1 : 0}:${trigSig}`;
+  }
+
+  private syncJokerShelfVisuals(state: StageRunState): void {
+    const sig = state.equippedJokers.join(',');
+    if (sig === this.lastEquippedJokersSig) return;
+    this.lastEquippedJokersSig = sig;
+
+    for (let i = 0; i < this.jokerSlotVisuals.length; i++) {
+      const slot = this.jokerSlotVisuals[i];
+      if (slot.figGroup) {
+        this.jokerShelfGroup.remove(slot.figGroup);
+        disposeObject3D(slot.figGroup);
+        slot.figGroup = null;
+      }
+      const jokerId = state.equippedJokers[i] ?? null;
+      slot.jokerId = jokerId;
+      if (!jokerId) continue;
+
+      const fig = createDieCutPapercraftMesh({
+        assetKey: jokerId,
+        width: 0.62,
+        height: 0.62,
+        tiltX: -0.28,
+        castShadow: false,
+        contactShadow: false,
+        crispUnlit: true,
+      });
+      fig.position.set(slot.worldPos.x, 0.2, slot.worldPos.z);
+      this.jokerShelfGroup.add(fig);
+      slot.figGroup = fig;
+    }
   }
 
   public syncBoardVisualsFromState(
@@ -384,8 +490,11 @@ export class V2DioramaController {
   ): void {
     const { animateNewCups = true } = options;
     const layoutMode = this.getCurrentLayoutMode();
+    const stageModifiers = STAGE_CONFIGS[state.stageId].modifiers;
     const { rows, cols, grid } = state.board;
     const seenIds = new Set<string>();
+
+    this.syncJokerShelfVisuals(state);
 
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
@@ -394,9 +503,15 @@ export class V2DioramaController {
         seenIds.add(cup.id);
         const matchesOrder =
           cup.corruptionCountdown === null &&
+          cup.iceLayers === 0 &&
           doesCupMatchUnfinishedOrder(cup, state.orders);
-        const sig = buildCupVisualSignature(cup, matchesOrder, layoutMode);
-        const pos = getCellLocalPos(r, c, rows, cols, 0.235);
+        const sig = buildCupVisualSignature(cup, matchesOrder, layoutMode, {
+          floatingBombs: stageModifiers.floatingBombs,
+          ripeOnlyForCounterBonus: stageModifiers.ripeOnlyForCounterBonus,
+        });
+        const baseY =
+          stageModifiers.floatingBombs && cup.tier >= 2 ? 0.235 + 0.16 : 0.235;
+        const pos = getCellLocalPos(r, c, rows, cols, baseY);
         const existing = this.cupVisuals.get(cup.id);
 
         if (existing && existing.signature === sig) {
@@ -421,6 +536,8 @@ export class V2DioramaController {
           cup,
           orders: state.orders,
           layoutMode,
+          floatingBombs: stageModifiers.floatingBombs,
+          ripeOnlyForCounterBonus: stageModifiers.ripeOnlyForCounterBonus,
         });
         group.position.copy(pos);
         this.cupLayerGroup.add(group);
@@ -448,11 +565,17 @@ export class V2DioramaController {
     if (previewSig !== this.lastPreviewSignature) {
       this.lastPreviewSignature = previewSig;
       this.previewSolidKeys.clear();
+      this.triggeredJokerSlots.clear();
       if (state.preview) {
         this.previewActive = true;
         for (const cell of state.preview.cells) {
           if (!cell.isEmpty) {
             this.previewSolidKeys.add(`${cell.coord.row},${cell.coord.col}`);
+          }
+        }
+        for (const jt of state.preview.breakdown.jokerTriggers) {
+          if (jt.triggered) {
+            this.triggeredJokerSlots.add(jt.slotIndex);
           }
         }
       } else {
@@ -464,7 +587,6 @@ export class V2DioramaController {
         rows,
         cols,
       });
-      // 若剛取消鎖定，立即恢復全部杯體亮度與原位
       if (!this.previewActive) {
         this.restoreAllCupPreviewVisuals();
       }
@@ -527,11 +649,17 @@ export class V2DioramaController {
 
     if (state.captainId !== this.currentCaptainId && this.boboGroup) {
       this.currentCaptainId = state.captainId;
-      const assetKey = state.captainId === 'danny' ? 'standee_danny' : 'standee_bobo';
+      const assetKey = CAPTAIN_PROFILES[state.captainId].standeeAssetKey;
       const entry = getAssetEntry(assetKey);
       if (entry.path) {
         updateDieCutStandeeTexturePath(this.boboGroup, entry.path);
       }
+    }
+
+    if (this.landladyBossGroup) {
+      const showArch = this.framing?.showFullDioramaArchitecture ?? true;
+      this.landladyBossGroup.visible =
+        showArch && state.stageId === 'stage_5_boss_landlady';
     }
 
     // 演出期間由 V2PlaybackRunner 專責控制杯體位移與爆破，避免 React 重渲染硬覆寫動畫
@@ -603,6 +731,10 @@ export class V2DioramaController {
         0,
         STAGE_METRICS.boboWorldZ,
       );
+    }
+    if (this.landladyBossGroup) {
+      this.landladyBossGroup.visible =
+        showArch && this.lastState?.stageId === 'stage_5_boss_landlady';
     }
     if (this.gachaMachineGroup) this.gachaMachineGroup.visible = false;
     if (this.raceBoardGroup) this.raceBoardGroup.visible = false;
@@ -700,21 +832,33 @@ export class V2DioramaController {
 
       if (this.previewActive) {
         const key = `${rec.row},${rec.col}`;
+        const floatLift = rec.group.userData.isFloatingBomb ? 0.16 : 0;
         if (this.previewSolidKeys.has(key)) {
           const wave = this.reducedMotion
             ? 0.5
             : 0.5 + 0.5 * Math.sin(elapsed * 6.2 + (rec.row + rec.col) * 0.55);
-          const targetY = 0.235 + 0.14 + (this.reducedMotion ? 0 : (wave - 0.5) * 0.06);
+          const targetY = 0.235 + floatLift + 0.14 + (this.reducedMotion ? 0 : (wave - 0.5) * 0.06);
           rec.group.position.y += (targetY - rec.group.position.y) * hoverLerp;
           setCupPreviewHighlightState(rec.group, 'highlighted', wave);
         } else {
-          rec.group.position.y += (0.235 - rec.group.position.y) * hoverLerp;
+          rec.group.position.y += (0.235 + floatLift - rec.group.position.y) * hoverLerp;
           setCupPreviewHighlightState(rec.group, 'dimmed', 0);
         }
       } else {
         setCupPreviewHighlightState(rec.group, 'normal', 0);
-        if (!this.reducedMotion && rec.cup.tier >= 2 && rec.cup.corruptionCountdown === null) {
-          const targetY = 0.235 + Math.max(0, Math.sin(elapsed * 3.6 + rec.row * 0.9 + rec.col * 1.1) * 0.022);
+        if (rec.group.userData.isFloatingBomb) {
+          const bob = this.reducedMotion
+            ? 0
+            : Math.sin(elapsed * 3.8 + rec.row * 0.8 + rec.col * 1.2) * 0.032;
+          const targetY = 0.235 + 0.16 + bob;
+          rec.group.position.y += (targetY - rec.group.position.y) * hoverLerp;
+        } else if (
+          !this.reducedMotion &&
+          rec.cup.tier >= 2 &&
+          rec.cup.corruptionCountdown === null
+        ) {
+          const targetY =
+            0.235 + Math.max(0, Math.sin(elapsed * 3.6 + rec.row * 0.9 + rec.col * 1.1) * 0.022);
           rec.group.position.y += (targetY - rec.group.position.y) * hoverLerp;
         } else {
           rec.group.position.y += (0.235 - rec.group.position.y) * hoverLerp;
@@ -729,6 +873,37 @@ export class V2DioramaController {
           const speed = cd === 1 ? 8.0 : 3.2;
           corrRing.material.opacity = 0.55 + Math.sin(elapsed * speed) * 0.38;
         }
+      }
+    }
+
+    // 1b. 3 格法寶木架預覽金邊亮燈與微懸浮回饋
+    for (let i = 0; i < this.jokerSlotVisuals.length; i++) {
+      const slot = this.jokerSlotVisuals[i];
+      const glow = this.jokerGlowMeshes[i];
+      const isLit = this.previewActive && this.triggeredJokerSlots.has(i) && Boolean(slot.figGroup);
+      if (glow && glow.material instanceof THREE.MeshBasicMaterial) {
+        glow.visible = isLit;
+        if (isLit) {
+          glow.material.opacity = this.reducedMotion
+            ? 0.85
+            : 0.68 + Math.sin(elapsed * 7.5 + i * 0.9) * 0.28;
+        }
+      }
+      if (slot.figGroup) {
+        const targetY = isLit ? 0.265 : 0.2;
+        slot.figGroup.position.y += (targetY - slot.figGroup.position.y) * hoverLerp;
+      }
+    }
+
+    // 1c. 第 5 關包租婆 Boss 破盾受擊抖動
+    if (this.landladyBossGroup && this.landladyBossGroup.visible) {
+      if (this.landladyHitPhase > 0 && !this.reducedMotion) {
+        this.landladyHitPhase = Math.max(0, this.landladyHitPhase - dt * 2.8);
+        const shakeX = Math.sin(this.landladyHitPhase * 34) * 0.14 * this.landladyHitPhase;
+        this.landladyBossGroup.position.x = 2.58 + shakeX;
+      } else {
+        this.landladyHitPhase = 0;
+        this.landladyBossGroup.position.x = 2.58;
       }
     }
 

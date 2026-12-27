@@ -1,10 +1,10 @@
 /**
  * src/engine-v2/gravityCascade.ts
- * 重力下沉補料（DropWave）＋ 僅針對基礎 Lv.1 的 3+ 同類天降連消（CascadeWave[]）。
+ * 重力下沉補料（DropWave）＋ 僅針對無障礙基礎 Lv.1 的 3+ 同類天降連消（CascadeWave[]）。
  * 核心不變量：
- * 1. Lv.2+ 高階炸彈杯僅隨重力自然下沉，完全免疫天降連消與自動升階。
- * 2. 天降連消只獎不罰，絕不倒扣分或破壞精準訂單。
- * 3. 第 2 波起 suggestedPlaybackSpeed 加速，供 Gate 1B 3D 壓在 <= 3.5 秒內。
+ * 1. Lv.2+ 高階炸彈杯免疫天降連消與自動升階；一般關卡隨重力下沉，第 4 關浮空詞條下懸浮定格原位。
+ * 2. 碎冰杯（iceLayers > 0）與汙染杯隨正常重力下沉，且完全免疫 Lv.1 天降連消。
+ * 3. 第 4 關浮空炮台：即使 Lv.2+ 停在頂列 row 0，新生成 Lv.1 仍正確繞過並填滿其下方 row 1+ 空格。
  */
 
 import { coordKey } from './footprints';
@@ -25,6 +25,11 @@ import type {
   ScoringFormulaConfig,
 } from './types';
 
+export interface GravityOptions {
+  /** 第 4 關反轉詞條：所有 Lv.2+ 高階杯懸浮定格原位，Lv.1 繞過下落補滿 */
+  readonly floatingBombs?: boolean;
+}
+
 export interface DropResult {
   readonly board: BoardState;
   readonly dropWave: DropWave;
@@ -42,7 +47,8 @@ export interface DropAndCascadeResult {
 }
 
 /**
- * 執行單次全盤重力下沉並於各欄頂部補滿全新 Lv.1 基礎杯。
+ * 執行單次全盤重力下沉並於各欄空位補滿全新 Lv.1 基礎杯。
+ * 支援第 4 關浮空炮台（Lv.2+ 定格原位，含頂列 row 0，下方空位由 Lv.1 繞過補滿）。
  */
 export function applyGravityAndRefill(
   board: BoardState,
@@ -50,8 +56,10 @@ export function applyGravityAndRefill(
   nextCupSeq: number,
   flavorWeights: Readonly<Record<CupKind, number>>,
   activeKinds: readonly CupKind[],
+  options: GravityOptions = {},
 ): DropResult {
   const { rows, cols } = board;
+  const floatingBombs = Boolean(options.floatingBombs);
   const nextGrid: BoardCell[][] = Array.from({ length: rows }, () =>
     Array.from({ length: cols }, () => null),
   );
@@ -62,26 +70,85 @@ export function applyGravityAndRefill(
   let seq = nextCupSeq;
 
   for (let col = 0; col < cols; col++) {
-    let writeRow = rows - 1;
-    // 由下往上收集現存杯（含 Lv.2+ 高階杯與汙染杯，完整保留）
-    for (let row = rows - 1; row >= 0; row--) {
-      const cup = board.grid[row][col];
-      if (!cup) continue;
-      nextGrid[writeRow][col] = cup;
-      if (writeRow !== row) {
-        falls.push({
-          cupId: cup.id,
-          from: { row, col },
-          to: { row: writeRow, col },
-          tier: cup.tier,
+    if (!floatingBombs) {
+      let writeRow = rows - 1;
+      for (let row = rows - 1; row >= 0; row--) {
+        const cup = board.grid[row][col];
+        if (!cup) continue;
+        nextGrid[writeRow][col] = cup;
+        if (writeRow !== row) {
+          falls.push({
+            cupId: cup.id,
+            from: { row, col },
+            to: { row: writeRow, col },
+            tier: cup.tier,
+          });
+        }
+        writeRow -= 1;
+      }
+
+      const emptyCount = writeRow + 1;
+      for (let r = writeRow; r >= 0; r--) {
+        const picked = pickWeighted(curPrng, flavorWeights, activeKinds);
+        curPrng = picked.nextPrng;
+        seq += 1;
+        const newCup: CupEntity = {
+          id: `cup_${seq}`,
+          kind: picked.item,
+          tier: 1,
+          corruptionCountdown: null,
+          iceLayers: 0,
+        };
+        nextGrid[r][col] = newCup;
+        spawns.push({
+          cupId: newCup.id,
+          kind: newCup.kind,
+          tier: 1,
+          spawnRowOffset: emptyCount - r,
+          to: { row: r, col },
         });
       }
-      writeRow -= 1;
+      continue;
     }
 
-    // 補滿該欄頂部空位（由最底端空位往上填入，並計算均勻上方進場偏移）
-    const emptyCount = writeRow + 1;
-    for (let r = writeRow; r >= 0; r--) {
+    // 第 4 關浮空炮台模式：Lv.2+ 定格原位，非定格杯由下往上填入非定格槽位，剩餘空槽由上方補滿 Lv.1
+    const pinnedRow = new Array<boolean>(rows).fill(false);
+    const movableCups: Array<{ origRow: number; cup: CupEntity }> = [];
+    const openRowsBottomUp: number[] = [];
+
+    for (let row = rows - 1; row >= 0; row--) {
+      const cup = board.grid[row][col];
+      if (cup && cup.tier >= 2) {
+        pinnedRow[row] = true;
+        nextGrid[row][col] = cup;
+      } else {
+        openRowsBottomUp.push(row);
+        if (cup) {
+          movableCups.push({ origRow: row, cup });
+        }
+      }
+    }
+
+    // 先將原本存活的非浮空杯（Lv.1／含冰殼或汙染）壓縮進由底往上的可用槽位
+    let openCursor = 0;
+    for (const item of movableCups) {
+      const targetRow = openRowsBottomUp[openCursor];
+      openCursor += 1;
+      nextGrid[targetRow][col] = item.cup;
+      if (targetRow !== item.origRow) {
+        falls.push({
+          cupId: item.cup.id,
+          from: { row: item.origRow, col },
+          to: { row: targetRow, col },
+          tier: item.cup.tier,
+        });
+      }
+    }
+
+    // 剩餘未填滿的可用槽位（包含被 row 0 浮空炮台壓在底下的 row 1+ 空格）由頂部生成新 Lv.1 繞行填入
+    const remainingOpenRows = openRowsBottomUp.slice(openCursor); // 由下往上排
+    for (let i = 0; i < remainingOpenRows.length; i++) {
+      const targetRow = remainingOpenRows[i];
       const picked = pickWeighted(curPrng, flavorWeights, activeKinds);
       curPrng = picked.nextPrng;
       seq += 1;
@@ -90,14 +157,16 @@ export function applyGravityAndRefill(
         kind: picked.item,
         tier: 1,
         corruptionCountdown: null,
+        iceLayers: 0,
       };
-      nextGrid[r][col] = newCup;
+      nextGrid[targetRow][col] = newCup;
       spawns.push({
         cupId: newCup.id,
         kind: newCup.kind,
         tier: 1,
-        spawnRowOffset: emptyCount - r,
-        to: { row: r, col },
+        // 最底端新補位先行落入（spawnRowOffset = 1..remainingOpenRows.length），順暢穿過頂列浮空炮台
+        spawnRowOffset: i + 1,
+        to: { row: targetRow, col },
       });
     }
   }
@@ -116,19 +185,22 @@ export function applyGravityAndRefill(
 }
 
 function isCascadeEligibleLv1(cup: BoardCell): cup is CupEntity {
-  return cup !== null && cup.tier === 1 && cup.corruptionCountdown === null;
+  return (
+    cup !== null &&
+    cup.tier === 1 &&
+    cup.corruptionCountdown === null &&
+    cup.iceLayers === 0
+  );
 }
 
 /**
- * 僅掃描「未汙染之 Lv.1 基礎杯」水平／垂直連續 >= 3 格同口味連線，
+ * 僅掃描「未汙染且無冰殼之 Lv.1 基礎杯」水平／垂直連續 >= 3 格同口味連線，
  * 並將同口味相交或正交相連的命中格合併為連消群組。
- * 高階杯（tier >= 2）與汙染／鎖盤杯完全免疫、絕不被列入。
  */
 export function findLv1MatchGroups(board: BoardState): Array<{ kind: CupKind; coords: Coord[] }> {
   const { rows, cols, grid } = board;
   const matchedMap = new Map<string, { coord: Coord; kind: CupKind }>();
 
-  // 水平掃描
   for (let r = 0; r < rows; r++) {
     let c = 0;
     while (c < cols) {
@@ -152,7 +224,6 @@ export function findLv1MatchGroups(board: BoardState): Array<{ kind: CupKind; co
     }
   }
 
-  // 垂直掃描
   for (let c = 0; c < cols; c++) {
     let r = 0;
     while (r < rows) {
@@ -178,7 +249,6 @@ export function findLv1MatchGroups(board: BoardState): Array<{ kind: CupKind; co
 
   if (matchedMap.size === 0) return [];
 
-  // 同口味正交連通分群（L/T 型合併為同一連消群組）
   const visited = new Set<string>();
   const groups: Array<{ kind: CupKind; coords: Coord[] }> = [];
   const sortedKeys = Array.from(matchedMap.keys()).sort();
@@ -230,6 +300,7 @@ export function resolveDropAndCascades(
   activeKinds: readonly CupKind[],
   scoring: ScoringFormulaConfig = SCORING_CONFIG,
   cascadeScoreCap: number | null = null,
+  gravityOptions: GravityOptions = {},
 ): DropAndCascadeResult {
   const firstDrop = applyGravityAndRefill(
     boardAfterBlast,
@@ -237,6 +308,7 @@ export function resolveDropAndCascades(
     nextCupSeq,
     flavorWeights,
     activeKinds,
+    gravityOptions,
   );
 
   let currentBoard = firstDrop.board;
@@ -287,19 +359,18 @@ export function resolveDropAndCascades(
         : rawWaveScore;
     totalCascadeScore += waveScore;
 
-    // 清除本波命中的 Lv.1 格位
     const nextGrid = currentBoard.grid.map((row) => [...row]);
     for (const c of clearedCoords) {
       nextGrid[c.row][c.col] = null;
     }
 
-    // 立即執行本波後續重力掉落補滿
     const followUp = applyGravityAndRefill(
       { rows: currentBoard.rows, cols: currentBoard.cols, grid: nextGrid },
       currentPrng,
       currentSeq,
       flavorWeights,
       activeKinds,
+      gravityOptions,
     );
 
     const suggestedPlaybackSpeed = Math.min(

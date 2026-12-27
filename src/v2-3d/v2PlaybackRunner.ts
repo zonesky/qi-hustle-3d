@@ -6,7 +6,9 @@ import type {
   CupEntity,
   DropWave,
   EndOfTurnCorruptionEvent,
+  JokerTriggerEntry,
   OrderProgressState,
+  ResidualCupSpawn,
   StageRunState,
   TurnResolution,
 } from '../engine-v2';
@@ -17,8 +19,13 @@ import {
   disposeObject3D,
 } from '../scene/builders/dieCutStandeeBuilder';
 import type { GameFeelCoordinator } from '../scene/diorama/gameFeel';
+import type { JokerSlotVisualState } from '../scene/diorama/types';
 import { getCellLocalPos, type V2LayoutMode } from './v2CameraFraming';
-import { buildCupVisualSignature, createV2CupVisual } from './v2CupFactory';
+import {
+  buildCupVisualSignature,
+  createV2CupVisual,
+  getOrCreateFloatingBadgeTexture,
+} from './v2CupFactory';
 import type { V2CupVisualRecord } from './V2DioramaController';
 
 export const V2_PLAYBACK_HARD_CAP_MS = 3150;
@@ -36,10 +43,14 @@ export interface V2PlaybackHost {
   cupLayerGroup: THREE.Group;
   boardEffectsGroup: THREE.Group;
   cupVisuals: Map<string, V2CupVisualRecord>;
+  getJokerSlotVisuals?: () => readonly JokerSlotVisualState[];
   gameFeel: GameFeelCoordinator;
   getLayoutMode: () => V2LayoutMode;
+  isFloatingBombsStage?: () => boolean;
+  isRipeOnlyStage?: () => boolean;
   isReducedMotion: () => boolean;
   getNowSec: () => number;
+  onBossShieldHit?: (damage: number) => void;
   onProgress?: (progress: V2PlaybackProgress) => void;
   onComplete: (finalState: StageRunState, actualPlaybackMs: number) => void;
 }
@@ -50,6 +61,11 @@ type PlaybackSegment =
       depth: number;
       subWaves: BlastSubWave[];
       popCoords: Coord[];
+      iceCrackedCoords: readonly Coord[];
+      iceBrokenCoords: readonly Coord[];
+      mimiResidualSpawn: ResidualCupSpawn | null;
+      bossShieldDamage: number;
+      jokerTriggers: readonly JokerTriggerEntry[];
       scoreAfter: number;
       isFirstDepth: boolean;
       rawMs: number;
@@ -111,6 +127,23 @@ interface TransientBeam {
   duration: number;
 }
 
+interface ActiveJokerFlash {
+  slotIndex: 0 | 1 | 2;
+  delaySec: number;
+  durationSec: number;
+  ageSec: number;
+  started: boolean;
+  badgeText: string;
+  slotKind: JokerTriggerEntry['slotKind'];
+}
+
+interface TransientFloatingBadge {
+  mesh: THREE.Mesh;
+  startY: number;
+  age: number;
+  duration: number;
+}
+
 /**
  * 確定性分波事件流播放狀態機（BlastWave → DropWave → CascadeWave[] → Corruption）：
  * - 依引擎 suggestedPlaybackSpeed (1.0x~2.5x) 後段加速
@@ -139,6 +172,8 @@ export class V2PlaybackRunner {
   private rings: TransientRing[] = [];
   private bursts: TransientBurst[] = [];
   private beams: TransientBeam[] = [];
+  private jokerFlashes: ActiveJokerFlash[] = [];
+  private floatingBadges: TransientFloatingBadge[] = [];
 
   constructor(host: V2PlaybackHost) {
     this.host = host;
@@ -223,6 +258,8 @@ export class V2PlaybackRunner {
     const blastTotalMs = Math.max(220, blastWave.suggestedDurationMs);
     const totalWeights = sortedDepths.reduce((acc, d) => acc + (d === 0 ? 1.3 : 1.0), 0);
     const assignedClearKeys = new Set<string>();
+    // 裂冰未破（2->1）之杯留場不下架，不得放入 popCoords 銷毀
+    const crackedOnlyKeys = new Set<string>(blastWave.iceCrackedCoords.map((c) => coordKey(c)));
     const blastScoreAfter = prevScore + resolution.activeBlastScoreDelta;
 
     for (let i = 0; i < sortedDepths.length; i++) {
@@ -232,13 +269,13 @@ export class V2PlaybackRunner {
 
       for (const sw of subWaves) {
         const srcKey = coordKey(sw.sourceCoord);
-        if (!assignedClearKeys.has(srcKey)) {
+        if (!assignedClearKeys.has(srcKey) && !crackedOnlyKeys.has(srcKey)) {
           assignedClearKeys.add(srcKey);
           popCoords.push(sw.sourceCoord);
         }
         for (const c of sw.coveredCoords) {
           const k = coordKey(c);
-          if (assignedClearKeys.has(k)) continue;
+          if (assignedClearKeys.has(k) || crackedOnlyKeys.has(k)) continue;
           // 若該格是更高波次連環引爆源頭，留待該層再爆
           const laterSourceDepth = sourceDepthByKey.get(k);
           if (laterSourceDepth !== undefined && laterSourceDepth > depth) continue;
@@ -254,6 +291,11 @@ export class V2PlaybackRunner {
         depth,
         subWaves,
         popCoords,
+        iceCrackedCoords: i === 0 ? blastWave.iceCrackedCoords : [],
+        iceBrokenCoords: i === 0 ? blastWave.iceBrokenCoords : [],
+        mimiResidualSpawn: i === 0 ? blastWave.mimiResidualSpawn : null,
+        bossShieldDamage: i === 0 ? blastWave.bossShieldDamage : 0,
+        jokerTriggers: i === 0 ? blastWave.jokerTriggers : [],
         scoreAfter: blastScoreAfter,
         isFirstDepth: i === 0,
         rawMs,
@@ -390,6 +432,37 @@ export class V2PlaybackRunner {
       this.activePops = [];
       if (seg.isFirstDepth) {
         this.currentDisplayedScore = seg.scoreAfter;
+        // 啟動 3 法寶左→右 90ms stagger 並行快閃（<= 320ms，疊入主爆發期間零額外拖延）
+        let triggerIdx = 0;
+        for (const jt of seg.jokerTriggers) {
+          if (!jt.triggered) continue;
+          this.jokerFlashes.push({
+            slotIndex: jt.slotIndex,
+            delaySec: triggerIdx * 0.09,
+            durationSec: 0.14,
+            ageSec: 0,
+            started: false,
+            badgeText: jt.badgeText,
+            slotKind: jt.slotKind,
+          });
+          triggerIdx += 1;
+        }
+
+        // 碎冰裂冰與破冰冰晶粒子回饋
+        for (const c of seg.iceCrackedCoords) {
+          const pos = getCellLocalPos(c.row, c.col, this.rows, this.cols, 0.32);
+          this.spawnShockwaveRing(pos, 0x7fd8ff, 1.28, 0.24);
+          this.spawnBurstParticles(pos, 0xa8ecff, 12);
+        }
+        for (const c of seg.iceBrokenCoords) {
+          const pos = getCellLocalPos(c.row, c.col, this.rows, this.cols, 0.32);
+          this.spawnShockwaveRing(pos, 0x45c8ff, 1.55, 0.26);
+          this.spawnBurstParticles(pos, 0xd4f6ff, 16);
+        }
+
+        if (seg.bossShieldDamage > 0) {
+          this.host.onBossShieldHit?.(seg.bossShieldDamage);
+        }
       }
       const isChain = seg.depth > 0;
       this.host.onProgress?.({
@@ -467,17 +540,22 @@ export class V2PlaybackRunner {
       }
 
       const layoutMode = this.host.getLayoutMode();
+      const floatingBombs = Boolean(this.host.isFloatingBombsStage?.());
+      const ripeOnly = Boolean(this.host.isRipeOnlyStage?.());
       for (const spawn of dropWave.spawns) {
         const cup: CupEntity = {
           id: spawn.cupId,
           kind: spawn.kind,
           tier: 1,
           corruptionCountdown: null,
+          iceLayers: 0,
         };
         const group = createV2CupVisual({
           cup,
           orders: this.ordersForVisuals,
           layoutMode,
+          floatingBombs,
+          ripeOnlyForCounterBonus: ripeOnly,
         });
         const endPos = getCellLocalPos(spawn.to.row, spawn.to.col, this.rows, this.cols, 0.235);
         const startPos = getCellLocalPos(
@@ -612,6 +690,37 @@ export class V2PlaybackRunner {
         }
       }
       this.activePops = [];
+
+      // 米米保溫留底：主杯清場後立即於原格生成降 1 階餘溫杯，供後續 DropWave 正常下沉或浮空定格
+      if (seg.kind === 'BLAST_SUBWAVE' && seg.mimiResidualSpawn) {
+        const { coord, cup } = seg.mimiResidualSpawn;
+        const layoutMode = this.host.getLayoutMode();
+        const floatingBombs = Boolean(this.host.isFloatingBombsStage?.());
+        const ripeOnly = Boolean(this.host.isRipeOnlyStage?.());
+        const group = createV2CupVisual({
+          cup,
+          orders: this.ordersForVisuals,
+          layoutMode,
+          floatingBombs,
+          ripeOnlyForCounterBonus: ripeOnly,
+        });
+        const pos = getCellLocalPos(coord.row, coord.col, this.rows, this.cols, 0.235);
+        group.position.copy(pos);
+        this.host.cupLayerGroup.add(group);
+        this.host.cupVisuals.set(cup.id, {
+          cupId: cup.id,
+          cup,
+          group,
+          row: coord.row,
+          col: coord.col,
+          signature: buildCupVisualSignature(cup, false, layoutMode, {
+            floatingBombs,
+            ripeOnlyForCounterBonus: ripeOnly,
+          }),
+          bouncePhase: 0.7,
+        });
+        this.spawnShockwaveRing(pos.clone().setY(0.28), 0xffb74d, 1.35, 0.24);
+      }
       return;
     }
 
@@ -782,9 +891,121 @@ export class V2PlaybackRunner {
         this.beams.splice(i, 1);
       }
     }
+
+    // 3 法寶左→右 90ms stagger 並行快閃與浮字更新
+    const slots = this.host.getJokerSlotVisuals?.() ?? [];
+    for (let i = this.jokerFlashes.length - 1; i >= 0; i--) {
+      const jf = this.jokerFlashes[i];
+      jf.ageSec += dt;
+      if (jf.ageSec < jf.delaySec) continue;
+      const slot = slots[jf.slotIndex];
+      const localAge = jf.ageSec - jf.delaySec;
+
+      if (!jf.started) {
+        jf.started = true;
+        audioManager.playSfx('sfx_merge_pop', { comboStep: jf.slotIndex + 1 });
+        if (slot) {
+          const anchor = slot.worldPos.clone();
+          this.spawnShockwaveRing(
+            new THREE.Vector3(anchor.x, 0.22, anchor.z),
+            jf.slotKind === 'conditional_mult'
+              ? 0xff5a45
+              : jf.slotKind === 'build_mult'
+              ? 0xffc83b
+              : 0x62d98f,
+            0.95,
+            0.22,
+          );
+          if (jf.badgeText) {
+            this.spawnFloatingJokerBadge(anchor, jf.badgeText, jf.slotKind);
+          }
+        }
+      }
+
+      const t = Math.min(1, localAge / Math.max(0.02, jf.durationSec));
+      if (slot?.figGroup) {
+        const pulse = Math.sin(t * Math.PI);
+        const s = 1 + (this.host.isReducedMotion() ? 0.08 : 0.28) * pulse;
+        slot.figGroup.scale.setScalar(s);
+        slot.figGroup.position.y = 0.2 + (this.host.isReducedMotion() ? 0.04 : 0.16) * pulse;
+      }
+
+      if (t >= 1) {
+        if (slot?.figGroup) {
+          slot.figGroup.scale.setScalar(1);
+          slot.figGroup.position.y = 0.2;
+        }
+        this.jokerFlashes.splice(i, 1);
+      }
+    }
+
+    for (let i = this.floatingBadges.length - 1; i >= 0; i--) {
+      const fb = this.floatingBadges[i];
+      fb.age += dt;
+      const t = Math.min(1, fb.age / fb.duration);
+      fb.mesh.position.y = fb.startY + t * 0.42;
+      (fb.mesh.material as THREE.MeshBasicMaterial).opacity =
+        t < 0.65 ? 1 : Math.max(0, 1 - (t - 0.65) / 0.35);
+      if (fb.age >= fb.duration) {
+        this.host.boardEffectsGroup.remove(fb.mesh);
+        disposeObject3D(fb.mesh);
+        this.floatingBadges.splice(i, 1);
+      }
+    }
+  }
+
+  private spawnFloatingJokerBadge(
+    anchor: THREE.Vector3,
+    text: string,
+    slotKind: JokerTriggerEntry['slotKind'],
+  ): void {
+    const bgHex =
+      slotKind === 'conditional_mult'
+        ? '#D93B2B'
+        : slotKind === 'build_mult'
+        ? '#E69A24'
+        : '#2C9A5E';
+    const tex = getOrCreateFloatingBadgeTexture(
+      `joker_float_${slotKind}_${text}`,
+      text,
+      bgHex,
+      '#4A3525',
+      '#FFFDF7',
+    );
+    if (!tex) return;
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.68, 0.32),
+      new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        opacity: 1,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    mesh.rotation.x = -0.52;
+    mesh.position.set(anchor.x, 0.92, anchor.z + 0.06);
+    mesh.renderOrder = 18;
+    this.host.boardEffectsGroup.add(mesh);
+    this.floatingBadges.push({
+      mesh,
+      startY: 0.92,
+      age: 0,
+      duration: 0.48,
+    });
   }
 
   private clearTransientEffects(): void {
+    const slots = this.host.getJokerSlotVisuals?.() ?? [];
+    for (const slot of slots) {
+      if (slot.figGroup) {
+        slot.figGroup.scale.setScalar(1);
+        slot.figGroup.position.y = 0.2;
+      }
+    }
+    this.jokerFlashes = [];
+    this.floatingBadges = [];
     this.rings = [];
     this.bursts = [];
     this.beams = [];
