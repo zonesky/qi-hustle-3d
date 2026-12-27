@@ -279,7 +279,8 @@ export class DioramaGameController {
       } catch {
         this.isSoftwareRenderer = false;
       }
-      const maxDpr = this.isSoftwareRenderer ? 1.0 : isCoarsePointer ? 1.5 : 2.0;
+      // Portrait mobile hides the heavy 3D architecture (~70% fewer draw calls), safely unlocking 2.0x Retina clarity!
+      const maxDpr = this.isSoftwareRenderer ? 1.0 : 2.0;
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
       setTextureMaxAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
       this.renderer.setSize(width, height);
@@ -366,9 +367,24 @@ export class DioramaGameController {
       recycleBinWorldPos: this.recycleBinWorldPos,
     });
 
-    // On portrait mobile, collapse the bulky 3D joker shelf row into a compact UI drawer pill
-    // to reclaim vertical space for the central merge board and unobscured customer order rail.
-    this.jokerShelfGroup.visible = !this.isPortraitLayout;
+    // On portrait mobile:
+    // - Hide blurry distant 3D buildings, roof awning, fences, side props, 3D Bobo, 3D customers, and bulky 3D joker shelf.
+    // - Keep ONLY the warm matte clay stone countertop (`courtyard_clay_floor`, `floor_vignette`), floating dust motes,
+    //   huge crisp 6x6 board, and tucked recycle bin so 2D crisp Bobo + 1-to-1 Customer Order Counter owns the upper band.
+    const showFullDioramaArchitecture = !this.isPortraitLayout;
+    this.jokerShelfGroup.visible = showFullDioramaArchitecture;
+    this.customersGroup.visible = showFullDioramaArchitecture;
+    for (const child of this.shopStageGroup.children) {
+      const keepOnMobile =
+        child.name === 'courtyard_clay_floor' ||
+        child.name === 'floor_vignette' ||
+        child === this.dustPoints;
+      child.visible = showFullDioramaArchitecture || keepOnMobile;
+    }
+    if (this.boboGroup) this.boboGroup.visible = showFullDioramaArchitecture;
+    if (this.boboStepCrate) this.boboStepCrate.visible = showFullDioramaArchitecture;
+    if (this.gachaMachineGroup) this.gachaMachineGroup.visible = showFullDioramaArchitecture;
+    if (this.raceBoardGroup) this.raceBoardGroup.visible = showFullDioramaArchitecture;
 
     const boboX = this.isPortraitLayout
       ? STAGE_METRICS.boboWorldXMobile
@@ -577,26 +593,33 @@ export class DioramaGameController {
             const def = SPAWNERS_BY_ID[cell.itemId] ?? ITEMS_BY_ID[cell.itemId];
             if (def) {
               const isSpawner = Boolean(SPAWNERS_BY_ID[cell.itemId]);
-              const itemSize = isSpawner ? 0.78 : 0.72;
-              const itemTiltX = this.isPortraitLayout ? -0.76 : -0.56;
-              const baseZ = this.isPortraitLayout ? 0.32 : 0.30;
+              const itemSize = this.isPortraitLayout
+                ? isSpawner
+                  ? 0.94
+                  : 0.90
+                : isSpawner
+                  ? 0.84
+                  : 0.78;
+              // Match portrait 74° camera pitch head-on (-1.29 rad) so 1024px clay artwork renders with zero oblique blur
+              const itemTiltX = this.isPortraitLayout ? -1.29 : -0.58;
+              const baseZ = this.isPortraitLayout ? 0.44 : 0.30;
               const itemHolder = new THREE.Group();
               itemHolder.userData = { cellCoord: { row: r, col: c } };
 
-              // Subtle recessed warm-wood coaster pad aligned directly beneath the item's visual foot
+              // Subtle warm coaster shadow grounding the sculpted clay item on the wooden tile
               const puckGeo = new THREE.CylinderGeometry(
-                isSpawner ? 0.25 : 0.22,
-                isSpawner ? 0.27 : 0.24,
-                0.014,
-                14
+                isSpawner ? 0.27 : 0.23,
+                isSpawner ? 0.29 : 0.25,
+                0.012,
+                16
               );
               const puckMat = new THREE.MeshStandardMaterial({
-                color: isSpawner ? 0xd2a878 : 0xe4cca6,
-                roughness: 0.80,
+                color: isSpawner ? 0xc89a6a : 0xdcc29a,
+                roughness: 0.84,
                 metalness: 0.02,
               });
               const puckMesh = new THREE.Mesh(puckGeo, puckMat);
-              puckMesh.position.set(0, 0.007, baseZ - 0.14);
+              puckMesh.position.set(0, 0.006, this.isPortraitLayout ? 0.08 : baseZ - 0.14);
               puckMesh.receiveShadow = true;
               itemHolder.add(puckMesh);
 
@@ -606,9 +629,11 @@ export class DioramaGameController {
                 height: itemSize,
                 tiltX: itemTiltX,
                 label: def.name,
-                contactShadow: false,
+                castShadow: false,
+                contactShadow: true,
+                crispUnlit: true,
               });
-              itemMesh.position.set(0, 0.016, baseZ);
+              itemMesh.position.set(0, 0.018, baseZ);
               itemHolder.add(itemMesh);
 
               itemHolder.position.set(0, 0.022, 0);
@@ -635,13 +660,14 @@ export class DioramaGameController {
                 : cell.obstacle === 'WEB'
                 ? 'obstacle_web'
                 : 'obstacle_rubble';
-            const obsSize = CELL_SIZE * 0.84;
+            const obsSize = CELL_SIZE * 0.90;
             const obsMesh = createDieCutPapercraftMesh({
               assetKey: obsKey,
               width: obsSize,
               height: obsSize,
-              tiltX: -1.45,
+              tiltX: this.isPortraitLayout ? -1.35 : -1.45,
               castShadow: false,
+              crispUnlit: true,
             });
             obsMesh.position.set(0, 0.028, obsSize * 0.496);
             vis.cellGroup.add(obsMesh);

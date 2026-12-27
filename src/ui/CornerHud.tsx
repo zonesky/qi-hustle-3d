@@ -438,11 +438,11 @@ export function CornerHud({
               </button>
             </div>
 
-            {/* Non-overlapping Combo Badge docked cleanly beneath right edge of top bar */}
+            {/* Non-overlapping Combo Badge docked cleanly below the 2D Counter Stage right edge */}
             {comboCount > 1 && (
               <div
                 data-testid="mobile-combo-badge"
-                className="craft-stamp craft-stamp-vermilion craft-pop-in pointer-events-none absolute top-[calc(100%+4px)] right-0 z-30 px-2.5 py-1 text-sm tabular-nums shadow-[0_2px_0_#7B2216]"
+                className="craft-stamp craft-stamp-vermilion craft-pop-in pointer-events-none absolute top-[calc(100%+168px)] right-0 z-30 px-2.5 py-1 text-sm tabular-nums shadow-[0_2px_0_#7B2216]"
               >
                 連擊 ×{comboCount}
               </div>

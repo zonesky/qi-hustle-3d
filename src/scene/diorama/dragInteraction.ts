@@ -323,6 +323,7 @@ export class DioramaDragController {
   }
 
   private pickCustomerFromRay(): string | null {
+    if (!this.host.customersGroup.visible) return null;
     const hits = this.raycaster.intersectObjects(this.host.customersGroup.children, true);
     for (const hit of hits) {
       let obj: THREE.Object3D | null = hit.object;
@@ -331,6 +332,36 @@ export class DioramaDragController {
           return obj.userData.orderId as string;
         }
         obj = obj.parent;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Cross-layer portrait mobile hit-test: allows dragging a 3D board item straight up
+   * onto the crisp 2D Customer + Order Card (`[data-order-id]`) for seamless delivery.
+   */
+  private pickOrderFromDomRects(
+    clientX: number,
+    clientY: number,
+    isPortraitLayout: boolean
+  ): string | null {
+    if (typeof document === 'undefined') return null;
+    const isMobileWidth = isPortraitLayout || this.host.container.clientWidth < 768;
+    if (!isMobileWidth) return null;
+    const targetY = clientY - 22;
+    const pad = 10;
+    const cards = document.querySelectorAll<HTMLElement>('[data-order-id]');
+    for (const card of cards) {
+      const r = card.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      if (
+        clientX >= r.left - pad &&
+        clientX <= r.right + pad &&
+        targetY >= r.top - pad &&
+        targetY <= r.bottom + pad
+      ) {
+        return card.dataset.orderId ?? null;
       }
     }
     return null;
@@ -724,10 +755,15 @@ export class DioramaDragController {
           }
         }
       }
-      const custId = this.pickCustomerFromRay();
+      const custId =
+        this.pickCustomerFromRay() ??
+        this.pickOrderFromDomRects(e.clientX, e.clientY, isPortraitLayout);
       if (custId !== this.hoveredOrderId) {
         this.hoveredOrderId = custId;
         this.host.callbacks.onHoverOrder(custId);
+        if (custId && isTouch) {
+          audioManager.triggerHaptic(10);
+        }
       }
 
       const proxyRayNdc = this.getNDC(e.clientX, e.clientY - (isTouch ? 32 : 18));
@@ -824,7 +860,10 @@ export class DioramaDragController {
     if (this.isDragging) {
       if (this.pointerDownKind === 'cell' && this.pointerDownCell) {
         const from = this.pointerDownCell;
-        const targetOrder = this.pickCustomerFromRay();
+        const { isPortraitLayout } = this.host.getBoardState();
+        const targetOrder =
+          this.pickCustomerFromRay() ??
+          this.pickOrderFromDomRects(e.clientX, e.clientY, isPortraitLayout);
         if (targetOrder) {
           const cust = this.host.customerMeshes.get(targetOrder);
           const canDeliver = Boolean(
@@ -1004,13 +1043,17 @@ export class DioramaDragController {
     this.clearDragProxy();
     const def = ITEMS_BY_ID[itemId];
     if (!def) return;
+    const { isPortraitLayout } = this.host.getBoardState();
 
+    const proxySize = isPortraitLayout ? 0.90 : 0.78;
     const proxy = createDieCutPapercraftMesh({
       assetKey: def.assetKey,
-      width: 0.60,
-      height: 0.60,
-      tiltX: -0.46,
+      width: proxySize,
+      height: proxySize,
+      tiltX: isPortraitLayout ? -1.29 : -0.58,
       label: def.name,
+      castShadow: false,
+      crispUnlit: true,
     });
     proxy.position.set(0, 0.72, 0);
     this.host.effectsGroup.add(proxy);

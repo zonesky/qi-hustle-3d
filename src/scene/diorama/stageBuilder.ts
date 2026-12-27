@@ -612,7 +612,7 @@ export function buildEnvironmentStage(
 } {
   // 1. Handcrafted Q-style matte clay sandstone courtyard pavers (clean miniature scale matching notice board & gacha)
   const stoneTex = createStoneFlagstoneTexture();
-  const floorGeo = new THREE.PlaneGeometry(58, 46);
+  const floorGeo = new THREE.PlaneGeometry(58, 60);
   const floorMat = new THREE.MeshStandardMaterial({
     map: stoneTex,
     color: 0xf4eadc,
@@ -670,6 +670,7 @@ export function buildEnvironmentStage(
     depthWrite: false,
   });
   const vigMesh = new THREE.Mesh(vigGeo, vigMat);
+  vigMesh.name = 'floor_vignette';
   vigMesh.rotation.x = -Math.PI / 2;
   vigMesh.position.set(0, 0.005, -0.4);
   shopStageGroup.add(vigMesh);

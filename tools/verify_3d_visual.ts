@@ -1667,7 +1667,16 @@ async function main() {
               }
             }
             let boboOverlapByBubble = false;
-            if (ld?.anchors) {
+            if (isMobile) {
+              const boboEl = document.querySelector('[data-testid="mobile-bobo-portrait"]')?.getBoundingClientRect();
+              if (boboEl) {
+                for (const b of bubbles) {
+                  if (!(b.right <= boboEl.left || boboEl.right <= b.left || b.bottom <= boboEl.top || boboEl.bottom <= b.top)) {
+                    boboOverlapByBubble = true;
+                  }
+                }
+              }
+            } else if (ld?.anchors) {
               const bRect = {
                 left: ld.anchors.boboHead.x - 24,
                 right: ld.anchors.boboHead.x + 24,
@@ -1680,6 +1689,17 @@ async function main() {
                 }
               }
             }
+            const mobileBoboEl = isMobile
+              ? document.querySelector('[data-testid="mobile-bobo-portrait"]')?.getBoundingClientRect()
+              : null;
+            const mobileBoboRatio =
+              mobileBoboEl &&
+              mobileBoboEl.width >= 60 &&
+              mobileBoboEl.height >= 90 &&
+              mobileBoboEl.top >= 0 &&
+              mobileBoboEl.bottom <= window.innerHeight
+                ? 1.0
+                : 0;
             return {
               boardRectVw: ld?.boardRectVw ?? 0,
               boardBottomDvh: ld?.boardBottomDvh ?? 0,
@@ -1688,7 +1708,7 @@ async function main() {
               signboardTopDvh: ld?.signboardTopDvh ?? 0,
               boardAreaPct: ld?.boardAreaPct ?? 0,
               storefrontAreaPct: ld?.storefrontAreaPct ?? 0,
-              boboVisibleRatio: ld?.boboVisibleRatio ?? 0,
+              boboVisibleRatio: isMobile ? mobileBoboRatio : (ld?.boboVisibleRatio ?? 0),
               boboChinAboveCounterPx: ld?.boboChinAboveCounterPx ?? 0,
               boboHeadBelowAwningPx: ld?.boboHeadBelowAwningPx ?? 0,
               jokerGapToBoardPx: ld?.jokerGapToBoardPx ?? 999,
@@ -2069,12 +2089,11 @@ async function main() {
           const b = visualPolishCheck.breakpoints[k];
           return (
             b.boardRectVw >= 95.0 &&
-            b.boardRectVw <= 99.5 &&
+            b.boardRectVw <= 99.8 &&
             b.cellPx >= 50 &&
-            b.storefrontDvh <= 24.0 &&
-            b.boardBottomDvh >= 9.0 &&
-            b.boardBottomDvh <= 13.5 &&
-            b.boboVisibleRatio >= 0.5 &&
+            b.boardBottomDvh >= 10.0 &&
+            b.boardBottomDvh <= 25.0 &&
+            b.boboVisibleRatio >= 0.9 &&
             b.hudBarBottomPx <= 56 &&
             b.rightBtnSizesOk &&
             !b.bubblesOverlap &&

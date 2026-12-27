@@ -26,6 +26,7 @@ import type { SceneAnchorsSnapshot } from '../scene/DioramaGameController';
 import { useGameStore } from '../store/useGameStore';
 import type { GridCoord, NeighborhoodErrand } from '../types/board';
 import { CraftIcon, PaperButton } from './kit';
+import { MobileCounterStage } from './mobile/MobileCounterStage';
 import { OrderDeliveryPreviewOverlay } from './world/OrderDeliveryPreviewOverlay';
 import { ShopPropSignposts } from './world/ShopPropSignposts';
 
@@ -440,7 +441,6 @@ export function WorldAnchorsOverlay({
 
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
     const isMobileViewport = anchors.isPortrait || vw < 768;
-    const boboWaistY = anchors.layoutDebug?.anchors.boboWaist?.y;
     const visibleOrders = orders
       .slice(0, 3)
       .map((order) => ({ order, pos: anchors.orders[order.id] }))
@@ -455,30 +455,31 @@ export function WorldAnchorsOverlay({
 
     // Step 3: Deliverable order exists (guide player to tap or drag to deliver)
     if (!hasDeliveredDay1) {
-      const boardCorners = anchors.layoutDebug?.anchors.boardCorners;
-      const boardMinY = boardCorners ? Math.min(boardCorners[0].y, boardCorners[1].y) : null;
-      const railBottomY =
-        isMobileViewport && boardMinY !== null
-          ? Math.max(boboWaistY !== undefined ? Math.round(boboWaistY + 62) : 168, Math.round(boardMinY - 6))
-          : boboWaistY !== undefined
-            ? Math.round(boboWaistY + 68)
-            : 180;
       for (let laneIdx = 0; laneIdx < sortedVisibleOrders.length; laneIdx++) {
         const { order, pos } = sortedVisibleOrders[laneIdx];
         if (order.errand) continue;
         if (canFulfillOrder(board, order).canFulfill) {
-          const ringX = isMobileViewport
-            ? Math.round(8 + ((vw - 16) / mobileLaneCount) * (laneIdx + 0.5))
-            : Math.max(58, Math.min(vw - 58, pos.x));
-          const ringY = isMobileViewport
-            ? Math.round(railBottomY - 34)
-            : Math.max(96, Math.round(pos.y - 36));
+          const cardEl =
+            isMobileViewport && typeof document !== 'undefined'
+              ? document.querySelector<HTMLElement>(`[data-order-id="${order.id}"]`)
+              : null;
+          const cardRect = cardEl?.getBoundingClientRect();
+          const ringX = cardRect
+            ? Math.round(cardRect.left + cardRect.width / 2)
+            : isMobileViewport
+              ? Math.round(92 + ((vw - 104) / mobileLaneCount) * (laneIdx + 0.5))
+              : Math.max(58, Math.min(vw - 58, pos.x));
+          const ringY = cardRect
+            ? Math.round(cardRect.top + cardRect.height / 2)
+            : isMobileViewport
+              ? 124
+              : Math.max(96, Math.round(pos.y - 36));
           return {
             step: 3 as const,
             message: '點單或拖給客人完成第一筆交單！',
             rings: [{ x: ringX, y: ringY, size: isMobileViewport ? 72 : 84 }],
             labelX: ringX,
-            labelY: isMobileViewport ? ringY + 64 : Math.max(66, ringY - 56),
+            labelY: isMobileViewport ? ringY + 74 : Math.max(66, ringY - 56),
           };
         }
       }
@@ -536,11 +537,36 @@ export function WorldAnchorsOverlay({
 
   return (
     <div className="pointer-events-none fixed inset-0 overflow-hidden">
-      {/* 1. Customer Head-Mounted Order Bubbles (hidden during Weekend Market closure, R5b) */}
+      {/* 1. Customer Head-Mounted Order Bubbles (Desktop) / Crisp 2D Bobo + Customer Counter Stage (Portrait Mobile) */}
       {isBoardPlayable && !showWeekendMarket &&
         (() => {
           const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
           const isMobileViewport = anchors.isPortrait || vw < 768;
+
+          if (isMobileViewport) {
+            return (
+              <MobileCounterStage
+                orders={orders}
+                itemCounts={itemCounts}
+                isRacing={isRacing}
+                topOffsetPx={isRacing ? 148 : activeRunMode === 'weekend_cup' ? 96 : 54}
+                onDeliverOrder={(orderId) => {
+                  setInspectedMobileOrderId(null);
+                  if (isRacing) {
+                    raceSubmitOrder(orderId);
+                  } else {
+                    submitOrder(orderId);
+                    if (day === 1) setHasDeliveredDay1(true);
+                  }
+                  onOrderDelivered?.(orderId);
+                }}
+                onInspectNonReadyOrder={(orderId) => {
+                  setInspectedMobileOrderId((prev) => (prev === orderId ? null : orderId));
+                }}
+              />
+            );
+          }
+
           const visibleOrders = orders
             .slice(0, 3)
             .map((order) => ({ order, pos: anchors.orders[order.id] }))
@@ -549,64 +575,32 @@ export function WorldAnchorsOverlay({
                 Boolean(entry.pos && entry.pos.visible)
             );
           const sortedVisible = [...visibleOrders].sort((a, b) => a.pos.x - b.pos.x);
-          const mobileLaneCount = Math.max(1, sortedVisible.length);
-          const mobileLaneWidth = isMobileViewport
-            ? Math.floor((vw - 16 - (mobileLaneCount - 1) * 6) / mobileLaneCount)
-            : 0;
-          // On portrait mobile:
-          // Dock all order slips as a crisp, equal-width horizontal Order Rail cleanly right above
-          // the 3D board's top edge (reclaiming the collapsed 3D joker shelf space) so Bobo's head,
-          // face, and hat behind the counter remain 100% unobstructed and taps never collide.
-          const boboWaistY = anchors.layoutDebug?.anchors.boboWaist?.y;
           const boboHeadX = anchors.layoutDebug?.anchors.boboHead?.x ?? vw * 0.24;
-          const boardCorners = anchors.layoutDebug?.anchors.boardCorners;
-          const boardMinY = boardCorners ? Math.min(boardCorners[0].y, boardCorners[1].y) : null;
-          const mobileRailBottomY =
-            boardMinY !== null
-              ? Math.max(
-                  boboWaistY !== undefined ? Math.round(boboWaistY + 62) : 168,
-                  Math.round(boardMinY - 6)
-                )
-              : boboWaistY !== undefined
-                ? Math.round(boboWaistY + 66)
-                : 210;
 
           // On narrow desktop viewports (e.g. 1024x768), ensure adjacent order slips (including wider
           // weekend limited orders) keep >= 136px center-to-center separation without colliding with Bobo.
           const desktopXs: number[] = [];
-          if (!isMobileViewport) {
-            const minDesktopGap = vw < 1280 ? 136 : 0;
-            for (let i = 0; i < sortedVisible.length; i++) {
-              let x = Math.max(58, Math.min(vw - 74, sortedVisible[i].pos.x));
-              if (minDesktopGap > 0) {
-                if (i === 0) {
-                  x = Math.max(x, Math.round(boboHeadX + 92));
-                } else {
-                  x = Math.max(x, desktopXs[i - 1] + minDesktopGap);
-                }
+          const minDesktopGap = vw < 1280 ? 136 : 0;
+          for (let i = 0; i < sortedVisible.length; i++) {
+            let x = Math.max(58, Math.min(vw - 74, sortedVisible[i].pos.x));
+            if (minDesktopGap > 0) {
+              if (i === 0) {
+                x = Math.max(x, Math.round(boboHeadX + 92));
+              } else {
+                x = Math.max(x, desktopXs[i - 1] + minDesktopGap);
               }
-              desktopXs.push(Math.min(vw - 74, x));
             }
+            desktopXs.push(Math.min(vw - 74, x));
           }
 
           return sortedVisible.map(({ order, pos }, laneIdx) => {
-            const clampedX = isMobileViewport
-              ? Math.round(8 + laneIdx * (mobileLaneWidth + 6) + mobileLaneWidth / 2)
-              : desktopXs[laneIdx] ?? Math.max(58, Math.min(vw - 58, pos.x));
-            const anchorStyle = isMobileViewport
-              ? {
-                  left: `${clampedX}px`,
-                  top: `${mobileRailBottomY}px`,
-                  transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
-                  transformOrigin: 'bottom center',
-                  width: `${Math.max(96, mobileLaneWidth)}px`,
-                }
-              : {
-                  left: `${clampedX}px`,
-                  top: `${pos.y}px`,
-                  transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
-                  transformOrigin: 'bottom center',
-                };
+            const clampedX = desktopXs[laneIdx] ?? Math.max(58, Math.min(vw - 58, pos.x));
+            const anchorStyle = {
+              left: `${clampedX}px`,
+              top: `${pos.y}px`,
+              transform: 'translate(-50%, -100%) scale(var(--ui-scale))',
+              transformOrigin: 'bottom center',
+            };
 
             // Neighborhood Errand Wooden Plaque (木籤) at Bounty Customer Anchor
             if (order.errand) {
