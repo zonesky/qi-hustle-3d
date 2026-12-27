@@ -465,6 +465,39 @@ body,
     color: #4a3525;
   }
 
+  /* Dedicated Portrait Mobile Hinoki Bottom Thumb Dock */
+  .craft-mobile-dock {
+    border: 2.5px solid #4a2c18;
+    border-radius: 18px;
+    background: linear-gradient(180deg, #f8efe0 0%, #e7d4b6 100%);
+    box-shadow:
+      0 3px 0 #4a2c18,
+      0 8px 20px rgba(38, 22, 12, 0.42),
+      inset 0 1.5px 0 rgba(255, 252, 245, 0.88);
+    color: #4a3525;
+  }
+
+  .craft-dock-btn {
+    color: #4a3525;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .craft-dock-btn:active {
+    background-color: rgba(122, 78, 45, 0.16);
+  }
+
+  .craft-sheet-in {
+    animation: craftSheetFadeIn 150ms var(--ease-tactile-out) both;
+    transform-origin: bottom center;
+  }
+
+  @media (min-width: 640px) {
+    .craft-sheet-in {
+      animation: none;
+    }
+  }
+
   .craft-card-washi-inset {
     border: 1.5px dashed rgba(122, 78, 45, 0.42);
     border-radius: 10px;
@@ -551,6 +584,17 @@ body,
   }
 }
 
+@keyframes craftSheetFadeIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 @keyframes craftPressRelease {
   0% {
     transform: scale(0.96);
@@ -624,7 +668,8 @@ body,
 
   .gacha-cutin-banner,
   .gacha-smash-pop,
-  .craft-pop-in {
+  .craft-pop-in,
+  .craft-sheet-in {
     animation: none !important;
     transform: none;
   }

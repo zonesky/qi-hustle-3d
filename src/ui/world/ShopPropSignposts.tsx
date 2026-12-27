@@ -52,6 +52,12 @@ export function ShopPropSignposts({
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
   const isCompactMobile = anchors.isPortrait || vw < 768;
 
+  // On portrait mobile, the 5 cramped roof-ridge pills are consolidated into the
+  // ergonomic Bottom Thumb Dock's Alley Hub drawer (while 3D props remain tappable).
+  if (isCompactMobile) {
+    return null;
+  }
+
   const showGachaProp =
     isBoardPlayable &&
     !showWeekendMarket &&

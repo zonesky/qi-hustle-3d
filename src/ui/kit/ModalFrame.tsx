@@ -103,13 +103,10 @@ export function ModalFrame({
 
   return (
     <div
-      className={`fixed inset-0 flex items-center justify-center bg-[#2B1B11]/68 ${backdropClassName}`}
+      className={`fixed inset-0 flex items-end justify-center bg-[#2B1B11]/68 sm:items-center sm:p-3 ${backdropClassName}`}
       style={{
         zIndex,
-        paddingTop: 'max(12px, env(safe-area-inset-top))',
-        paddingBottom: 'max(12px, env(safe-area-inset-bottom))',
-        paddingLeft: 'max(12px, env(safe-area-inset-left))',
-        paddingRight: 'max(12px, env(safe-area-inset-right))',
+        paddingTop: 'max(10px, env(safe-area-inset-top))',
       }}
       onClick={(e) => {
         if (!disableBackdropClose && onClose && e.target === e.currentTarget) {
@@ -125,54 +122,64 @@ export function ModalFrame({
         aria-labelledby={ariaLabel ? undefined : titleId}
         data-testid={dialogTestId}
         tabIndex={-1}
-        className={`ui-modal-scale craft-hinoki-modal craft-washi-surface relative flex w-full flex-col overflow-hidden ${maxWidthClass} ${className}`}
+        className={`ui-modal-scale craft-hinoki-modal craft-washi-surface craft-sheet-in relative flex w-full flex-col overflow-hidden rounded-t-[22px] rounded-b-none border-b-0 sm:rounded-[18px] sm:border-b-[3px] ${maxWidthClass} ${className}`}
         style={{
           maxHeight:
-            'min(calc(92dvh / var(--ui-scale)), calc(100dvh - max(24px, env(safe-area-inset-top) + env(safe-area-inset-bottom))))',
+            'min(calc(92dvh / var(--ui-scale)), calc(100dvh - max(14px, env(safe-area-inset-top))))',
+          paddingBottom: footer ? undefined : 'env(safe-area-inset-bottom)',
         }}
       >
         {showHeader && (
-          <div className="craft-hinoki-header flex shrink-0 items-center justify-between gap-3 px-4 py-2.5 sm:px-5 sm:py-3">
-            <div className="flex min-w-0 items-center gap-2.5">
-              {headerIcon && <div className="shrink-0">{headerIcon}</div>}
-              <div className="min-w-0">
-                {title && (
-                  <h2
-                    id={titleId}
-                    className="truncate text-lg font-black tracking-wide text-[#FFF7E8] sm:text-xl"
+          <div className="craft-hinoki-header flex shrink-0 flex-col">
+            {/* Tactile mobile bottom-sheet handle bar */}
+            <div className="flex justify-center pt-1.5 sm:hidden" aria-hidden="true">
+              <span className="h-1 w-10 rounded-full bg-[#F3D9B4]/55" />
+            </div>
+            <div className="flex items-center justify-between gap-2.5 px-3.5 py-2 sm:gap-3 sm:px-5 sm:py-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                {headerIcon && <div className="shrink-0">{headerIcon}</div>}
+                <div className="min-w-0">
+                  {title && (
+                    <h2
+                      id={titleId}
+                      className="truncate text-base font-black tracking-wide text-[#FFF7E8] sm:text-xl"
+                    >
+                      {title}
+                    </h2>
+                  )}
+                  {subtitle && (
+                    <p className="mt-0.5 truncate text-xs font-bold text-[#F3D9B4]">{subtitle}</p>
+                  )}
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                {headerAccessory}
+                {onClose && (
+                  <button
+                    type="button"
+                    data-testid={closeButtonTestId}
+                    onClick={onClose}
+                    aria-label={closeLabel}
+                    className="craft-stamp-close craft-press craft-focus-ring inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center gap-1 px-3 py-1.5 text-sm font-black"
                   >
-                    {title}
-                  </h2>
-                )}
-                {subtitle && (
-                  <p className="mt-0.5 truncate text-xs font-bold text-[#F3D9B4]">{subtitle}</p>
+                    <span aria-hidden="true">✕</span>
+                    <span>{closeLabel}</span>
+                  </button>
                 )}
               </div>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              {headerAccessory}
-              {onClose && (
-                <button
-                  type="button"
-                  data-testid={closeButtonTestId}
-                  onClick={onClose}
-                  aria-label={closeLabel}
-                  className="craft-stamp-close craft-press craft-focus-ring inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center gap-1 px-3 py-1.5 text-sm font-black"
-                >
-                  <span aria-hidden="true">✕</span>
-                  <span>{closeLabel}</span>
-                </button>
-              )}
             </div>
           </div>
         )}
         <div
-          className={`craft-scroll-body flex-1 overflow-y-auto p-4 sm:p-5 ${bodyClassName}`}
+          className={`craft-scroll-body flex-1 overflow-y-auto p-3.5 sm:p-5 ${bodyClassName}`}
         >
           {children}
         </div>
         {footer && (
-          <div className="craft-hinoki-footer shrink-0 border-t-2 border-[#C89B6E]/55 px-4 py-3 sm:px-5">
+          <div
+            className="craft-hinoki-footer shrink-0 border-t-2 border-[#C89B6E]/55 px-3.5 py-2.5 sm:px-5 sm:py-3"
+            style={{ paddingBottom: 'max(10px, env(safe-area-inset-bottom))' }}
+          >
             {footer}
           </div>
         )}

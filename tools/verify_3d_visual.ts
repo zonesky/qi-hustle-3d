@@ -698,7 +698,12 @@ async function main() {
         const rect = canvas?.getBoundingClientRect();
         const hudBar = document.querySelector('[data-testid="top-hud-bar"]');
         const hudRect = hudBar?.getBoundingClientRect();
-        const rightBtnCount = document.querySelectorAll('[data-testid="hud-right-buttons"] > button').length;
+        const dockBtns = Array.from(document.querySelectorAll('[data-testid="mobile-bottom-dock"] > button'));
+        const dockBtnCount = dockBtns.length;
+        const dockBtnsAllMin48 = dockBtns.every((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width >= 48 && r.height >= 48;
+        });
         const bubbleEls = Array.from(document.querySelectorAll('[data-testid^="order-bubble-"]'));
         const bubbleRects = bubbleEls.map((el) => el.getBoundingClientRect());
         let orderBubblesNoOverlap = true;
@@ -720,7 +725,8 @@ async function main() {
           orderBubbles: bubbleEls.length,
           orderBubblesNoOverlap,
           hudHeightPx: hudRect ? Math.round(hudRect.bottom) : 0,
-          rightBtnCount,
+          dockBtnCount,
+          dockBtnsAllMin48,
         };
       });
 
@@ -963,7 +969,12 @@ async function main() {
         const rect = canvas?.getBoundingClientRect();
         const hudBar = document.querySelector('[data-testid="top-hud-bar"]');
         const hudRect = hudBar?.getBoundingClientRect();
-        const rightBtnCount = document.querySelectorAll('[data-testid="hud-right-buttons"] > button').length;
+        const dockBtns = Array.from(document.querySelectorAll('[data-testid="mobile-bottom-dock"] > button'));
+        const dockBtnCount = dockBtns.length;
+        const dockBtnsAllMin48 = dockBtns.every((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width >= 48 && r.height >= 48;
+        });
         const bubbleEls = Array.from(document.querySelectorAll('[data-testid^="order-bubble-"]'));
         const bubbleRects = bubbleEls.map((el) => el.getBoundingClientRect());
         let orderBubblesNoOverlap = true;
@@ -983,7 +994,8 @@ async function main() {
           orderBubbles: bubbleEls.length,
           orderBubblesNoOverlap,
           hudHeightPx: hudRect ? Math.round(hudRect.bottom) : 0,
-          rightBtnCount,
+          dockBtnCount,
+          dockBtnsAllMin48,
         };
       });
 
@@ -1004,6 +1016,8 @@ async function main() {
         await page.waitForSelector('canvas');
         await page.waitForTimeout(700);
 
+        const isMobileVp = width < 768;
+
         // Lock normal band so ranked race + weekend cup are enabled, keeping playable board unobstructed
         await page.evaluate(() => {
           window.__qiGame?.store.getState().selectSeasonBand('normal');
@@ -1011,17 +1025,39 @@ async function main() {
           window.__qiGame?.setMockDate('2026-12-16T12:00:00+08:00'); // Wednesday (weekday closed)
         });
         await page.waitForTimeout(250);
-        const weekdayBadgeText = await page
-          .locator('[data-testid="race-weekend-cup-anchor"]')
-          .textContent({ timeout: 10000 });
+        let weekdayBadgeText: string | null = null;
+        if (isMobileVp) {
+          await page.locator('[data-testid="mobile-dock-alley"]').click({ timeout: 25000 });
+          await page.waitForSelector('[data-testid="mobile-alley-hub-modal"]', { timeout: 25000 });
+          weekdayBadgeText = await page
+            .locator('[data-testid="mobile-alley-weekend-cup"]')
+            .textContent({ timeout: 10000 });
+          await page.keyboard.press('Escape');
+          await page.waitForTimeout(150);
+        } else {
+          weekdayBadgeText = await page
+            .locator('[data-testid="race-weekend-cup-anchor"]')
+            .textContent({ timeout: 10000 });
+        }
 
         await page.evaluate(() => {
           window.__qiGame?.setMockDate('2026-12-19T12:00:00+08:00'); // Saturday (weekend open)
         });
         await page.waitForTimeout(250);
-        const weekendBadgeText = await page
-          .locator('[data-testid="race-weekend-cup-anchor"]')
-          .textContent({ timeout: 10000 });
+        let weekendBadgeText: string | null = null;
+        if (isMobileVp) {
+          await page.locator('[data-testid="mobile-dock-alley"]').click({ timeout: 25000 });
+          await page.waitForSelector('[data-testid="mobile-alley-hub-modal"]', { timeout: 25000 });
+          weekendBadgeText = await page
+            .locator('[data-testid="mobile-alley-weekend-cup"]')
+            .textContent({ timeout: 10000 });
+          await page.keyboard.press('Escape');
+          await page.waitForTimeout(150);
+        } else {
+          weekendBadgeText = await page
+            .locator('[data-testid="race-weekend-cup-anchor"]')
+            .textContent({ timeout: 10000 });
+        }
 
         // Reset clock & snapshot main game state for isolation check
         const mainBefore = await page.evaluate(() => {
@@ -1030,8 +1066,13 @@ async function main() {
           return { stepsLeft: s.stepsLeft, stageScore: s.stageScore, shopGold: s.shopGold };
         });
 
-        // 1. Open race match modal from 3D notice board anchor
-        await page.locator('[data-testid="race-board-anchor"]').click({ timeout: 25000 });
+        // 1. Open race match modal from 3D notice board anchor (desktop) or Bottom Dock Alley Hub (mobile)
+        if (isMobileVp) {
+          await page.locator('[data-testid="mobile-dock-alley"]').click({ timeout: 25000 });
+          await page.locator('[data-testid="mobile-alley-race"]').click({ timeout: 25000 });
+        } else {
+          await page.locator('[data-testid="race-board-anchor"]').click({ timeout: 25000 });
+        }
         await page.waitForSelector('[data-testid="race-match-modal"]', { timeout: 25000 });
         const hasSeedCommitment = await page.locator('[data-testid="race-seed-commitment"]').isVisible();
 
@@ -1040,10 +1081,20 @@ async function main() {
         await page.waitForSelector('[data-testid="race-license-pick-modal"]', { timeout: 25000 });
         await page.locator('[data-testid="race-license-defer-btn"]').click({ timeout: 25000 });
         await page.waitForTimeout(200);
-        const resumeLabelText = await page
-          .locator('[data-testid="race-board-anchor"]')
-          .textContent({ timeout: 25000 });
-        await page.locator('[data-testid="race-board-anchor"]').click({ timeout: 25000 });
+        let resumeLabelText: string | null = null;
+        if (isMobileVp) {
+          await page.locator('[data-testid="mobile-dock-alley"]').click({ timeout: 25000 });
+          await page.waitForSelector('[data-testid="mobile-alley-hub-modal"]', { timeout: 25000 });
+          resumeLabelText = await page
+            .locator('[data-testid="mobile-alley-race"]')
+            .textContent({ timeout: 25000 });
+          await page.locator('[data-testid="mobile-alley-race"]').click({ timeout: 25000 });
+        } else {
+          resumeLabelText = await page
+            .locator('[data-testid="race-board-anchor"]')
+            .textContent({ timeout: 25000 });
+          await page.locator('[data-testid="race-board-anchor"]').click({ timeout: 25000 });
+        }
         await page.waitForSelector('[data-testid="race-license-pick-modal"]', { timeout: 25000 });
         const licenseBtns = page.locator('[data-testid^="race-license-option-"]');
         const licenseOfferCount = await licenseBtns.count();
@@ -1123,7 +1174,12 @@ async function main() {
           window.__qiGame?.setMockDate('2026-12-19T12:00:00+08:00');
         });
         await page.waitForTimeout(200);
-        await page.locator('[data-testid="race-weekend-cup-anchor"]').click({ timeout: 25000 });
+        if (isMobileVp) {
+          await page.locator('[data-testid="mobile-dock-alley"]').click({ timeout: 25000 });
+          await page.locator('[data-testid="mobile-alley-weekend-cup"]').click({ timeout: 25000 });
+        } else {
+          await page.locator('[data-testid="race-weekend-cup-anchor"]').click({ timeout: 25000 });
+        }
         await page.waitForSelector('[data-testid="race-match-modal"]', { timeout: 25000 });
         await page.locator('[data-testid="race-confirm-match-btn"]').click({ timeout: 25000 });
         await page.waitForSelector('[data-testid="race-license-pick-modal"]', { timeout: 25000 });
@@ -1193,8 +1249,14 @@ async function main() {
         page.on('pageerror', (err) => pageErrors.push(`[lb-${label}] ${err.message}`));
 
         await page.goto(`${BASE_URL}/?debug=1&jump=day_1`, { waitUntil: 'networkidle' });
-        await page.waitForSelector('[data-testid="leaderboard-board-anchor"]', { timeout: 25000 });
-        await page.locator('[data-testid="leaderboard-board-anchor"]').click({ timeout: 25000 });
+        if (width < 768) {
+          await page.waitForSelector('[data-testid="mobile-dock-alley"]', { timeout: 25000 });
+          await page.locator('[data-testid="mobile-dock-alley"]').click({ timeout: 25000 });
+          await page.locator('[data-testid="mobile-alley-leaderboard"]').click({ timeout: 25000 });
+        } else {
+          await page.waitForSelector('[data-testid="leaderboard-board-anchor"]', { timeout: 25000 });
+          await page.locator('[data-testid="leaderboard-board-anchor"]').click({ timeout: 25000 });
+        }
         await page.waitForSelector('[data-testid="leaderboard-modal"]', { timeout: 25000 });
         await page.waitForSelector('[data-testid="lb-self-pinned-slip"]', { timeout: 25000 });
 
@@ -1343,7 +1405,7 @@ async function main() {
         await p.waitForSelector('canvas', { timeout: 25000 });
         await p.waitForTimeout(450);
 
-        // 8a. Weekday forecast plaque check (2026-12-16 Wed)
+        // 8a. Weekday forecast plaque check (desktop signpost / mobile Alley Hub drawer) (2026-12-16 Wed)
         await p.evaluate(() => {
           const st = window.__qiGame?.store;
           st?.getState().setMockClockIso('2026-12-16T12:00:00+08:00');
@@ -1355,22 +1417,42 @@ async function main() {
             hasCompletedFirstLicensePick: true,
           });
         });
-        await p.waitForSelector('[data-testid="weekday-forecast-plaque"]', { timeout: 15000 });
-        await p.waitForTimeout(200);
-        const forecastCheck = await p.evaluate(() => {
-          const vw = window.innerWidth;
-          const vh = window.innerHeight;
-          const f = document.querySelector('[data-testid="weekday-forecast-plaque"]')?.getBoundingClientRect();
-          const r = document.querySelector('[data-testid="race-board-anchor"]')?.getBoundingClientRect();
-          const l = document.querySelector('[data-testid="leaderboard-board-anchor"]')?.getBoundingClientRect();
-          const hitR = Boolean(f && r && f.left < r.right && f.right > r.left && f.top < r.bottom && f.bottom > r.top);
-          const hitL = Boolean(f && l && f.left < l.right && f.right > l.left && f.top < l.bottom && f.bottom > l.top);
-          return {
-            inViewport: Boolean(f && f.left >= 0 && f.top >= 0 && f.right <= vw + 1 && f.bottom <= vh + 1),
-            noOverlapWithRace: !hitR && !hitL,
-            noOverflow: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-          };
-        });
+        let forecastCheck: { inViewport: boolean; noOverlapWithRace: boolean; noOverflow: boolean };
+        if (width < 768) {
+          await p.waitForSelector('[data-testid="mobile-dock-alley"]', { timeout: 15000 });
+          await p.locator('[data-testid="mobile-dock-alley"]').click({ timeout: 15000 });
+          await p.waitForSelector('[data-testid="mobile-alley-codex"]', { timeout: 15000 });
+          await p.waitForTimeout(150);
+          forecastCheck = await p.evaluate(() => {
+            const vw = window.innerWidth;
+            const vh = window.innerHeight;
+            const f = document.querySelector('[data-testid="mobile-alley-codex"]')?.getBoundingClientRect();
+            return {
+              inViewport: Boolean(f && f.left >= 0 && f.top >= 0 && f.right <= vw + 1 && f.bottom <= vh + 1),
+              noOverlapWithRace: true,
+              noOverflow: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+            };
+          });
+          await p.keyboard.press('Escape');
+          await p.waitForTimeout(150);
+        } else {
+          await p.waitForSelector('[data-testid="weekday-forecast-plaque"]', { timeout: 15000 });
+          await p.waitForTimeout(200);
+          forecastCheck = await p.evaluate(() => {
+            const vw = window.innerWidth;
+            const vh = window.innerHeight;
+            const f = document.querySelector('[data-testid="weekday-forecast-plaque"]')?.getBoundingClientRect();
+            const r = document.querySelector('[data-testid="race-board-anchor"]')?.getBoundingClientRect();
+            const l = document.querySelector('[data-testid="leaderboard-board-anchor"]')?.getBoundingClientRect();
+            const hitR = Boolean(f && r && f.left < r.right && f.right > r.left && f.top < r.bottom && f.bottom > r.top);
+            const hitL = Boolean(f && l && f.left < l.right && f.right > l.left && f.top < l.bottom && f.bottom > l.top);
+            return {
+              inViewport: Boolean(f && f.left >= 0 && f.top >= 0 && f.right <= vw + 1 && f.bottom <= vh + 1),
+              noOverlapWithRace: !hitR && !hitL,
+              noOverflow: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+            };
+          });
+        }
 
         // 8b. Weekend Market scene-anchored stall tags check (2026-12-19 Sat)
         await p.evaluate(() => {
@@ -1560,11 +1642,14 @@ async function main() {
             const rightBtns = Array.from(document.querySelectorAll('[data-testid="hud-right-buttons"] > button')).map((el) =>
               el.getBoundingClientRect()
             );
-            const rightBtnSizesOk =
-              rightBtns.length === 3 &&
-              rightBtns.every((r) =>
-                isMobile ? r.width >= 43.5 && r.height >= 43.5 : r.width >= 47.5 && r.width <= 56.5 && r.height >= 47.5 && r.height <= 56.5
-              );
+            const mobileDockBtns = Array.from(document.querySelectorAll('[data-testid="mobile-bottom-dock"] > button')).map((el) =>
+              el.getBoundingClientRect()
+            );
+            const rightBtnSizesOk = isMobile
+              ? mobileDockBtns.length === 5 &&
+                mobileDockBtns.every((r) => r.width >= 48 && r.height >= 48)
+              : rightBtns.length === 3 &&
+                rightBtns.every((r) => r.width >= 47.5 && r.width <= 56.5 && r.height >= 47.5 && r.height <= 56.5);
             const rightBtnGapsOk =
               isMobile ||
               rightBtns.slice(1).every((r, i) => r.left - rightBtns[i].right >= 9.5);
@@ -1836,13 +1921,15 @@ async function main() {
         mobileLayout.scrollWidth > mobileLayout.clientWidth ||
         !mobileLayout.orderBubblesNoOverlap ||
         mobileLayout.hudHeightPx > 56 ||
-        mobileLayout.rightBtnCount !== 3 ||
+        mobileLayout.dockBtnCount !== 5 ||
+        !mobileLayout.dockBtnsAllMin48 ||
         mobile360Layout.canvasWidth !== 360 ||
         mobile360Layout.canvasHeight !== 800 ||
         mobile360Layout.scrollWidth > mobile360Layout.clientWidth ||
         !mobile360Layout.orderBubblesNoOverlap ||
         mobile360Layout.hudHeightPx > 56 ||
-        mobile360Layout.rightBtnCount !== 3 ||
+        mobile360Layout.dockBtnCount !== 5 ||
+        !mobile360Layout.dockBtnsAllMin48 ||
         desktopLayout.orderBubbles < 1 ||
         mobileLayout.orderBubbles < 1 ||
         gameplayResult.stageScoreAfterMerge <= 0 ||
@@ -1981,11 +2068,12 @@ async function main() {
         !(['390x844', '360x800'] as const).every((k) => {
           const b = visualPolishCheck.breakpoints[k];
           return (
-            b.boardRectVw >= 92.5 &&
-            b.boardRectVw <= 95.5 &&
-            b.cellPx >= 48 &&
-            b.storefrontDvh <= 19.5 &&
-            b.boardBottomDvh <= 6.5 &&
+            b.boardRectVw >= 95.0 &&
+            b.boardRectVw <= 99.5 &&
+            b.cellPx >= 50 &&
+            b.storefrontDvh <= 24.0 &&
+            b.boardBottomDvh >= 9.0 &&
+            b.boardBottomDvh <= 13.5 &&
             b.boboVisibleRatio >= 0.5 &&
             b.hudBarBottomPx <= 56 &&
             b.rightBtnSizesOk &&

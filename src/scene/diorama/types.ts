@@ -199,6 +199,12 @@ export interface DioramaJuiceHooks {
   onComboHeatChange?: (state: ComboHeatState) => void;
 }
 
+export interface DragRecycleUiState {
+  isDragging: boolean;
+  isOverRecycle: boolean;
+  itemId: string | null;
+}
+
 export interface DioramaCallbacks extends DioramaJuiceHooks {
   onTapCell: (row: number, col: number) => void;
   onDropCell: (fromRow: number, fromCol: number, toRow: number, toCol: number) => void;
@@ -207,6 +213,7 @@ export interface DioramaCallbacks extends DioramaJuiceHooks {
   onSelectOrder: (orderId: string | null) => void;
   onStartDragging: (row: number, col: number) => void;
   onEndDragging: () => void;
+  onDragRecycleStateChange?: (state: DragRecycleUiState) => void;
   onHoverOrder: (orderId: string | null) => void;
   onReorderJokers: (fromIndex: number, toIndex: number) => void;
   onHoverJoker: (index: number | null) => void;

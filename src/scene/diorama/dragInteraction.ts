@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { audioManager } from '../../audio';
 import { ITEMS_BY_ID, SPAWNERS_BY_ID, getTuning } from '../../data';
 import {
   canFulfillOrder,
@@ -86,6 +87,9 @@ export class DioramaDragController {
   private magnetController = new MagnetHoverStateController();
   private dragPointerWorld: WorldPoint3D | null = null;
   private flightSeq = 0;
+  private lastDragRecycleSig = '';
+  private lastMergeHapticKey = '';
+  private lastValidMergeSnap: { coord: GridCoord; atMs: number } | null = null;
 
   constructor(host: DragInteractionHost) {
     this.host = host;
@@ -304,6 +308,7 @@ export class DioramaDragController {
   }
 
   private pickJokerFromRay(): number | null {
+    if (!this.host.jokerShelfGroup.visible) return null;
     const hits = this.raycaster.intersectObjects(this.host.jokerShelfGroup.children, true);
     for (const hit of hits) {
       let obj: THREE.Object3D | null = hit.object;
@@ -334,6 +339,24 @@ export class DioramaDragController {
   private isRayOverRecycleBin(): boolean {
     const hits = this.raycaster.intersectObjects(this.host.recycleBinGroup.children, true);
     return hits.length > 0;
+  }
+
+  private isClientOverMobileRecycleZone(clientY: number, isPortraitLayout: boolean): boolean {
+    const rect = this.host.container.getBoundingClientRect();
+    const isMobileWidth = isPortraitLayout || rect.width < 768;
+    if (!isMobileWidth) return false;
+    return clientY >= rect.bottom - 92;
+  }
+
+  private emitDragRecycleState(isDragging: boolean, isOverRecycle: boolean, itemId: string | null): void {
+    const sig = `${isDragging ? 1 : 0}:${isOverRecycle ? 1 : 0}:${itemId ?? ''}`;
+    if (sig === this.lastDragRecycleSig) return;
+    this.lastDragRecycleSig = sig;
+    this.host.callbacks.onDragRecycleStateChange?.({
+      isDragging,
+      isOverRecycle,
+      itemId,
+    });
   }
 
   private pickGachaMachineFromRay(): boolean {
@@ -649,8 +672,14 @@ export class DioramaDragController {
           cell.obstacle === 'NONE'
         ) {
           this.isDragging = true;
+          this.lastMergeHapticKey = '';
+          this.lastValidMergeSnap = null;
           this.computeDragReachability();
           this.host.callbacks.onStartDragging(this.pointerDownCell.row, this.pointerDownCell.col);
+          this.emitDragRecycleState(true, false, cell.itemId);
+          if (e.pointerType === 'touch') {
+            audioManager.triggerHaptic(8);
+          }
           this.createDragProxy(cell.itemId);
           this.refreshDragHighlights();
         }
@@ -671,8 +700,30 @@ export class DioramaDragController {
         this.raycaster.setFromCamera(liftNdc, this.host.camera);
       }
 
+      const prevRecycle = this.hoveredRecycle;
       this.hoveredCell = this.pickCellFromRay();
-      this.hoveredRecycle = this.isRayOverRecycleBin();
+      this.hoveredRecycle =
+        this.isRayOverRecycleBin() ||
+        this.isClientOverMobileRecycleZone(e.clientY, isPortraitLayout);
+      const draggedItemId = this.getDraggedItemId();
+      this.emitDragRecycleState(true, this.hoveredRecycle, draggedItemId);
+      if (this.hoveredRecycle && !prevRecycle && isTouch) {
+        audioManager.triggerHaptic(12);
+      }
+      if (this.hoveredCell && !this.hoveredRecycle) {
+        const hoverKind = this.getDragTargetKind(this.hoveredCell.row, this.hoveredCell.col);
+        if (hoverKind === 'merge') {
+          const mKey = `${this.hoveredCell.row},${this.hoveredCell.col}`;
+          this.lastValidMergeSnap = {
+            coord: { ...this.hoveredCell },
+            atMs: performance.now(),
+          };
+          if (isTouch && mKey !== this.lastMergeHapticKey) {
+            this.lastMergeHapticKey = mKey;
+            audioManager.triggerHaptic(10);
+          }
+        }
+      }
       const custId = this.pickCustomerFromRay();
       if (custId !== this.hoveredOrderId) {
         this.hoveredOrderId = custId;
@@ -831,10 +882,31 @@ export class DioramaDragController {
               this.host.triggerOrderDeliveryFx(targetOrder);
             }
           }
-        } else if (this.isRayOverRecycleBin()) {
+        } else if (
+          this.isRayOverRecycleBin() ||
+          this.isClientOverMobileRecycleZone(e.clientY, this.host.getBoardState().isPortraitLayout)
+        ) {
+          audioManager.triggerHaptic([12, 22, 16]);
           this.host.callbacks.onRecycleCell(from.row, from.col);
         } else {
-          const toCell = this.pickCellFromRay();
+          let toCell = this.pickCellFromRay();
+          // Touch finger-lift drift protection: preserve a valid merge snap from the last 85ms if thumb shifted on release.
+          if (
+            e.pointerType === 'touch' &&
+            this.lastValidMergeSnap &&
+            performance.now() - this.lastValidMergeSnap.atMs <= 85
+          ) {
+            const pickedIsMerge =
+              toCell !== null &&
+              (toCell.row !== from.row || toCell.col !== from.col) &&
+              this.getDragTargetKind(toCell.row, toCell.col) === 'merge';
+            if (!pickedIsMerge) {
+              const snapCoord = this.lastValidMergeSnap.coord;
+              if (this.getDragTargetKind(snapCoord.row, snapCoord.col) === 'merge') {
+                toCell = { ...snapCoord };
+              }
+            }
+          }
           if (toCell && (toCell.row !== from.row || toCell.col !== from.col)) {
             const isValidMerge = this.getDragTargetKind(toCell.row, toCell.col) === 'merge';
             if (isValidMerge) {
@@ -908,6 +980,9 @@ export class DioramaDragController {
     this.pointerDownOrderId = null;
     this.hoveredCell = null;
     this.hoveredRecycle = false;
+    this.lastMergeHapticKey = '';
+    this.lastValidMergeSnap = null;
+    this.emitDragRecycleState(false, false, null);
     this.resetMagnetState();
     this.host.recycleBinGroup.scale.setScalar(isPortraitLayout ? 0.8 : 0.96);
     this.dragCorridorPaths.clear();
