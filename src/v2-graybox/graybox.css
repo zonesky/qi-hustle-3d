@@ -1,0 +1,355 @@
+/* src/v2-graybox/graybox.css — Gate 1A 極簡 2D 灰盒測試殼（嚴禁美化、零動畫） */
+
+.v2gb-root {
+  min-height: 100dvh;
+  background: #f4f4f4;
+  color: #1f1f1f;
+  font-family: 'Noto Sans TC', system-ui, sans-serif;
+  padding: 12px 16px 28px;
+  box-sizing: border-box;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+.v2gb-debug-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  background: #e2e2e2;
+  border: 2px solid #444;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+
+.v2gb-debug-bar button {
+  padding: 4px 9px;
+  border: 1px solid #333;
+  background: #fff;
+  color: #111;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.v2gb-debug-bar button.is-active {
+  background: #222;
+  color: #fff;
+  font-weight: 700;
+}
+
+.v2gb-debug-bar button.is-warn {
+  background: #fff2cc;
+  border-color: #9a6700;
+  font-weight: 700;
+}
+
+.v2gb-sep {
+  color: #777;
+  margin: 0 2px;
+}
+
+.v2gb-telemetry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 8px 10px;
+  background: #fff;
+  border: 1px solid #888;
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.v2gb-telemetry-alert {
+  color: #b91c1c;
+  font-weight: 700;
+}
+
+.v2gb-stage-strip {
+  padding: 8px 10px;
+  background: #fafafa;
+  border: 1px solid #999;
+  margin-bottom: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.v2gb-orders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.v2gb-order-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid #444;
+  background: #fff;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.v2gb-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 1px solid #222;
+  flex-shrink: 0;
+}
+
+.v2gb-order-hint {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #065f46;
+  font-weight: 700;
+}
+
+.v2gb-order-tag.is-done {
+  background: #d1fae5;
+  border-color: #065f46;
+  color: #065f46;
+}
+
+.v2gb-softlock-banner {
+  margin-top: 6px;
+  padding: 4px 8px;
+  background: #fef3c7;
+  border: 1px solid #b45309;
+  color: #78350f;
+  font-weight: 700;
+}
+
+.v2gb-main {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.v2gb-board {
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  background: #333;
+  border: 2px solid #111;
+  touch-action: none;
+}
+
+.v2gb-cell {
+  width: 72px;
+  height: 72px;
+  border: 2px solid #555;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.v2gb-cell.is-empty {
+  background: #e5e5e5;
+  color: #777;
+  border-style: dashed;
+}
+
+.v2gb-cell.tier-2 {
+  border-width: 3px;
+  border-color: #1d4ed8;
+}
+
+.v2gb-cell.tier-3 {
+  border-width: 3px;
+  border-color: #7e22ce;
+}
+
+.v2gb-cell.tier-4 {
+  border-width: 4px;
+  border-color: #b91c1c;
+}
+
+.v2gb-cell.is-order-protected {
+  box-shadow: inset 0 0 0 3px #047857;
+}
+
+.v2gb-cell.is-corrupted {
+  box-shadow: inset 0 0 0 3px #7c2d12;
+}
+
+.v2gb-cell.is-sludge {
+  background: #4b5563 !important;
+  color: #f9fafb !important;
+  border-color: #111 !important;
+}
+
+.v2gb-cell.is-blast-hit {
+  outline: 3px solid #dc2626;
+  outline-offset: -3px;
+}
+
+.v2gb-cell.is-blast-empty {
+  background: #fee2e2 !important;
+  color: #991b1b !important;
+  outline: 3px dashed #dc2626;
+  outline-offset: -3px;
+}
+
+.v2gb-cell.is-selected {
+  outline: 4px solid #111;
+  outline-offset: -2px;
+}
+
+.v2gb-cell.is-drag-source {
+  opacity: 0.45;
+}
+
+.v2gb-cell.is-merge-candidate {
+  outline: 3px dashed #15803d;
+  outline-offset: -3px;
+}
+
+.v2gb-cell.is-drag-hover {
+  outline: 4px solid #15803d;
+  outline-offset: -2px;
+}
+
+.v2gb-cell-kind {
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.v2gb-cell-tier {
+  font-weight: 900;
+  font-size: 14px;
+}
+
+.v2gb-badge-tl {
+  position: absolute;
+  top: 2px;
+  left: 3px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.v2gb-badge-tr {
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #111;
+  color: #fff;
+  padding: 0 3px;
+}
+
+.v2gb-badge-bl {
+  position: absolute;
+  bottom: 2px;
+  left: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #991b1b;
+}
+
+.v2gb-badge-br {
+  position: absolute;
+  bottom: 2px;
+  right: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #fef08a;
+  color: #111;
+  padding: 0 3px;
+}
+
+.v2gb-side {
+  min-width: 300px;
+  max-width: 440px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.v2gb-box {
+  padding: 10px 12px;
+  background: #fff;
+  border: 2px solid #444;
+  font-size: 13px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.v2gb-detonate-btn {
+  width: 100%;
+  padding: 12px 14px;
+  font-size: 16px;
+  font-weight: 900;
+  border: 3px solid #7f1d1d;
+  background: #dc2626;
+  color: #fff;
+  cursor: pointer;
+}
+
+.v2gb-detonate-btn:disabled {
+  background: #d4d4d4;
+  border-color: #888;
+  color: #666;
+  cursor: not-allowed;
+}
+
+.v2gb-secondary-btn {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border: 1px solid #444;
+  background: #f5f5f5;
+  color: #111;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.v2gb-error {
+  padding: 6px 10px;
+  background: #fef2f2;
+  border: 1px solid #b91c1c;
+  color: #991b1b;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.v2gb-outcome {
+  padding: 12px;
+  border: 3px solid #111;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.v2gb-outcome.is-win {
+  background: #dcfce7;
+  border-color: #166534;
+  color: #14532d;
+}
+
+.v2gb-outcome.is-loss {
+  background: #fee2e2;
+  border-color: #991b1b;
+  color: #7f1d1d;
+}
+
+.v2gb-log {
+  font-family: 'Noto Sans TC', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  background: #1f2937;
+  color: #f9fafb;
+  padding: 8px 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
