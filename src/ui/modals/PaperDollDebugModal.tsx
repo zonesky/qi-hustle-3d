@@ -406,6 +406,13 @@ function PaperDollDebugModalContent() {
         label: `${item.name}（主圖）`,
         src: item.assetPath,
       });
+      if (item.foregroundAssetPath) {
+        targets.push({
+          key: `item-fg:${item.id}`,
+          label: `${item.name}（前景遮擋層）`,
+          src: item.foregroundAssetPath,
+        });
+      }
       if (item.perCharacterAssets) {
         for (const [cid, p] of Object.entries(item.perCharacterAssets)) {
           if (p === item.assetPath) continue;

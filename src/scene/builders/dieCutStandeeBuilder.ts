@@ -283,6 +283,43 @@ const SLOT_Z_OFFSET: Record<CosmeticSlot, number> = {
   pet_follower: 0.064,
 };
 
+const MOUNT_FG_Z_OFFSET = 0.036;
+
+/**
+ * Applies the active mount's unified `riderTransform` (elevation + horizontal seat shift + scale
+ * around the character's foot pivot) to a 3D die-cut standee mesh so 3D matches 2D 1:1.
+ */
+export function applyMountRiderTransformToStandee(
+  standee: THREE.Object3D,
+  params: {
+    characterId: string;
+    loadout: CharacterLoadout | undefined;
+    standeeWidth: number;
+    standeeHeight: number;
+    baseY?: number;
+  }
+): void {
+  const { characterId, loadout, standeeWidth, standeeHeight, baseY = 0 } = params;
+  const rig = CHARACTER_RIGS[characterId];
+  const mountId = loadout?.equipped.mount;
+  const mountItem = mountId ? COSMETIC_ITEMS_BY_ID[mountId] : undefined;
+  const rScale = mountItem?.riderTransform?.scale ?? 1.0;
+  const rOffX = mountItem?.riderTransform?.offsetX ?? 0;
+  const rOffY = mountItem?.riderTransform?.offsetY ?? 0;
+
+  // Pivot in 3D standee local coordinates: bottom of plane is y=0, top is y=standeeHeight
+  const pivotYFrac = rig ? (256 - rig.pivot.y) / 256 : 0.125;
+  const pivotWorldY = pivotYFrac * standeeHeight;
+
+  const worldDx = (rOffX / 256) * standeeWidth;
+  const worldDy = (-rOffY / 256) * standeeHeight;
+
+  // Scaling around pivotWorldY: y' = pivotWorldY + (y - pivotWorldY) * rScale + worldDy
+  standee.scale.set(rScale, rScale, 1);
+  standee.position.x = worldDx;
+  standee.position.y = baseY + pivotWorldY * (1 - rScale) + worldDy;
+}
+
 /**
  * Builds a 3D papercraft cosmetic layer group aligned strictly 1:1 to `CHARACTER_RIGS[charId]`
  * and sharing the exact same `pivot.rotation.x = tiltX` & `COSMETIC_SLOT_SIZE_RATIO` as the
@@ -313,26 +350,43 @@ export function createCosmeticsOverlayGroup(params: {
   pivot.rotation.x = tiltX;
   group.add(pivot);
 
+  const mountItem = loadout.equipped.mount
+    ? COSMETIC_ITEMS_BY_ID[loadout.equipped.mount]
+    : undefined;
+  const rOffX = mountItem?.riderTransform?.offsetX ?? 0;
+  const rOffY = mountItem?.riderTransform?.offsetY ?? 0;
+  const rScale = mountItem?.riderTransform?.scale ?? 1.0;
+
   for (const [slotKey, itemId] of Object.entries(loadout.equipped)) {
     if (!itemId) continue;
     const slot = slotKey as CosmeticSlot;
     if (suppressExpression && slot === 'expression') continue;
     const item = COSMETIC_ITEMS_BY_ID[itemId];
     if (!item) continue;
-    if (item.renderMode === 'character_variant' && item.perCharacterAssets?.[characterId]) {
+    // Never paste a character_variant full standee as a floating attached prop overlay
+    if (item.renderMode === 'character_variant') {
       continue;
     }
     const anchor = rig.anchors[slot];
     if (!anchor) continue;
 
     const tex = getCosmeticTexture(item.assetPath);
-    const scale = (anchor.scale ?? 1.0) * (item.physicalScale ?? 1.0);
+    const followsRider = slot !== 'mount' && slot !== 'pet_follower';
+    const riderScale = followsRider ? rScale : 1.0;
+    const scale = (anchor.scale ?? 1.0) * (item.physicalScale ?? 1.0) * riderScale;
     const ax = item.attachPoint?.x ?? 0.5;
     const ay = item.attachPoint?.y ?? 0.5;
     const layerZ = item.renderBehind ? -0.026 : SLOT_Z_OFFSET[slot];
 
-    const effX = anchor.x + (item.anchorOffset?.x ?? 0);
-    const effY = anchor.y + (item.anchorOffset?.y ?? 0);
+    const rawEffX = anchor.x + (item.anchorOffset?.x ?? 0);
+    const rawEffY = anchor.y + (item.anchorOffset?.y ?? 0);
+    const effX = followsRider
+      ? rig.pivot.x + (rawEffX - rig.pivot.x) * rScale + rOffX
+      : rawEffX;
+    const effY = followsRider
+      ? rig.pivot.y + (rawEffY - rig.pivot.y) * rScale + rOffY
+      : rawEffY;
+
     const anchorWorldX = ((effX - 128) / 256) * standeeWidth;
     const anchorWorldY = ((256 - effY) / 256) * standeeHeight;
 
@@ -360,18 +414,39 @@ export function createCosmeticsOverlayGroup(params: {
     }
     pivot.add(mesh);
 
+    // Optional 2.5D mount foreground occlusion layer crossing in front of the character standee
+    if (slot === 'mount' && item.foregroundAssetPath) {
+      const fgTex = getCosmeticTexture(item.foregroundAssetPath);
+      const fgMat = new THREE.MeshBasicMaterial({
+        map: fgTex,
+        transparent: true,
+        alphaTest: 0.05,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const fgMesh = new THREE.Mesh(new THREE.PlaneGeometry(planeW, planeH), fgMat);
+      fgMesh.position.set(posX, posY, MOUNT_FG_Z_OFFSET);
+      if (anchor.rotation) {
+        fgMesh.rotation.z = -(anchor.rotation * Math.PI) / 180;
+      }
+      pivot.add(fgMesh);
+    }
+
     if (slot === 'mount' && item.contactShadow) {
-      const shadowGeo = new THREE.CircleGeometry(standeeWidth * 0.28, 24);
+      const shadowGeo = new THREE.CircleGeometry(standeeWidth * 0.24 * rScale, 24);
       const shadowMat = new THREE.MeshBasicMaterial({
         color: 0x4a3525,
         transparent: true,
-        opacity: 0.24,
+        opacity: 0.28,
         depthWrite: false,
         side: THREE.DoubleSide,
       });
       const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
       shadowMesh.scale.set(1.0, 0.35, 1.0);
-      shadowMesh.position.set(anchorWorldX, Math.max(0.04, anchorWorldY), SLOT_Z_OFFSET.mount + 0.008);
+      const shadowX = ((anchor.x + rOffX - 128) / 256) * standeeWidth;
+      const shadowY256 = rig.pivot.y + (item.contactShadowOffsetY ?? rOffY);
+      const shadowWorldY = ((256 - shadowY256) / 256) * standeeHeight;
+      shadowMesh.position.set(shadowX, Math.max(0.04, shadowWorldY), SLOT_Z_OFFSET.mount + 0.008);
       pivot.add(shadowMesh);
     }
   }

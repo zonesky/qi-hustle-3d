@@ -6,6 +6,7 @@ import { resolveCharacterStandeeAsset } from '../data/gacha';
 import { canFulfillOrder } from '../engine';
 import type { BoardCell, StarterId } from '../types/board';
 import {
+  applyMountRiderTransformToStandee,
   clearAndDisposeGroup,
   createContactShadowTexture,
   createCosmeticsOverlayGroup,
@@ -751,6 +752,18 @@ export class DioramaGameController {
       this.loadoutsSignature = lSig;
       const boboStandeePath = resolveCharacterStandeeAsset('bobo', characterLoadouts?.bobo);
       updateDieCutStandeeTexturePath(this.boboGroup, boboStandeePath);
+      const boboStandeeMesh = this.boboGroup.children.find(
+        (c) => typeof c.userData?.__applyStandeeTexture === 'function'
+      );
+      if (boboStandeeMesh) {
+        applyMountRiderTransformToStandee(boboStandeeMesh, {
+          characterId: 'bobo',
+          loadout: characterLoadouts?.bobo,
+          standeeWidth: STAGE_METRICS.boboStandeeWidth,
+          standeeHeight: STAGE_METRICS.boboStandeeHeight,
+          baseY: 0,
+        });
+      }
       if (this.boboCosmeticsGroup) {
         this.boboGroup.remove(this.boboCosmeticsGroup);
         disposeObject3D(this.boboCosmeticsGroup);
@@ -845,6 +858,15 @@ export class DioramaGameController {
           feetOffsetFrac: charId ? 0 : 0.02,
         });
         standee.position.y = 0.0;
+        if (charId && characterLoadouts?.[charId]) {
+          applyMountRiderTransformToStandee(standee, {
+            characterId: charId,
+            loadout: characterLoadouts[charId],
+            standeeWidth: customerSize,
+            standeeHeight: customerSize,
+            baseY: 0,
+          });
+        }
         bodyGroup.add(standee);
 
         if (charId && characterLoadouts?.[charId]) {
