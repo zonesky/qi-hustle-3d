@@ -1,6 +1,6 @@
 # AGENTS.md — qi-hustle-3d（全螢幕 2.5D 微縮模型箱修仙茶舖遊戲）
 
-本專案打造 100% 全螢幕（`100vw × 100dvh`）的 Three.js 2.5D 微縮模型箱修仙茶舖遊戲。所有視覺、架構與玩法改動必須同時遵守本檔、`docs/ARCHITECTURE.md`、`docs/UI_ART_DIRECTION.md` 與 `src/engine/AGENTS.md`。
+本專案打造 100% 全螢幕（`100vw × 100dvh`）的 Three.js 2.5D 微縮模型箱修仙茶舖遊戲。所有視覺、架構與玩法改動必須同時遵守本檔、`docs/overhaul-spec.md`、`docs/ARCHITECTURE.md`、`docs/UI_ART_DIRECTION.md` 與 `src/engine-v2/AGENTS.md`。
 
 ## 1. 核心視覺與反 AI Slop 硬性紅線
 1. **單一美術聖經（3D 消光微縮公仔 ＋ 手作台味和紙／檜木紙札 UI）**：
@@ -8,7 +8,7 @@
    - **2D UI／HUD 反 AI Slop 禁令**：嚴禁裸寫通用 Tailwind SaaS 白底圓角卡（如 `rounded-3xl bg-white`）、嚴禁在主 HUD／主按鈕裸用細線 `lucide-react` 圖示替代手作圖示；所有彈窗與按鈕必須共用 `src/ui/kit/` 手作和紙／檜木／朱紅印章／點單紙條元件與 `ModalStack`（含 `Escape` 關閉、Focus Trap 與 `env(safe-area-inset-*)`）。
 2. **零網頁感（Game-First, Not Web Page）**：
    - 單一滿版 Three.js Canvas 鋪滿全螢幕；嚴禁左右雙欄網頁排版、頂部整條 Header Bar 或把 3D 畫面框進圓角矩形盒。
-   - 所有世界物件皆實體化或掛載於 3D 錨點：主合併棋盤、茶舖櫃台前後的波波與顧客立牌、顧客頭頂手搖點單紙條、棋盤上緣法寶木槽架、盤側紅漆木回收盆、以及可直接點擊的 3D 公告欄與機緣扭蛋機（**嚴禁在茶舖屋簷上方堆疊多顆白色懸浮膠囊按鈕**）。
+   - 所有世界物件皆實體化或掛載於 3D 錨點：主合併棋盤、茶舖櫃台前後的波波與顧客立牌、棋盤上緣法寶木槽架、以及可直接點擊的 3D 公告欄與機緣扭蛋機（**嚴禁在茶舖屋簷上方堆疊多顆白色懸浮膠囊按鈕**）。
    - 全局字體 `Noto Sans TC`，數字 `tabular-nums`，描邊墨色 `#4A3525`（禁純黑 `#000000`），所有互動與數字字級 `>= 12px`。
 3. **電影級 WebGL VFX 管線**：
    - 高潮演出、扭蛋、大招與場景氛圍一律採用 `pmndrs/postprocessing`（Half-Float HDR ＋ Selective Mipmap Bloom ＋ ACES Filmic ＋ 衝擊色散）搭配 `three.quarks` GPU 粒子與自訂 GLSL Shader；禁止為省外部套件而降級視覺品質。
@@ -19,7 +19,7 @@
   - **PBR 色域與打光**：彩色貼圖標記 `THREE.SRGBColorSpace`、資料貼圖維持線性；陰影使用 `PCFShadowMap` 並緊貼遊戲區間設定 shadow camera；維持主光源聚光與粗糙度分層，避免整體米黃色糊一片。
   - **相機與構圖**：使用幀率無關阻尼 `1 - exp(-rate * dt)`，並夾限視口邊界（桌機與直向手機皆不得露出舞台外空白屋頂）。
   - **手感與效能預算**：回饋統一分 `small / medium / large` 三級並支援 `prefers-reduced-motion`；行動端 `devicePixelRatio` 上限 `1.5`（桌機 `2`），維持 60 FPS（16.67ms）預算。
-  - **無頭引擎保護**：`src/engine/*` 與 `src/data/*` 為已驗證核心，非必要不改動平衡數值；引擎細則見 `src/engine/AGENTS.md`。
+  - **無頭引擎保護**：`src/engine-v2/*` 與 `src/data/*` 為已驗證核心，非必要不改動平衡數值；引擎細則見 `src/engine-v2/AGENTS.md`。
 
 ## 3. 世界觀與文案鎖定
 - 所有新系統與內容須先引用 `docs/ARCHITECTURE.md` 通過**世界觀檢核**（在世界裡是什麼、為何出現在茶舖、與哪位角色有關）。
@@ -41,4 +41,4 @@
 - 僅跑全套無頭單元測試：`npm run test:unit`（執行 `npx tsx tools/run_unit_tests.ts`）
 - 建置＋全套單元＋Playwright 桌機／手機 E2E：`npm run test:e2e`
 - 建置＋測試通過後自動啟動區網伺服器：`npm run dev:lan:test`
-- 扭蛋劇場專項 E2E：`npx tsx tools/test_gacha_theater_e2e.ts`
+- V2 數值 3,200 局無頭模擬：`npm run sim:v2`

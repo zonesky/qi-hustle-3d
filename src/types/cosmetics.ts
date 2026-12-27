@@ -1,4 +1,4 @@
-import type { DifficultyBand } from './season';
+export type LegacyDifficultyBand = 'novice' | 'normal' | 'expert';
 
 export type CosmeticSlot =
   | 'mount'
@@ -135,7 +135,7 @@ export interface GachaPullRecord {
   pullId: string;
   batchPullId?: string;
   seasonId: string;
-  band: DifficultyBand;
+  band: LegacyDifficultyBand;
   poolId: string;
   itemId: string;
   rarity: Rarity;
@@ -148,9 +148,9 @@ export interface GachaPullRecord {
 export interface GachaSaveState {
   ownedCosmeticIds: string[];
   loadouts: Record<string, CharacterLoadout>;
-  tokensByBand: Record<DifficultyBand, number>;
-  shardsByBand: Record<DifficultyBand, number>;
-  pityByBand: Record<DifficultyBand, GachaPityState>;
+  tokensByBand: Record<LegacyDifficultyBand, number>;
+  shardsByBand: Record<LegacyDifficultyBand, number>;
+  pityByBand: Record<LegacyDifficultyBand, GachaPityState>;
   /** Optional per-(poolId:band) pity ledger for weekend rerun pools (preserved across reruns, no cross-band transfer). */
   pityByPoolBand?: Record<string, GachaPityState>;
   pullHistory: GachaPullRecord[];

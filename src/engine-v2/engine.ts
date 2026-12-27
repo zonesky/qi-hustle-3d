@@ -46,7 +46,7 @@ export interface CreateStageRunOptions {
   readonly scoring?: ScoringFormulaConfig;
 }
 
-const DEFAULT_SEED_BASE = 'v2-graybox-run-1';
+const DEFAULT_SEED_BASE = 'v2-mainline-run-1';
 
 function createInitialBoard(
   rows: number,

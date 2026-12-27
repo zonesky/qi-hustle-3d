@@ -1,9 +1,9 @@
 /**
- * Gate 1B (?mode=v2) 完整自動化驗收腳本：
+ * V2 3D 主線（預設 `/`＋`?mode=v2` 相容）完整自動化驗收腳本：
  * - 桌機 (1280×720) / 手機直屏 (390×844) / 手機橫屏 (844×390)
  * - 零誤觸（滑鼠 8px / 觸控 12px 死區、非法拖曳彈回、單擊只鎖定預覽、動畫鎖輸入）
  * - 極端 6×6 多核連環＋多波天降＋汙染反殺 <= 3.5 秒、演出中途 cancel() 零幽靈杯
- * - 軟鎖保底 Lv.1 單格清除、雙視口幾何零遮擋、Console 0 報錯、舊 `/` 零回歸
+ * - 軟鎖保底 Lv.1 單格清除、雙視口幾何零遮擋、Console 0 報錯、零 404、零舊 Modal DOM、灰盒退場驗證
  *
  * Run: npx tsx tools/test_v2_3d_gate1b.ts
  */
@@ -242,7 +242,7 @@ async function verifyLayoutGeometry(page: Page, tag: string, expectedLayout: str
 }
 
 async function runDesktopSuite(page: Page, errors: string[]) {
-  await page.goto(`${BASE_URL}/?mode=v2&seed=gate1b-desktop-r1`, { waitUntil: 'networkidle' });
+  await page.goto(`${BASE_URL}/?seed=gate1b-desktop-r1`, { waitUntil: 'networkidle' });
   await page.waitForSelector('canvas');
   await page.waitForFunction(() => Boolean((window as unknown as { __V2_3D_DEBUG__?: unknown }).__V2_3D_DEBUG__));
   await page.waitForTimeout(500);
@@ -457,7 +457,7 @@ async function runMobileViewportSuite(
   vpH: number,
   errors: string[],
 ) {
-  await page.goto(`${BASE_URL}/?mode=v2&seed=gate1b-${tag}-s1`, { waitUntil: 'networkidle' });
+  await page.goto(`${BASE_URL}/?seed=gate1b-${tag}-s1`, { waitUntil: 'networkidle' });
   await page.waitForSelector('canvas');
   await page.waitForFunction(() => Boolean((window as unknown as { __V2_3D_DEBUG__?: unknown }).__V2_3D_DEBUG__));
   await page.waitForTimeout(500);
@@ -543,20 +543,76 @@ async function runMobileViewportSuite(
   check(`${tag} zero console/page errors`, errors.length === 0, errors.slice(0, 5).join(' | '));
 }
 
-async function runLegacySmokeChecks(page: Page, errors: string[]) {
+async function runMainlineRouteCompatChecks(page: Page, errors: string[]) {
+  const failedUrls: string[] = [];
+  page.on('response', (res) => {
+    if (res.status() >= 400) {
+      failedUrls.push(`${res.status()} ${res.url()}`);
+    }
+  });
+
+  // 1. Default `/` boots directly into V2 3D mainline with captain/stage switchers & zero legacy modals
   await page.goto(`${BASE_URL}/`, { waitUntil: 'networkidle' });
   await page.waitForSelector('canvas');
-  await page.waitForTimeout(500);
-  check('legacy / boots with canvas & zero errors', (await page.locator('canvas').count()) === 1 && errors.length === 0, errors.join(' | '));
-
-  const gbErrors: string[] = [];
-  page.on('console', (m) => {
-    if (m.type() === 'error') gbErrors.push(m.text());
+  await page.waitForFunction(() => Boolean((window as unknown as { __V2_3D_DEBUG__?: unknown }).__V2_3D_DEBUG__), {
+    timeout: 10000,
   });
-  page.on('pageerror', (e) => gbErrors.push(e.message));
-  await page.goto(`${BASE_URL}/?mode=v2-graybox`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(350);
-  check('gate1a ?mode=v2-graybox still boots cleanly', gbErrors.length === 0, gbErrors.join(' | '));
+
+  const rootCheck = await page.evaluate(() => {
+    const hasLegacyModal = Boolean(
+      document.querySelector('[data-legacy-modal], .craft-hinoki-modal')
+    );
+    const hasCaptainBtns =
+      document.body.innerText.includes('波波') && document.body.innerText.includes('丹尼');
+    const hasStageBtns =
+      document.body.innerText.includes('關 1') || document.body.innerText.includes('常規訂單');
+    return {
+      canvasCount: document.querySelectorAll('canvas').length,
+      hasLegacyModal,
+      hasCaptainBtns,
+      hasStageBtns,
+    };
+  });
+  check(
+    'default / boots V2 3D mainline with zero legacy modals',
+    rootCheck.canvasCount === 1 && !rootCheck.hasLegacyModal && errors.length === 0,
+    `canvas=${rootCheck.canvasCount} legacyModal=${rootCheck.hasLegacyModal} err=${errors.join(' | ')}`,
+  );
+  check(
+    'default / keeps captain (波波/丹尼) & stage toggle controls',
+    rootCheck.hasCaptainBtns && rootCheck.hasStageBtns,
+    `captain=${rootCheck.hasCaptainBtns} stage=${rootCheck.hasStageBtns}`,
+  );
+
+  // 2. `?mode=v2` compatibility alias loads the same V2 3D mainline cleanly
+  const compatErrors: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') compatErrors.push(m.text());
+  });
+  page.on('pageerror', (e) => compatErrors.push(e.message));
+  await page.goto(`${BASE_URL}/?mode=v2`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('canvas');
+  await page.waitForFunction(() => Boolean((window as unknown as { __V2_3D_DEBUG__?: unknown }).__V2_3D_DEBUG__), {
+    timeout: 10000,
+  });
+  check('?mode=v2 compatibility alias boots V2 3D cleanly', compatErrors.length === 0, compatErrors.join(' | '));
+
+  // 3. `?mode=v2-graybox` no longer loads removed 2D graybox; falls back cleanly to V2 3D mainline
+  await page.goto(`${BASE_URL}/?mode=v2-graybox`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('canvas');
+  await page.waitForTimeout(300);
+  const grayboxRetired = await page.evaluate(
+    () =>
+      document.querySelectorAll('canvas').length === 1 &&
+      !document.body.innerText.includes('Gate 1A Graybox'),
+  );
+  check(
+    '?mode=v2-graybox retired cleanly into V2 3D mainline',
+    grayboxRetired && compatErrors.length === 0,
+    `retired=${grayboxRetired} err=${compatErrors.join(' | ')}`,
+  );
+  check('zero HTTP 404/4xx across mainline routes', failedUrls.length === 0, failedUrls.slice(0, 5).join(' | '));
 }
 
 async function main() {
@@ -641,7 +697,7 @@ async function main() {
         await ctx.close();
       }
 
-      // 4. Legacy / & ?mode=v2-graybox non-regression
+      // 4. Mainline `/` + `?mode=v2` compat + retired `?mode=v2-graybox` + zero 404 checks
       {
         const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
         const page = await ctx.newPage();
@@ -650,7 +706,7 @@ async function main() {
           if (m.type() === 'error') errors.push(m.text());
         });
         page.on('pageerror', (e) => errors.push(e.message));
-        await runLegacySmokeChecks(page, errors);
+        await runMainlineRouteCompatChecks(page, errors);
         await ctx.close();
       }
     } finally {

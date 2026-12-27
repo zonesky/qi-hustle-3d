@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { DisposalRegistry } from '../core/disposalRegistry';
 import {
-  clearAndDisposeGroup,
   createCedarSlatTexture,
   createContactShadowTexture,
   createDieCutPapercraftMesh,
@@ -12,7 +11,6 @@ import {
   createPapercraftCashRegister,
   createPapercraftGachaMachine,
   createPapercraftRaceBoard,
-  createPapercraftTrashCan,
   createRectContactAOTexture,
   createShopSignTexture,
   createSkyGradientTexture,
@@ -1183,53 +1181,4 @@ export function buildEnvironmentStage(
     dustPoints,
     ambienceRig,
   };
-}
-
-export function buildRecycleBin(
-  recycleBinGroup: THREE.Group,
-  disposals?: DisposalRegistry
-): {
-  lidPivot: THREE.Group;
-  glowRing: THREE.Mesh;
-} {
-  clearAndDisposeGroup(recycleBinGroup);
-  const { group, lidPivot, glowRing } = createPapercraftTrashCan();
-
-  // Grounded cedar coaster plinth + soft Contact AO directly under the vermilion recycle basin
-  const basinPlinthMat = new THREE.MeshStandardMaterial({
-    color: 0x8f5d38,
-    roughness: MATERIAL_PBR_TIERS.matteWood.roughness,
-    metalness: MATERIAL_PBR_TIERS.matteWood.metalness,
-    envMapIntensity: MATERIAL_PBR_TIERS.matteWood.envMapIntensity,
-  });
-  applyMiniatureCraftShader(basinPlinthMat);
-  const basinPlinth = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.50, 0.045, 14), basinPlinthMat);
-  basinPlinth.name = 'recycle_basin_cedar_coaster';
-  basinPlinth.position.y = 0.0225;
-  basinPlinth.receiveShadow = true;
-  recycleBinGroup.add(basinPlinth);
-
-  const basinAo = createStandeeContactShadow(1.38, 0.58);
-  basinAo.name = 'recycle_basin_contact_ao';
-  recycleBinGroup.add(basinAo);
-
-  // Wrap procedural tub meshes inside lidPivot so GLB replacement preserves lid tilt & glowRing cleanly
-  const proceduralTubVisuals = new THREE.Group();
-  proceduralTubVisuals.name = 'recycle_basin_procedural_fallback';
-  for (const child of [...lidPivot.children]) {
-    lidPivot.remove(child);
-    proceduralTubVisuals.add(child);
-  }
-  lidPivot.add(proceduralTubVisuals);
-  lidPivot.position.y = 0.04;
-
-  recycleBinGroup.add(group);
-  getSharedGlbPropLoader().mountPropWithFallback({
-    id: 'prop_recycle_basin',
-    hostGroup: lidPivot,
-    fallbackGroup: proceduralTubVisuals,
-    disposals,
-  });
-
-  return { lidPivot, glowRing };
 }

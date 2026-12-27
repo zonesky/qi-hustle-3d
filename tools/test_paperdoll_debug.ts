@@ -1,5 +1,5 @@
 /**
- * Headless Unit Tests for Paper-Doll & Wardrobe Debug Inspector (`paperDollDiagnostics` + debug store actions).
+ * Headless Unit Tests for Paper-Doll & Wardrobe Layering Diagnostics (`src/ui/cosmetics/paperDollDiagnostics`).
  */
 import assert from 'node:assert/strict';
 import { CHARACTER_RIGS, COSMETIC_ITEMS, COSMETIC_SLOT_ORDER } from '../src/data/gacha';
@@ -12,8 +12,7 @@ import {
   computePaperDollLayerMetrics,
   formatOverridesSnippet,
   isCosmeticCompatibleWithChar,
-} from '../src/ui/debug/paperDollDiagnostics';
-import { useGameStore } from '../src/store/useGameStore';
+} from '../src/ui/cosmetics/paperDollDiagnostics';
 
 function test(name: string, fn: () => void): void {
   fn();
@@ -227,38 +226,4 @@ test('formatOverridesSnippet emits clean TS patch lines when modified', () => {
   assert.ok(snippet.includes('physicalScale: 1.2'));
 });
 
-test('store debug actions unlock all 32 cosmetics and preview/restore stage loadouts without mutating original snapshot', () => {
-  const store = useGameStore.getState();
-  const originalBoboEquipped = { ...(store.characterLoadouts.bobo?.equipped ?? {}) };
-
-  // Unlock all 32
-  const unlockedCount = store.debugUnlockAllCosmetics();
-  assert.ok(unlockedCount >= COSMETIC_ITEMS.length);
-  assert.equal(useGameStore.getState().gacha.ownedCosmeticIds.length, unlockedCount);
-
-  // Jump to wardrobe_debug
-  const jumped = useGameStore.getState().debugJumpSection('wardrobe_debug');
-  assert.equal(jumped, true);
-  assert.equal(useGameStore.getState().showWardrobeDebug, true);
-
-  // Preview stress test on stage & verify backup snapshot restores cleanly
-  useGameStore.getState().debugEquipStressTestOnStage();
-  assert.ok(useGameStore.getState().debugPreviewSavedLoadouts !== null);
-  assert.equal(
-    Object.keys(useGameStore.getState().characterLoadouts.bobo?.equipped ?? {}).length,
-    COSMETIC_SLOT_ORDER.length
-  );
-
-  useGameStore.getState().debugRestoreStageLoadouts();
-  assert.equal(useGameStore.getState().debugPreviewSavedLoadouts, null);
-  assert.deepEqual(
-    useGameStore.getState().characterLoadouts.bobo?.equipped ?? {},
-    originalBoboEquipped
-  );
-
-  // Close debug modal
-  useGameStore.getState().setShowWardrobeDebug(false);
-  assert.equal(useGameStore.getState().showWardrobeDebug, false);
-});
-
-console.log('✅ All paper-doll debug unit tests passed!');
+console.log('✅ All paper-doll diagnostics unit tests passed!');
