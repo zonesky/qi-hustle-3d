@@ -13,6 +13,7 @@ export type DebugJumpTargetId =
   | 'endless'
   | 'fever'
   | 'gacha'
+  | 'wardrobe_debug'
   | 'recipe_book'
   | 'day_guide'
   | 'weekend_market'

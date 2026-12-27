@@ -205,6 +205,9 @@ export interface GameStoreState {
   showStarterSelect: boolean;
   showRecipeBook: boolean;
   showGachaDressing: boolean;
+  showWardrobeDebug: boolean;
+  wardrobeDebugFocus: { charId: string; slot?: CosmeticSlot; itemId?: string } | null;
+  debugPreviewSavedLoadouts: Record<string, CharacterLoadout> | null;
   gachaDefaultTab: 'gacha' | 'wardrobe' | 'codex' | 'reno' | 'tier';
   lastGachaPullBatch: GachaPullRecord[] | null;
   activeGachaTheater: GachaTheaterSession | null;
@@ -326,6 +329,14 @@ export interface GameStoreState {
   triggerStreetEventReward: (type: 'thief' | 'flyer') => void;
 
   // Debug Actions (used by DebugDrawer)
+  setShowWardrobeDebug: (
+    open: boolean,
+    focus?: { charId: string; slot?: CosmeticSlot; itemId?: string } | null
+  ) => void;
+  debugUnlockAllCosmetics: () => number;
+  debugPreviewLoadoutsOnStage: (loadouts: Record<string, CharacterLoadout>) => void;
+  debugRestoreStageLoadouts: () => void;
+  debugEquipStressTestOnStage: () => void;
   debugJumpDay: (day: number) => void;
   debugJumpSection: (targetId: DebugJumpTargetId) => boolean;
   debugSpawnItem: (itemId: string) => void;

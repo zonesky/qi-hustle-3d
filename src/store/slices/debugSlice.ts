@@ -1,4 +1,6 @@
 import {
+  CHARACTER_RIGS,
+  COSMETIC_ITEMS,
   EPISODES_BY_ID,
   FIRST_RUN_TUTORIAL_LICENSE_IDS,
   ICE_TUNING,
@@ -6,6 +8,8 @@ import {
   getUnlockedFeaturesForDay,
   hasGuidesForDay,
 } from '../../data';
+import type { CharacterLoadout } from '../../types/cosmetics';
+import { buildStressTestLoadout } from '../../ui/debug/paperDollDiagnostics';
 import {
   buildBoardSnapshotFromState,
   cloneBoard,
@@ -34,6 +38,7 @@ const CLEAR_TRANSIENT_OVERLAYS = {
   showStarterSelect: false,
   showRecipeBook: false,
   showGachaDressing: false,
+  showWardrobeDebug: false,
   showLeaderboardModal: false,
   showLeaderboardSettleModal: false,
   activeEpisode: null,
@@ -47,6 +52,11 @@ const CLEAR_TRANSIENT_OVERLAYS = {
 
 export type DebugSlice = Pick<
   GameStoreState,
+  | 'setShowWardrobeDebug'
+  | 'debugUnlockAllCosmetics'
+  | 'debugPreviewLoadoutsOnStage'
+  | 'debugRestoreStageLoadouts'
+  | 'debugEquipStressTestOnStage'
   | 'debugJumpDay'
   | 'debugJumpSection'
   | 'debugSpawnItem'
@@ -59,7 +69,106 @@ export type DebugSlice = Pick<
   | 'setIs3dMode'
 >;
 
+function cloneLoadoutsMap(
+  source: Record<string, CharacterLoadout>
+): Record<string, CharacterLoadout> {
+  const out: Record<string, CharacterLoadout> = {};
+  for (const [charId, loadout] of Object.entries(source)) {
+    out[charId] = {
+      characterId: loadout.characterId ?? charId,
+      equipped: { ...loadout.equipped },
+    };
+  }
+  return out;
+}
+
 export const createDebugSlice: GameSliceCreator<DebugSlice> = (set, get) => ({
+  setShowWardrobeDebug: (open, focus) => {
+    set((state) => ({
+      showWardrobeDebug: open,
+      ...(open ? { showGachaDressing: false } : {}),
+      wardrobeDebugFocus: focus !== undefined ? focus : open ? state.wardrobeDebugFocus : null,
+    }));
+  },
+
+  debugUnlockAllCosmetics: () => {
+    const s = get();
+    const allIds = Array.from(
+      new Set([...s.gacha.ownedCosmeticIds, ...COSMETIC_ITEMS.map((i) => i.id)])
+    );
+    const nextFirstObtained = { ...s.gacha.firstObtainedSeason };
+    for (const item of COSMETIC_ITEMS) {
+      if (!nextFirstObtained[item.id]) {
+        nextFirstObtained[item.id] = s.season.seasonId;
+      }
+    }
+    const nextGacha = {
+      ...s.gacha,
+      ownedCosmeticIds: allIds,
+      firstObtainedSeason: nextFirstObtained,
+    };
+    set({
+      gacha: nextGacha,
+      ownedCosmeticIds: allIds,
+      lastActionToast: `Debug：已解鎖全部 ${COSMETIC_ITEMS.length} 件衣櫃造型`,
+    });
+    saveMetaRetention(
+      buildMetaRetentionFromState(get(), {
+        gacha: nextGacha,
+        ownedCosmeticIds: allIds,
+      })
+    );
+    return allIds.length;
+  },
+
+  debugPreviewLoadoutsOnStage: (loadouts) => {
+    const s = get();
+    const backup = s.debugPreviewSavedLoadouts ?? cloneLoadoutsMap(s.characterLoadouts);
+    const merged = cloneLoadoutsMap(s.characterLoadouts);
+    for (const [charId, loadout] of Object.entries(loadouts)) {
+      merged[charId] = {
+        characterId: charId,
+        equipped: { ...loadout.equipped },
+      };
+    }
+    set({
+      debugPreviewSavedLoadouts: backup,
+      characterLoadouts: merged,
+      gacha: {
+        ...s.gacha,
+        loadouts: merged,
+      },
+      lastActionToast: 'Debug：已套用試穿造型至 3D 茶舖舞台（不寫入存檔）',
+    });
+  },
+
+  debugRestoreStageLoadouts: () => {
+    const s = get();
+    if (!s.debugPreviewSavedLoadouts) {
+      set({ lastActionToast: 'Debug：目前舞台已是原始存檔穿搭' });
+      return;
+    }
+    const restored = cloneLoadoutsMap(s.debugPreviewSavedLoadouts);
+    set({
+      debugPreviewSavedLoadouts: null,
+      characterLoadouts: restored,
+      gacha: {
+        ...s.gacha,
+        loadouts: restored,
+      },
+      lastActionToast: 'Debug：已還原原始衣櫃穿搭',
+    });
+  },
+
+  debugEquipStressTestOnStage: () => {
+    const stressLoadouts: Record<string, CharacterLoadout> = {};
+    for (const charId of Object.keys(CHARACTER_RIGS)) {
+      stressLoadouts[charId] = buildStressTestLoadout(charId);
+    }
+    get().debugPreviewLoadoutsOnStage(stressLoadouts);
+    set({ lastActionToast: 'Debug：全 5 角色已套用 8 槽滿裝預覽（不寫入存檔）' });
+  },
+
   debugJumpDay: (day) => {
     const targetDay = Math.max(1, Math.floor(day));
     const cur = get();
@@ -333,6 +442,18 @@ export const createDebugSlice: GameSliceCreator<DebugSlice> = (set, get) => ({
         saveMetaRetention(buildMetaRetentionFromState(updated));
         get().setShowGachaDressing(true, 'gacha');
         set({ lastActionToast: 'Debug 跳轉：機緣販賣機（已補本檔 12 券）' });
+        return true;
+      }
+
+      case 'wardrobe_debug': {
+        const s = get();
+        set({
+          ...CLEAR_TRANSIENT_OVERLAYS,
+          phase: s.phase === 'TITLE_LOCKED' ? 'IDLE' : s.phase,
+          showWardrobeDebug: true,
+          unlockedUiFeatures: getUnlockedFeaturesForDay(Math.max(8, s.day)),
+          lastActionToast: 'Debug 跳轉：紙娃娃＆全衣櫃除錯台',
+        });
         return true;
       }
 

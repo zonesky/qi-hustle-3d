@@ -98,6 +98,7 @@ export function App() {
       !s.activeGachaTheater &&
       (s.showRecipeBook ||
         s.showGachaDressing ||
+        s.showWardrobeDebug ||
         s.showEventCodex ||
         s.showLeaderboardModal ||
         s.showRaceShop ||

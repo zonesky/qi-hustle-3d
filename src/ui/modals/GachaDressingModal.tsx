@@ -104,6 +104,17 @@ function GachaDressingModalContent() {
   const equipCosmetic = useGameStore((s) => s.equipCosmetic);
   const upgradeRenovation = useGameStore((s) => s.upgradeRenovation);
   const selectDifficultyTier = useGameStore((s) => s.selectDifficultyTier);
+  const setShowWardrobeDebug = useGameStore((s) => s.setShowWardrobeDebug);
+  const debugUnlockAllCosmetics = useGameStore((s) => s.debugUnlockAllCosmetics);
+  const debugPreviewLoadoutsOnStage = useGameStore((s) => s.debugPreviewLoadoutsOnStage);
+
+  const isDebugEnabled = useMemo(() => {
+    if (import.meta.env.DEV) return true;
+    if (typeof window !== 'undefined') {
+      return new URLSearchParams(window.location.search).get('debug') === '1';
+    }
+    return false;
+  }, []);
 
   const [tab, setTab] = useState<ModalTab>(gachaDefaultTab);
   const [selectedPoolId, setSelectedPoolId] = useState<string>(gachaInitialPoolId ?? 'standard');
@@ -113,6 +124,9 @@ function GachaDressingModalContent() {
   // Wardrobe state
   const [wardrobeCharId, setWardrobeCharId] = useState<string>('bobo');
   const [wardrobeSlot, setWardrobeSlot] = useState<CosmeticSlot>('headgear');
+  const [tryOnByChar, setTryOnByChar] = useState<
+    Record<string, Partial<Record<CosmeticSlot, string>>>
+  >({});
 
   // Codex state
   const [codexRarityFilter, setCodexRarityFilter] = useState<'ALL' | Rarity>('ALL');
@@ -232,6 +246,12 @@ function GachaDressingModalContent() {
   );
 
   const currentCharEquipped = gacha.loadouts[wardrobeCharId]?.equipped ?? {};
+  const currentCharTryOn = tryOnByChar[wardrobeCharId] ?? {};
+  const hasActiveTryOn = Object.keys(currentCharTryOn).length > 0;
+  const previewCharEquipped = useMemo(
+    () => (hasActiveTryOn ? { ...currentCharEquipped, ...currentCharTryOn } : currentCharEquipped),
+    [currentCharEquipped, currentCharTryOn, hasActiveTryOn]
+  );
   const slotItems = useMemo(
     () => COSMETIC_ITEMS.filter((item) => item.slot === wardrobeSlot),
     [wardrobeSlot]
@@ -611,6 +631,70 @@ function GachaDressingModalContent() {
           {/* ==================== TAB 2: PAPER-DOLL WARDROBE ==================== */}
           {tab === 'wardrobe' && (
             <div className="space-y-3.5" data-testid="wardrobe-panel">
+              {isDebugEnabled && (
+                <div
+                  data-testid="wardrobe-debug-bar"
+                  className="craft-order-slip flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5 font-black text-[#4A3525]">
+                    <StampBadge tone="gold">Debug 除錯模式</StampBadge>
+                    <span>可直接無損試穿任何未擁有造型，或進入完整紙娃娃檢視台</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {hasActiveTryOn && (
+                      <>
+                        <PaperButton
+                          size="sm"
+                          variant="jade"
+                          data-testid="wardrobe-tryon-sync-3d"
+                          onClick={() =>
+                            debugPreviewLoadoutsOnStage({
+                              [wardrobeCharId]: {
+                                characterId: wardrobeCharId,
+                                equipped: previewCharEquipped,
+                              },
+                            })
+                          }
+                        >
+                          同步試穿至 3D 舞台
+                        </PaperButton>
+                        <PaperButton
+                          size="sm"
+                          variant="washi"
+                          data-testid="wardrobe-tryon-clear"
+                          onClick={() =>
+                            setTryOnByChar((prev) => ({ ...prev, [wardrobeCharId]: {} }))
+                          }
+                        >
+                          清除試穿
+                        </PaperButton>
+                      </>
+                    )}
+                    <PaperButton
+                      size="sm"
+                      variant="washi"
+                      data-testid="wardrobe-debug-unlock-all-btn"
+                      onClick={() => debugUnlockAllCosmetics()}
+                    >
+                      全解鎖 ({knownOwnedCount}/{COSMETIC_ITEMS.length})
+                    </PaperButton>
+                    <PaperButton
+                      size="sm"
+                      variant="gold"
+                      data-testid="wardrobe-open-debugger-btn"
+                      onClick={() =>
+                        setShowWardrobeDebug(true, {
+                          charId: wardrobeCharId,
+                          slot: wardrobeSlot,
+                        })
+                      }
+                    >
+                      開啟紙娃娃除錯台
+                    </PaperButton>
+                  </div>
+                </div>
+              )}
+
               {/* Character Selector */}
               <div className="flex flex-wrap gap-2">
                 {CHARACTER_IDS.map((cid) => (
@@ -629,7 +713,12 @@ function GachaDressingModalContent() {
               <div className="flex flex-col gap-3.5 sm:flex-row">
                 {/* Live Paper Doll Preview */}
                 <div className="flex flex-col items-center gap-2 sm:w-56 sm:shrink-0">
-                  <PaperDollPreview charId={wardrobeCharId} equipped={currentCharEquipped} />
+                  <PaperDollPreview charId={wardrobeCharId} equipped={previewCharEquipped} />
+                  {hasActiveTryOn && (
+                    <StampBadge tone="vermilion" className="text-center">
+                      試穿預覽中（未寫入存檔）
+                    </StampBadge>
+                  )}
                   <p className="max-w-[208px] text-center text-xs font-bold leading-snug text-[#75563E]">
                     穿戴會即時反映在茶舖 3D 立牌上（純外觀，零數值加成）
                   </p>
@@ -678,7 +767,7 @@ function GachaDressingModalContent() {
                         <div
                           key={item.id}
                           data-testid={`wardrobe-item-${item.id}`}
-                          className={`craft-lazy-card flex items-center justify-between gap-2 p-2.5 text-xs ${
+                          className={`craft-lazy-card flex flex-col justify-between gap-2 p-2.5 text-xs ${
                             isEquipped
                               ? 'craft-order-slip craft-order-slip-ready'
                               : owned
@@ -709,9 +798,9 @@ function GachaDressingModalContent() {
                                 </span>
                               )}
                             </div>
-                            <div className="min-w-0">
+                            <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-1 font-black">
-                                <span className="truncate text-sm text-[#4A3525]">{item.name}</span>
+                                <span className="text-sm text-[#4A3525]">{item.name}</span>
                                 <StampBadge tone={RARITY_STAMP_TONE[item.rarity]}>
                                   {item.rarity}
                                 </StampBadge>
@@ -726,28 +815,53 @@ function GachaDressingModalContent() {
                             </div>
                           </div>
 
-                          <PaperButton
-                            size="sm"
-                            variant={isEquipped ? 'jade' : owned && isCompatible ? 'gold' : 'washi'}
-                            data-testid={`equip-btn-${item.id}`}
-                            disabled={!owned || !isCompatible}
-                            onClick={() =>
-                              equipCosmetic(
-                                wardrobeCharId,
-                                item.slot,
-                                isEquipped ? null : item.id
-                              )
-                            }
-                            className="shrink-0"
-                          >
-                            {!owned
-                              ? '未獲得'
-                              : !isCompatible
-                                ? `🔒 ${exclusiveLabel ?? '專屬'}`
-                                : isEquipped
-                                  ? '✓ 卸下'
-                                  : '穿戴'}
-                          </PaperButton>
+                          <div className="flex items-center justify-end gap-1.5">
+                            {isDebugEnabled && (
+                              <PaperButton
+                                size="sm"
+                                variant={
+                                  currentCharTryOn[item.slot] === item.id ? 'vermilion' : 'washi'
+                                }
+                                data-testid={`tryon-btn-${item.id}`}
+                                onClick={() => {
+                                  setTryOnByChar((prev) => {
+                                    const nextForChar = { ...(prev[wardrobeCharId] ?? {}) };
+                                    if (nextForChar[item.slot] === item.id) {
+                                      delete nextForChar[item.slot];
+                                    } else {
+                                      nextForChar[item.slot] = item.id;
+                                    }
+                                    return { ...prev, [wardrobeCharId]: nextForChar };
+                                  });
+                                }}
+                                className="shrink-0"
+                              >
+                                {currentCharTryOn[item.slot] === item.id ? '取消試穿' : '試穿'}
+                              </PaperButton>
+                            )}
+                            <PaperButton
+                              size="sm"
+                              variant={isEquipped ? 'jade' : owned && isCompatible ? 'gold' : 'washi'}
+                              data-testid={`equip-btn-${item.id}`}
+                              disabled={!owned || !isCompatible}
+                              onClick={() =>
+                                equipCosmetic(
+                                  wardrobeCharId,
+                                  item.slot,
+                                  isEquipped ? null : item.id
+                                )
+                              }
+                              className="shrink-0"
+                            >
+                              {!owned
+                                ? '未獲得'
+                                : !isCompatible
+                                  ? `🔒 ${exclusiveLabel ?? '專屬'}`
+                                  : isEquipped
+                                    ? '✓ 卸下'
+                                    : '穿戴'}
+                            </PaperButton>
+                          </div>
                         </div>
                       );
                     })}
