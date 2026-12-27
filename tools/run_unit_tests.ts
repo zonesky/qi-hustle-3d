@@ -16,7 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ASSET_MANIFEST } from '../src/data/assetsManifest';
 import { AUDIO_MANIFEST } from '../src/data/audioManifest';
-import { COSMETIC_ITEMS, getCosmeticThumbPath } from '../src/data/gacha';
+import { COSMETIC_ITEMS, STANDEE_COMBO_ASSETS, getCosmeticThumbPath } from '../src/data/gacha';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -95,6 +95,14 @@ function verifyAssetIntegrity(): void {
           missing.push(`COSMETIC_ITEMS.${item.id}.perCharacterAssets.${charId} -> ${charPath}`);
         }
       }
+    }
+  }
+
+  for (const [comboKey, comboPath] of Object.entries(STANDEE_COMBO_ASSETS)) {
+    const rel = comboPath.replace(/^\/+/, '');
+    const full = path.join(PUBLIC_DIR, rel);
+    if (!fs.existsSync(full)) {
+      missing.push(`STANDEE_COMBO_ASSETS[${comboKey}] -> ${comboPath}`);
     }
   }
 

@@ -6,6 +6,7 @@ import {
   COSMETIC_SLOT_LABELS,
   COSMETIC_SLOT_ORDER,
   COSMETIC_SLOT_SIZE_RATIO,
+  STANDEE_COMBO_ASSETS,
   resolveCharacterStandeeAsset,
 } from '../../data/gacha';
 import type {
@@ -243,10 +244,20 @@ export function computePaperDollLayerMetrics(
     const zIndex = itemTf.renderBehind ? 2 : PAPER_DOLL_SLOT_Z[slot];
 
     const isVariantItem = item.renderMode === 'character_variant';
+    const comboKey =
+      equipped.outfit && equipped.headgear
+        ? `${charId}::${equipped.outfit}::${equipped.headgear}`
+        : null;
+    const isJointComboActive = Boolean(
+      comboKey &&
+        usingVariant &&
+        STANDEE_COMBO_ASSETS[comboKey] === resolvedVariantSrc &&
+        (slot === 'outfit' || slot === 'headgear')
+    );
     const isActiveStandeeVariant =
       isVariantItem &&
       usingVariant &&
-      item.perCharacterAssets?.[charId] === resolvedVariantSrc;
+      (isJointComboActive || item.perCharacterAssets?.[charId] === resolvedVariantSrc);
 
     const isShadowedVariant =
       isVariantItem &&

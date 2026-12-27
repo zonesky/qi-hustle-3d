@@ -83,14 +83,26 @@ test('expressions layer cleanly on top of outfits and wigs as fullCanvas face ov
     'outfit + expression must compose cleanly with zero variant conflict'
   );
 
-  // Outfit + sword wig (two character_variants) still suppresses overlay and logs info priority
-  const wigConflict = auditPaperDollLoadout('bobo', {
+  // Outfit + sword wig now resolves cleanly via STANDEE_COMBO_ASSETS with ZERO variant conflict!
+  const wigComboMetrics = computePaperDollLayerMetrics('bobo', {
     outfit: 'outfit_bobo_nightmarket',
     headgear: 'headgear_sword_wig',
+    expression: 'expr_sparkle_tips',
   });
-  const wigConflictIssue = wigConflict.find((i) => i.code === 'VARIANT_CONFLICT');
-  assert.ok(wigConflictIssue, 'outfit + headgear_sword_wig should report VARIANT_CONFLICT info');
-  assert.equal(wigConflictIssue.severity, 'info');
+  assert.ok(
+    wigComboMetrics.baseSrc.includes('standee_bobo__outfit_bobo_nightmarket__headgear_sword_wig.webp'),
+    'outfit + headgear_sword_wig must resolve to pre-composited dual-variant standee'
+  );
+  const wigComboIssues = auditPaperDollLoadout('bobo', {
+    outfit: 'outfit_bobo_nightmarket',
+    headgear: 'headgear_sword_wig',
+    expression: 'expr_sparkle_tips',
+  });
+  assert.equal(
+    wigComboIssues.some((i) => i.code === 'VARIANT_CONFLICT'),
+    false,
+    'outfit + sword wig + expression must have ZERO variant conflicts'
+  );
 
   // Cross-character exclusive character_variant outfit must ALSO skip overlay rendering
   const crossCharMetrics = computePaperDollLayerMetrics('ahong', {
@@ -160,9 +172,9 @@ test('auditAllPaperDollCombinations scans all 5 characters × compatible cosmeti
     }
   }
   assert.equal(summary.totalCombinations, expectedCombos);
-  // Every character has outfit variant + expression variant, so 5 VARIANT_CONFLICT findings are expected
+  // Every outfit + headgear_sword_wig + expression now stacks freely with ZERO VARIANT_CONFLICT!
   const conflicts = summary.issues.filter((i) => i.code === 'VARIANT_CONFLICT');
-  assert.equal(conflicts.length, Object.keys(CHARACTER_RIGS).length);
+  assert.equal(conflicts.length, 0);
 });
 
 test('buildStressTestLoadout equips all 8 compatible slots for every character', () => {

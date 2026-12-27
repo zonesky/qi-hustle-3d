@@ -14,6 +14,7 @@ import {
   GACHA_WORLDVIEW_COPY,
   LORE_CLUES_BY_ID,
   SHOP_RENOVATIONS,
+  STANDEE_COMBO_ASSETS,
   getDifficultyBandConfig,
   getCosmeticThumbPath,
   getGachaPoolById,
@@ -732,7 +733,13 @@ function GachaDressingModalContent() {
                     const hgItem = previewCharEquipped.headgear
                       ? COSMETIC_ITEMS_BY_ID[previewCharEquipped.headgear]
                       : undefined;
+                    const comboKey =
+                      previewCharEquipped.outfit && previewCharEquipped.headgear
+                        ? `${wardrobeCharId}::${previewCharEquipped.outfit}::${previewCharEquipped.headgear}`
+                        : null;
+                    const hasComboAsset = Boolean(comboKey && STANDEE_COMBO_ASSETS[comboKey]);
                     const hasVariantPriorityShadow =
+                      !hasComboAsset &&
                       outfitItem?.renderMode === 'character_variant' &&
                       Boolean(outfitItem.perCharacterAssets?.[wardrobeCharId]) &&
                       hgItem?.renderMode === 'character_variant' &&

@@ -779,6 +779,28 @@ export function getCosmeticThumbPath(assetPath: string): string {
     : assetPath;
 }
 
+/**
+ * Pre-composited dual-variant standees so `outfit` + `headgear_sword_wig` stack freely
+ * alongside any expression, face accessory, held prop, mount, aura, or pet with zero conflict.
+ * Key format: `${characterId}::${outfitId}::${headgearId}`
+ */
+export const STANDEE_COMBO_ASSETS: Record<string, string> = {
+  'bobo::outfit_convenience_apron::headgear_sword_wig':
+    '/assets/papercraft/standees/standee_bobo__outfit_convenience_apron__headgear_sword_wig.webp',
+  'bobo::outfit_bobo_nightmarket::headgear_sword_wig':
+    '/assets/papercraft/standees/standee_bobo__outfit_bobo_nightmarket__headgear_sword_wig.webp',
+  'ahong::outfit_convenience_apron::headgear_sword_wig':
+    '/assets/papercraft/standees/standee_ahong__outfit_convenience_apron__headgear_sword_wig.webp',
+  'ahong::outfit_ahong_overtime_suit::headgear_sword_wig':
+    '/assets/papercraft/standees/standee_ahong__outfit_ahong_overtime_suit__headgear_sword_wig.webp',
+  'dandan::outfit_convenience_apron::headgear_sword_wig':
+    '/assets/papercraft/standees/standee_dandan__outfit_convenience_apron__headgear_sword_wig.webp',
+  'mimi::outfit_convenience_apron::headgear_sword_wig':
+    '/assets/papercraft/standees/standee_mimi__outfit_convenience_apron__headgear_sword_wig.webp',
+  'danny::outfit_convenience_apron::headgear_sword_wig':
+    '/assets/papercraft/standees/standee_danny__outfit_convenience_apron__headgear_sword_wig.webp',
+};
+
 export function resolveCharacterStandeeAsset(
   characterId: string,
   loadout?: CharacterLoadout
@@ -788,6 +810,15 @@ export function resolveCharacterStandeeAsset(
   if (!loadout) return fallback;
 
   const outfitId = loadout.equipped.outfit;
+  const headgearId = loadout.equipped.headgear;
+  if (outfitId && headgearId) {
+    const comboKey = `${characterId}::${outfitId}::${headgearId}`;
+    const comboAsset = STANDEE_COMBO_ASSETS[comboKey];
+    if (comboAsset) {
+      return comboAsset;
+    }
+  }
+
   if (outfitId) {
     const outfit = COSMETIC_ITEMS_BY_ID[outfitId];
     if (outfit?.renderMode === 'character_variant' && outfit.perCharacterAssets?.[characterId]) {
@@ -795,7 +826,6 @@ export function resolveCharacterStandeeAsset(
     }
   }
 
-  const headgearId = loadout.equipped.headgear;
   if (headgearId) {
     const headgear = COSMETIC_ITEMS_BY_ID[headgearId];
     if (headgear?.renderMode === 'character_variant' && headgear.perCharacterAssets?.[characterId]) {
