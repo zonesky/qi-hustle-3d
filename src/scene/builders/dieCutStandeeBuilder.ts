@@ -370,16 +370,23 @@ export function createCosmeticsOverlayGroup(params: {
     const anchor = rig.anchors[slot];
     if (!anchor) continue;
 
-    const tex = getCosmeticTexture(item.assetPath);
+    const resolvedPath = item.perCharacterAssets?.[characterId] ?? item.assetPath;
+    const tex = getCosmeticTexture(resolvedPath);
     const followsRider = slot !== 'mount' && slot !== 'pet_follower';
     const riderScale = followsRider ? rScale : 1.0;
-    const scale = (anchor.scale ?? 1.0) * (item.physicalScale ?? 1.0) * riderScale;
+    const scale = item.fullCanvas
+      ? (item.physicalScale ?? 1.0) * riderScale
+      : (anchor.scale ?? 1.0) * (item.physicalScale ?? 1.0) * riderScale;
     const ax = item.attachPoint?.x ?? 0.5;
     const ay = item.attachPoint?.y ?? 0.5;
     const layerZ = item.renderBehind ? -0.026 : SLOT_Z_OFFSET[slot];
 
-    const rawEffX = anchor.x + (item.anchorOffset?.x ?? 0);
-    const rawEffY = anchor.y + (item.anchorOffset?.y ?? 0);
+    const rawEffX = item.fullCanvas
+      ? 128 + (item.anchorOffset?.x ?? 0)
+      : anchor.x + (item.anchorOffset?.x ?? 0);
+    const rawEffY = item.fullCanvas
+      ? 128 + (item.anchorOffset?.y ?? 0)
+      : anchor.y + (item.anchorOffset?.y ?? 0);
     const effX = followsRider
       ? rig.pivot.x + (rawEffX - rig.pivot.x) * rScale + rOffX
       : rawEffX;
@@ -409,7 +416,7 @@ export function createCosmeticsOverlayGroup(params: {
     const posX = anchorWorldX + (0.5 - ax) * planeW;
     const posY = anchorWorldY + (ay - 0.5) * planeH;
     mesh.position.set(posX, posY, layerZ);
-    if (anchor.rotation) {
+    if (!item.fullCanvas && anchor.rotation) {
       mesh.rotation.z = -(anchor.rotation * Math.PI) / 180;
     }
     pivot.add(mesh);

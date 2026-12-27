@@ -117,7 +117,7 @@ function PaperDollDebugModalContent() {
   const [showBBoxes, setShowBBoxes] = useState<boolean>(true);
   const [hideBaseBody, setHideBaseBody] = useState<boolean>(false);
   const [soloActiveSlot, setSoloActiveSlot] = useState<boolean>(false);
-  const [showIncompatible, setShowIncompatible] = useState<boolean>(true);
+  const [showIncompatible, setShowIncompatible] = useState<boolean>(false);
 
   // Live coordinate/scale tuner overrides (non-destructive)
   const [overrides, setOverrides] = useState<PaperDollTransformOverrides>({});
@@ -206,17 +206,18 @@ function PaperDollDebugModalContent() {
 
   const cycleActiveSlotItem = useCallback(
     (delta: 1 | -1) => {
-      if (slotItems.length === 0) return;
+      const compatibleItems = slotItems.filter((i) => isCosmeticCompatibleWithChar(i, charId));
+      if (compatibleItems.length === 0) return;
       const curIdx = activeEquippedItemId
-        ? slotItems.findIndex((i) => i.id === activeEquippedItemId)
+        ? compatibleItems.findIndex((i) => i.id === activeEquippedItemId)
         : -1;
       const nextIdx =
         curIdx === -1
           ? delta > 0
             ? 0
-            : slotItems.length - 1
-          : (curIdx + delta + slotItems.length) % slotItems.length;
-      const nextItem = slotItems[nextIdx];
+            : compatibleItems.length - 1
+          : (curIdx + delta + compatibleItems.length) % compatibleItems.length;
+      const nextItem = compatibleItems[nextIdx];
       if (nextItem) {
         setCharSlotItem(charId, activeSlot, nextItem.id);
         setMatrixItemId(nextItem.id);
@@ -451,18 +452,19 @@ function PaperDollDebugModalContent() {
     setProbeRunning(false);
   }, []);
 
-  // Contact sheet items
+  // Contact sheet items (only compatible items by default, so exclusive items never appear on wrong characters)
   const sheetItems = useMemo(() => {
     const base =
       sheetSlotFilter === 'ALL'
         ? COSMETIC_ITEMS
         : COSMETIC_ITEMS.filter((i) => i.slot === sheetSlotFilter);
     return base.filter((item) => {
+      if (!showIncompatible && !isCosmeticCompatibleWithChar(item, charId)) return false;
       if (!sheetOnlyIssues) return true;
       const issues = auditPaperDollLoadout(charId, { [item.slot]: item.id }, overrides);
       return issues.some((iss) => iss.severity === 'error' || iss.severity === 'warn');
     });
-  }, [sheetSlotFilter, sheetOnlyIssues, charId, overrides]);
+  }, [sheetSlotFilter, sheetOnlyIssues, showIncompatible, charId, overrides]);
 
   const matrixItem: CosmeticItem | undefined =
     COSMETIC_ITEMS_BY_ID[matrixItemId] ?? COSMETIC_ITEMS[0];
@@ -658,7 +660,7 @@ function PaperDollDebugModalContent() {
                     setActiveSlot('expression');
                   }}
                 >
-                  服裝+表情衝突測
+                  服裝+表情疊加測
                 </PaperButton>
                 <PaperButton
                   size="sm"
@@ -799,7 +801,11 @@ function PaperDollDebugModalContent() {
                 <div className="flex flex-wrap gap-1.5">
                   {COSMETIC_SLOT_ORDER.map((slot) => {
                     const equippedId = currentEquipped[slot];
-                    const countInSlot = COSMETIC_ITEMS.filter((i) => i.slot === slot).length;
+                    const countInSlot = COSMETIC_ITEMS.filter(
+                      (i) =>
+                        i.slot === slot &&
+                        (showIncompatible || isCosmeticCompatibleWithChar(i, charId))
+                    ).length;
                     const active = activeSlot === slot;
                     return (
                       <button
@@ -855,7 +861,7 @@ function PaperDollDebugModalContent() {
                       onChange={(e) => setShowIncompatible(e.target.checked)}
                       className="h-4 w-4 accent-[#C84B31]"
                     />
-                    <span>顯示跨角專屬（可強制試穿）</span>
+                    <span>顯示他角專屬（灰階鎖定）</span>
                   </label>
                 </div>
 
@@ -870,9 +876,11 @@ function PaperDollDebugModalContent() {
                         key={item.id}
                         data-testid={`pd-item-${item.id}`}
                         className={`flex items-center justify-between gap-2 p-2.5 text-xs ${
-                          isEquipped
-                            ? 'craft-order-slip craft-order-slip-ready'
-                            : 'craft-card-washi'
+                          !compatible
+                            ? 'craft-card-washi-inset opacity-45 grayscale'
+                            : isEquipped
+                              ? 'craft-order-slip craft-order-slip-ready'
+                              : 'craft-card-washi'
                         }`}
                       >
                         <div className="flex min-w-0 items-center gap-2">
@@ -896,8 +904,14 @@ function PaperDollDebugModalContent() {
                               <StampBadge tone={RARITY_TONE[item.rarity]}>{item.rarity}</StampBadge>
                             </div>
                             <div className="mt-0.5 flex flex-wrap items-center gap-1 text-xs font-bold text-[#75563E]">
-                              <span>{isVariant ? '立牌變體' : '貼片掛件'}</span>
-                              {!compatible && <StampBadge tone="vermilion">非此角專屬</StampBadge>}
+                              <span>
+                                {isVariant
+                                  ? '立牌變體'
+                                  : item.fullCanvas
+                                    ? '臉部貼層'
+                                    : '貼片掛件'}
+                              </span>
+                              {!compatible && <StampBadge tone="wood">他角專屬</StampBadge>}
                               {item.renderBehind && <StampBadge tone="wood">後層</StampBadge>}
                             </div>
                           </div>
@@ -906,14 +920,18 @@ function PaperDollDebugModalContent() {
                         <div className="flex shrink-0 items-center gap-1">
                           <PaperButton
                             size="sm"
-                            variant={isEquipped ? 'jade' : 'gold'}
+                            variant={
+                              !compatible ? 'washi' : isEquipped ? 'jade' : 'gold'
+                            }
                             data-testid={`pd-tryon-${item.id}`}
+                            disabled={!compatible}
                             onClick={() => {
+                              if (!compatible) return;
                               setCharSlotItem(charId, item.slot, isEquipped ? null : item.id);
                               setMatrixItemId(item.id);
                             }}
                           >
-                            {isEquipped ? '✓ 試穿中' : '試穿'}
+                            {!compatible ? '不可穿' : isEquipped ? '✓ 試穿中' : '試穿'}
                           </PaperButton>
                           <button
                             type="button"
@@ -1192,11 +1210,13 @@ function PaperDollDebugModalContent() {
             {matrixItem && (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
                 {CHARACTER_IDS.map((cid) => {
-                  const equipped: Partial<Record<CosmeticSlot, string>> = matrixKeepBaseLoadout
-                    ? { ...(sandboxByChar[cid] ?? {}), [matrixItem.slot]: matrixItem.id }
-                    : { [matrixItem.slot]: matrixItem.id };
                   const compatible = isCosmeticCompatibleWithChar(matrixItem, cid);
-                  const issues = auditPaperDollLoadout(cid, equipped, overrides);
+                  const equipped: Partial<Record<CosmeticSlot, string>> = !compatible
+                    ? {}
+                    : matrixKeepBaseLoadout
+                      ? { ...(sandboxByChar[cid] ?? {}), [matrixItem.slot]: matrixItem.id }
+                      : { [matrixItem.slot]: matrixItem.id };
+                  const issues = compatible ? auditPaperDollLoadout(cid, equipped, overrides) : [];
                   const hasError = issues.some((i) => i.severity === 'error');
                   const hasWarn = issues.some((i) => i.severity === 'warn');
 
@@ -1204,8 +1224,10 @@ function PaperDollDebugModalContent() {
                     <button
                       key={cid}
                       type="button"
+                      disabled={!compatible}
                       data-testid={`pd-matrix-card-${cid}`}
                       onClick={() => {
+                        if (!compatible) return;
                         setCharId(cid);
                         setActiveSlot(matrixItem.slot);
                         setSandboxByChar((prev) => ({
@@ -1214,7 +1236,11 @@ function PaperDollDebugModalContent() {
                         }));
                         setTab('inspector');
                       }}
-                      className="craft-card-washi craft-press craft-focus-ring flex cursor-pointer flex-col items-center gap-2 p-2.5 text-left"
+                      className={`flex flex-col items-center gap-2 p-2.5 text-left ${
+                        !compatible
+                          ? 'craft-card-washi-inset cursor-not-allowed opacity-40 grayscale'
+                          : 'craft-card-washi craft-press craft-focus-ring cursor-pointer'
+                      }`}
                     >
                       <PaperDollPreview
                         charId={cid}
@@ -1226,12 +1252,12 @@ function PaperDollDebugModalContent() {
                           showAnchors,
                           showBBoxes,
                           backdrop,
-                          highlightSlot: matrixItem.slot,
+                          highlightSlot: compatible ? matrixItem.slot : null,
                           overrides,
                         }}
                       />
                       <div className="flex w-full flex-wrap items-center justify-center gap-1 text-xs">
-                        {!compatible && <StampBadge tone="wood">非專屬</StampBadge>}
+                        {!compatible && <StampBadge tone="wood">不可穿（非專屬）</StampBadge>}
                         {hasError && <StampBadge tone="vermilion">異常</StampBadge>}
                         {!hasError && hasWarn && <StampBadge tone="gold">超框警告</StampBadge>}
                         {compatible && !hasError && !hasWarn && (
@@ -1263,15 +1289,26 @@ function PaperDollDebugModalContent() {
                     </PaperButton>
                   ))}
                 </div>
-                <label className="flex cursor-pointer items-center gap-1.5 font-bold text-[#4A3525]">
-                  <input
-                    type="checkbox"
-                    checked={sheetOnlyIssues}
-                    onChange={(e) => setSheetOnlyIssues(e.target.checked)}
-                    className="h-4 w-4 accent-[#C84B31]"
-                  />
-                  <span>僅顯示有異常/警告</span>
-                </label>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="flex cursor-pointer items-center gap-1.5 font-bold text-[#4A3525]">
+                    <input
+                      type="checkbox"
+                      checked={showIncompatible}
+                      onChange={(e) => setShowIncompatible(e.target.checked)}
+                      className="h-4 w-4 accent-[#C84B31]"
+                    />
+                    <span>顯示他角專屬（灰階鎖定）</span>
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-1.5 font-bold text-[#4A3525]">
+                    <input
+                      type="checkbox"
+                      checked={sheetOnlyIssues}
+                      onChange={(e) => setSheetOnlyIssues(e.target.checked)}
+                      className="h-4 w-4 accent-[#C84B31]"
+                    />
+                    <span>僅顯示有異常/警告</span>
+                  </label>
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1304,19 +1341,21 @@ function PaperDollDebugModalContent() {
 
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4">
               {sheetItems.map((item) => {
-                const equipped: Partial<Record<CosmeticSlot, string>> = {
-                  [item.slot]: item.id,
-                };
                 const compatible = isCosmeticCompatibleWithChar(item, charId);
-                const issues = auditPaperDollLoadout(charId, equipped, overrides);
+                const equipped: Partial<Record<CosmeticSlot, string>> = compatible
+                  ? { [item.slot]: item.id }
+                  : {};
+                const issues = compatible ? auditPaperDollLoadout(charId, equipped, overrides) : [];
                 const topIssue = issues.find((i) => i.severity === 'error' || i.severity === 'warn');
 
                 return (
                   <button
                     key={item.id}
                     type="button"
+                    disabled={!compatible}
                     data-testid={`pd-sheet-card-${item.id}`}
                     onClick={() => {
+                      if (!compatible) return;
                       setActiveSlot(item.slot);
                       setSandboxByChar((prev) => ({
                         ...prev,
@@ -1324,8 +1363,12 @@ function PaperDollDebugModalContent() {
                       }));
                       setTab('inspector');
                     }}
-                    className={`craft-press craft-focus-ring flex cursor-pointer flex-col items-center gap-1.5 p-2 text-left text-xs ${
-                      topIssue ? 'craft-order-slip' : 'craft-card-washi'
+                    className={`flex flex-col items-center gap-1.5 p-2 text-left text-xs ${
+                      !compatible
+                        ? 'craft-card-washi-inset cursor-not-allowed opacity-40 grayscale'
+                        : topIssue
+                          ? 'craft-order-slip craft-press craft-focus-ring cursor-pointer'
+                          : 'craft-card-washi craft-press craft-focus-ring cursor-pointer'
                     }`}
                   >
                     <PaperDollPreview

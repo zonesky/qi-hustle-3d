@@ -58,26 +58,46 @@ test('computePaperDollLayerMetrics calculates valid 256x256 bbox and respects ov
   assert.ok(ovrLayer.sizePx > layer0.sizePx);
 });
 
-test('auditPaperDollLoadout suppresses character_variant overlay and flags shadowed priority cleanly', () => {
-  const conflictLoadout = buildVariantConflictLoadout('bobo');
-  assert.ok(conflictLoadout.equipped.outfit, 'bobo should have an outfit variant');
-  assert.ok(conflictLoadout.equipped.expression, 'bobo should have an expression variant');
+test('expressions layer cleanly on top of outfits and wigs as fullCanvas face overlays without conflict', () => {
+  const combo = buildVariantConflictLoadout('bobo');
+  assert.ok(combo.equipped.outfit, 'bobo should have an outfit variant');
+  assert.ok(combo.equipped.expression, 'bobo should have an expression');
 
-  const metrics = computePaperDollLayerMetrics('bobo', conflictLoadout.equipped);
+  const metrics = computePaperDollLayerMetrics('bobo', combo.equipped);
   const exprLayer = metrics.layers.find((l) => l.slot === 'expression');
-  assert.ok(exprLayer?.skipOverlayRender, 'shadowed character_variant expression must skip overlay rendering');
+  assert.ok(exprLayer, 'expression layer must be present alongside outfit');
+  assert.equal(exprLayer.skipOverlayRender, false, 'expression face overlay must render on top of outfit');
+  assert.ok(
+    exprLayer.resolvedAssetPath.includes('/assets/papercraft/faces/face_bobo__'),
+    'expression must resolve to per-character transparent face patch'
+  );
+  assert.equal(exprLayer.effX, 128);
+  assert.equal(exprLayer.effY, 128);
+  assert.equal(exprLayer.sizePct, 100);
 
-  // Cross-character exclusive character_variant outfit must ALSO skip overlay rendering (never paste mini-Bobo onto Ahong)
+  // Outfit + expression no longer triggers VARIANT_CONFLICT!
+  const issues = auditPaperDollLoadout('bobo', combo.equipped);
+  assert.equal(
+    issues.some((i) => i.code === 'VARIANT_CONFLICT'),
+    false,
+    'outfit + expression must compose cleanly with zero variant conflict'
+  );
+
+  // Outfit + sword wig (two character_variants) still suppresses overlay and logs info priority
+  const wigConflict = auditPaperDollLoadout('bobo', {
+    outfit: 'outfit_bobo_nightmarket',
+    headgear: 'headgear_sword_wig',
+  });
+  const wigConflictIssue = wigConflict.find((i) => i.code === 'VARIANT_CONFLICT');
+  assert.ok(wigConflictIssue, 'outfit + headgear_sword_wig should report VARIANT_CONFLICT info');
+  assert.equal(wigConflictIssue.severity, 'info');
+
+  // Cross-character exclusive character_variant outfit must ALSO skip overlay rendering
   const crossCharMetrics = computePaperDollLayerMetrics('ahong', {
     outfit: 'outfit_bobo_nightmarket',
   });
   const outfitLayer = crossCharMetrics.layers.find((l) => l.slot === 'outfit');
   assert.ok(outfitLayer?.skipOverlayRender, 'cross-char exclusive character_variant must never paste onto another character');
-
-  const issues = auditPaperDollLoadout('bobo', conflictLoadout.equipped);
-  const conflictIssue = issues.find((i) => i.code === 'VARIANT_CONFLICT');
-  assert.ok(conflictIssue, 'must emit VARIANT_CONFLICT info when outfit shadows expression');
-  assert.equal(conflictIssue.severity, 'info');
 });
 
 test('mount riderTransform lifts character and worn accessories together while keeping mount grounded', () => {
