@@ -3,7 +3,8 @@ import { audioManager } from '../audio';
 import { getDifficultyBandConfig } from '../data';
 import { formatCompactNumber, getChapterForBusinessDay, getNextBusinessDayToPlay, getWeekendStatus } from '../engine';
 import { useGameStore } from '../store/useGameStore';
-import { CraftIcon, PaperButton } from './kit';
+import { CraftIcon, ModalFrame, PaperButton } from './kit';
+import { useIsMobileLayout } from './mobile/useIsMobileLayout';
 
 interface CornerHudProps {
   isDebugEnabled: boolean;
@@ -12,6 +13,13 @@ interface CornerHudProps {
   coinBounceSeq?: number;
   /** Incrementing signal triggered when a flying spirit stone lands on the HUD counter. */
   spiritStoneBounceSeq?: number;
+  /** Scene portrait state from 3D controller for exact desktop/mobile mode sync. */
+  sceneIsPortrait?: boolean;
+  /** Controlled settings drawer state (used by MobileBottomDock on portrait mobile). */
+  mobileSettingsOpen?: boolean;
+  onMobileSettingsOpenChange?: (open: boolean) => void;
+  /** Opens the compact Mobile Joker Deck Bottom Sheet. */
+  onOpenMobileJokers?: () => void;
 }
 
 /**
@@ -111,7 +119,12 @@ export function CornerHud({
   onToggleDebug,
   coinBounceSeq = 0,
   spiritStoneBounceSeq = 0,
+  sceneIsPortrait = false,
+  mobileSettingsOpen = false,
+  onMobileSettingsOpenChange,
+  onOpenMobileJokers,
 }: CornerHudProps) {
+  const isMobileLayout = useIsMobileLayout(sceneIsPortrait);
   const day = useGameStore((s) => s.day);
   const stepsLeft = useGameStore((s) => s.stepsLeft);
   const shopGold = useGameStore((s) => s.shopGold);
@@ -121,6 +134,8 @@ export function CornerHud({
   const phase = useGameStore((s) => s.phase);
   const comboCount = useGameStore((s) => s.comboCount);
   const freeMovesLeft = useGameStore((s) => s.freeMovesLeft);
+  const jokers = useGameStore((s) => s.jokers);
+  const maxJokerSlots = useGameStore((s) => s.maxJokerSlots);
   const hapticsEnabled = useGameStore((s) => s.hapticsEnabled);
   const selectedDifficultyTier = useGameStore((s) => s.selectedDifficultyTier);
   const tierAtDayStart = useGameStore((s) => s.tierAtDayStart);
@@ -169,6 +184,298 @@ export function CornerHud({
     const next = audioManager.setSettings(patch);
     setAudioSettings(next);
   };
+
+  const closeSettings = () => {
+    setSettingsOpen(false);
+    onMobileSettingsOpenChange?.(false);
+  };
+
+  const settingsBody = (
+    <div className="text-[#4A3525]">
+      <div className="mb-2.5 flex items-center justify-between text-sm font-bold text-[#5C3820] tabular-nums">
+        <span>今日免費整理</span>
+        <span className="craft-stamp craft-stamp-wood text-sm">{freeMovesLeft}/3</span>
+      </div>
+
+      <div className="craft-card-washi-inset mb-2.5 px-2.5 py-2 text-sm">
+        <div className="flex items-center justify-between font-black">
+          <span>{bandCfg ? `${bandCfg.name}（${bandCfg.shortName}）` : '尚未登記檔位'}</span>
+          <span className="tabular-nums">第 {activeTier} 階</span>
+        </div>
+        <div className="mt-0.5 text-xs font-bold text-[#75563E] tabular-nums">
+          {season.seasonId} 賽季 · 第 {currentChapter.index} 章「{currentChapter.title}」 · {weekend.dayLabel}
+        </div>
+      </div>
+
+      <label className="mb-2.5 block text-sm font-bold">
+        背景音樂 ({Math.round(audioSettings.bgmVolume * 100)}%)
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.05}
+          value={audioSettings.bgmVolume}
+          onChange={(e) => updateAudio({ bgmVolume: Number(e.target.value) })}
+          className="mt-1 w-full accent-[#B83828]"
+        />
+      </label>
+
+      <label className="mb-2 block text-sm font-bold">
+        音效音量 ({Math.round(audioSettings.sfxVolume * 100)}%)
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.05}
+          value={audioSettings.sfxVolume}
+          onChange={(e) => updateAudio({ sfxVolume: Number(e.target.value) })}
+          className="mt-1 w-full accent-[#B83828]"
+        />
+      </label>
+
+      <label className="mb-2.5 block text-sm font-bold">
+        角色配音 ({Math.round(audioSettings.voiceVolume * 100)}%)
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.05}
+          value={audioSettings.voiceVolume}
+          onChange={(e) => updateAudio({ voiceVolume: Number(e.target.value) })}
+          className="mt-1 w-full accent-[#B83828]"
+        />
+      </label>
+
+      <label className="mb-2.5 block text-sm font-bold">
+        震動幅度 ({Math.round(audioSettings.shakeStrength * 100)}%)
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.05}
+          value={audioSettings.shakeStrength}
+          onChange={(e) => updateAudio({ shakeStrength: Number(e.target.value) })}
+          className="mt-1 w-full accent-[#B83828]"
+        />
+      </label>
+
+      <div className="mb-2 flex items-center justify-between text-sm font-bold">
+        <span>震動回饋（靜音也生效）</span>
+        <PaperButton
+          size="sm"
+          variant={hapticsEnabled ? 'jade' : 'washi'}
+          onClick={() => setHapticsEnabled(!hapticsEnabled)}
+          className="px-3 text-sm"
+        >
+          {hapticsEnabled ? '開' : '關'}
+        </PaperButton>
+      </div>
+
+      <div className="mb-2 flex items-center justify-between text-sm font-bold">
+        <span>減少閃光</span>
+        <PaperButton
+          size="sm"
+          variant={audioSettings.reduceFlashing ? 'jade' : 'washi'}
+          onClick={() => updateAudio({ reduceFlashing: !audioSettings.reduceFlashing })}
+          className="px-3 text-sm"
+        >
+          {audioSettings.reduceFlashing ? '開' : '關'}
+        </PaperButton>
+      </div>
+
+      <div className="mb-3 flex items-center justify-between text-sm font-bold">
+        <span>減少鏡頭晃動</span>
+        <PaperButton
+          size="sm"
+          variant={audioSettings.reduceCameraMotion ? 'jade' : 'washi'}
+          onClick={() =>
+            updateAudio({ reduceCameraMotion: !audioSettings.reduceCameraMotion })
+          }
+          className="px-3 text-sm"
+        >
+          {audioSettings.reduceCameraMotion ? '開' : '關'}
+        </PaperButton>
+      </div>
+
+      <div className="flex flex-col gap-2 border-t border-dashed border-[#7A4E2D]/35 pt-2.5">
+        <PaperButton
+          size="md"
+          variant="gold"
+          onClick={() => {
+            useGameStore.setState({ activeDayGuideDay: day });
+            closeSettings();
+          }}
+          className="w-full"
+        >
+          <CraftIcon assetKey="ui_guide_map" alt="營業指南" className="h-4 w-4" />
+          查看今日營業指南
+        </PaperButton>
+        {isDebugEnabled && (
+          <PaperButton
+            size="md"
+            variant="washi"
+            onClick={() => {
+              closeSettings();
+              onToggleDebug();
+            }}
+            className="w-full"
+          >
+            <CraftIcon assetKey="ui_clipboard" alt="Debug 面板" className="h-4 w-4" />
+            開啟 Debug 面板
+          </PaperButton>
+        )}
+        <PaperButton
+          size="md"
+          variant="vermilion"
+          onClick={() => {
+            closeSettings();
+            restartRun();
+          }}
+          className="w-full"
+        >
+          重新開局
+        </PaperButton>
+      </div>
+    </div>
+  );
+
+  if (isMobileLayout) {
+    return (
+      <>
+        <div
+          className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-col items-stretch px-2 pt-1.5"
+          style={{
+            paddingTop: 'max(6px, env(safe-area-inset-top))',
+            paddingLeft: 'max(8px, env(safe-area-inset-left))',
+            paddingRight: 'max(8px, env(safe-area-inset-right))',
+          }}
+        >
+          <div data-testid="top-hud-bar" className="relative flex w-full items-center">
+            <div
+              data-testid="hud-wooden-plaque"
+              className="craft-wood-plaque pointer-events-auto flex min-h-[44px] w-full items-center justify-between gap-1.5 px-2 py-1"
+            >
+              {/* Day Stamp */}
+              <span className="shrink-0 rounded-md bg-[#7A4E2D] px-1.5 py-0.5 text-xs font-black tracking-tight text-[#FFF7E8] tabular-nums">
+                D{day}
+              </span>
+
+              {/* Prominent Steps Counter */}
+              <span
+                className="flex shrink-0 items-center gap-1 text-base leading-none font-black text-[#4A3525] tabular-nums"
+                data-testid="hud-steps"
+                title="剩餘步數"
+              >
+                <CraftIcon assetKey="ui_pill_steps" alt="步數" className="h-4 w-4 shrink-0" />
+                <span>{stepsLeft}</span>
+              </span>
+
+              <span className="h-4 w-px shrink-0 bg-[#7A4E2D]/30" aria-hidden="true" />
+
+              {/* Gold Counter */}
+              <span
+                data-hud-target="coin"
+                data-testid="hud-gold"
+                className={`flex shrink-0 items-center gap-0.5 rounded px-0.5 text-sm leading-none font-black text-[#4A3525] tabular-nums transition-transform duration-200 ${
+                  coinPopping ? 'scale-110 bg-[#F4C453]/35' : 'scale-100'
+                }`}
+                style={{ transitionTimingFunction: 'var(--ease-overshoot)' }}
+                title="金幣"
+              >
+                <CraftIcon assetKey="ui_gold_coin" alt="金幣" className="h-4 w-4 shrink-0" />
+                <span>{displayedGold}</span>
+              </span>
+
+              <span className="h-4 w-px shrink-0 bg-[#7A4E2D]/30" aria-hidden="true" />
+
+              {/* Wide Spirit Stone Progress */}
+              <div
+                data-hud-target="spirit_stone"
+                data-testid="hud-spirit-stone"
+                className={`flex min-w-0 flex-1 flex-col justify-center gap-0.5 rounded px-0.5 transition-transform duration-200 ${
+                  spiritPopping ? 'scale-105 bg-[#5FA88F]/25' : 'scale-100'
+                }`}
+                style={{ transitionTimingFunction: 'var(--ease-overshoot)' }}
+                title="靈石目標進度"
+              >
+                <div className="flex items-baseline justify-between gap-1 leading-none tabular-nums">
+                  <span className="flex items-center gap-0.5 text-sm font-black text-[#4A3525]">
+                    <SpiritStoneHudIcon className="h-3.5 w-3.5 shrink-0" />
+                    <span>{formatCompactNumber(displayedScore)}</span>
+                  </span>
+                  <span className="text-xs font-bold text-[#75563E]">
+                    /{formatCompactNumber(targetScore)}
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full border border-[#7A4E2D]/50 bg-[#E4D2B7]">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#E8A838] to-[#D94B38] transition-all duration-300"
+                    style={{ width: `${scorePct}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* Compact Joker Deck Trigger (replaces full 3D shelf row on portrait mobile) */}
+              <button
+                type="button"
+                data-testid="mobile-joker-pill"
+                onClick={() => {
+                  audioManager.playSfx('sfx_ui_click');
+                  audioManager.triggerHaptic(8);
+                  onOpenMobileJokers?.();
+                }}
+                className={`craft-press craft-focus-ring inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1 rounded-lg border-[1.5px] px-2 py-1 text-xs leading-none font-black tabular-nums ${
+                  jokers.length > 0
+                    ? 'border-[#5C3820] bg-gradient-to-b from-[#F8CE63] to-[#E4A534] text-[#4A3525] shadow-[0_1.5px_0_#5C3820]'
+                    : 'border-[#7A4E2D]/60 bg-[#EFE1CC] text-[#5C3820]'
+                }`}
+                aria-label={`查看鎮店法寶 ${jokers.length}/${maxJokerSlots}`}
+              >
+                <span>法寶</span>
+                <span>
+                  {jokers.length}/{maxJokerSlots}
+                </span>
+              </button>
+            </div>
+
+            {/* Non-overlapping Combo Badge docked cleanly beneath right edge of top bar */}
+            {comboCount > 1 && (
+              <div
+                data-testid="mobile-combo-badge"
+                className="craft-stamp craft-stamp-vermilion craft-pop-in pointer-events-none absolute top-[calc(100%+4px)] right-0 z-30 px-2.5 py-1 text-sm tabular-nums shadow-[0_2px_0_#7B2216]"
+              >
+                連擊 ×{comboCount}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Mobile Settings Ledger rendered as proper Bottom Sheet ModalFrame */}
+        <ModalFrame
+          id="mobile-settings-ledger"
+          open={mobileSettingsOpen || settingsOpen}
+          onClose={closeSettings}
+          dialogTestId="mobile-settings-modal"
+          title="茶舖帳本設定"
+          subtitle="音量、震動手感與無障礙選項"
+          maxWidthClass="max-w-md"
+          headerAccessory={
+            <button
+              type="button"
+              onClick={() => updateAudio({ muted: !audioSettings.muted })}
+              className="craft-press craft-focus-ring inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center gap-1 rounded-md border border-[#F3D9B4]/55 bg-[#5C3820] px-2.5 py-1 text-sm font-bold text-[#FFF7E8]"
+              aria-label={audioSettings.muted ? '取消靜音' : '開啟靜音'}
+            >
+              <span aria-hidden="true">{audioSettings.muted ? '✕' : '♪'}</span>
+              <span>{audioSettings.muted ? '靜音' : '開啟'}</span>
+            </button>
+          }
+        >
+          {settingsBody}
+        </ModalFrame>
+      </>
+    );
+  }
 
   return (
     <div
@@ -385,152 +692,7 @@ export function CornerHud({
               </div>
 
               <div className="craft-washi-surface p-3.5 text-[#4A3525]">
-                <div className="mb-2.5 flex items-center justify-between text-sm font-bold text-[#5C3820] tabular-nums">
-                  <span>今日免費整理</span>
-                  <span className="craft-stamp craft-stamp-wood text-sm">{freeMovesLeft}/3</span>
-                </div>
-
-                <div className="craft-card-washi-inset mb-2.5 px-2.5 py-2 text-sm">
-                  <div className="flex items-center justify-between font-black">
-                    <span>{bandCfg ? `${bandCfg.name}（${bandCfg.shortName}）` : '尚未登記檔位'}</span>
-                    <span className="tabular-nums">第 {activeTier} 階</span>
-                  </div>
-                  <div className="mt-0.5 text-xs font-bold text-[#75563E] tabular-nums">
-                    {season.seasonId} 賽季 · 第 {currentChapter.index} 章「{currentChapter.title}」 · {weekend.dayLabel}
-                  </div>
-                </div>
-
-                <label className="mb-2.5 block text-sm font-bold">
-                  背景音樂 ({Math.round(audioSettings.bgmVolume * 100)}%)
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={audioSettings.bgmVolume}
-                    onChange={(e) => updateAudio({ bgmVolume: Number(e.target.value) })}
-                    className="mt-1 w-full accent-[#B83828]"
-                  />
-                </label>
-
-                <label className="mb-2 block text-sm font-bold">
-                  音效音量 ({Math.round(audioSettings.sfxVolume * 100)}%)
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={audioSettings.sfxVolume}
-                    onChange={(e) => updateAudio({ sfxVolume: Number(e.target.value) })}
-                    className="mt-1 w-full accent-[#B83828]"
-                  />
-                </label>
-
-                <label className="mb-2.5 block text-sm font-bold">
-                  角色配音 ({Math.round(audioSettings.voiceVolume * 100)}%)
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={audioSettings.voiceVolume}
-                    onChange={(e) => updateAudio({ voiceVolume: Number(e.target.value) })}
-                    className="mt-1 w-full accent-[#B83828]"
-                  />
-                </label>
-
-                <label className="mb-2.5 block text-sm font-bold">
-                  震動幅度 ({Math.round(audioSettings.shakeStrength * 100)}%)
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={audioSettings.shakeStrength}
-                    onChange={(e) => updateAudio({ shakeStrength: Number(e.target.value) })}
-                    className="mt-1 w-full accent-[#B83828]"
-                  />
-                </label>
-
-                <div className="mb-2 flex items-center justify-between text-sm font-bold">
-                  <span>震動回饋</span>
-                  <PaperButton
-                    size="sm"
-                    variant={hapticsEnabled ? 'jade' : 'washi'}
-                    onClick={() => setHapticsEnabled(!hapticsEnabled)}
-                    className="px-3 text-sm"
-                  >
-                    {hapticsEnabled ? '開' : '關'}
-                  </PaperButton>
-                </div>
-
-                <div className="mb-2 flex items-center justify-between text-sm font-bold">
-                  <span>減少閃光</span>
-                  <PaperButton
-                    size="sm"
-                    variant={audioSettings.reduceFlashing ? 'jade' : 'washi'}
-                    onClick={() =>
-                      updateAudio({ reduceFlashing: !audioSettings.reduceFlashing })
-                    }
-                    className="px-3 text-sm"
-                  >
-                    {audioSettings.reduceFlashing ? '開' : '關'}
-                  </PaperButton>
-                </div>
-
-                <div className="mb-3 flex items-center justify-between text-sm font-bold">
-                  <span>減少鏡頭晃動</span>
-                  <PaperButton
-                    size="sm"
-                    variant={audioSettings.reduceCameraMotion ? 'jade' : 'washi'}
-                    onClick={() =>
-                      updateAudio({ reduceCameraMotion: !audioSettings.reduceCameraMotion })
-                    }
-                    className="px-3 text-sm"
-                  >
-                    {audioSettings.reduceCameraMotion ? '開' : '關'}
-                  </PaperButton>
-                </div>
-
-                <div className="flex flex-col gap-2 border-t border-dashed border-[#7A4E2D]/35 pt-2.5">
-                  <PaperButton
-                    size="md"
-                    variant="gold"
-                    onClick={() => {
-                      useGameStore.setState({ activeDayGuideDay: day });
-                      setSettingsOpen(false);
-                    }}
-                    className="w-full"
-                  >
-                    <CraftIcon assetKey="ui_guide_map" alt="營業指南" className="h-4 w-4" />
-                    查看今日營業指南
-                  </PaperButton>
-                  {isDebugEnabled && (
-                    <PaperButton
-                      size="md"
-                      variant="washi"
-                      onClick={() => {
-                        setSettingsOpen(false);
-                        onToggleDebug();
-                      }}
-                      className="w-full"
-                    >
-                      <CraftIcon assetKey="ui_clipboard" alt="Debug 面板" className="h-4 w-4" />
-                      開啟 Debug 面板
-                    </PaperButton>
-                  )}
-                  <PaperButton
-                    size="md"
-                    variant="vermilion"
-                    onClick={() => {
-                      setSettingsOpen(false);
-                      restartRun();
-                    }}
-                    className="w-full"
-                  >
-                    重新開局
-                  </PaperButton>
-                </div>
+                {settingsBody}
               </div>
             </div>
           )}

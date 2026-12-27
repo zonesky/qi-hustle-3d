@@ -517,11 +517,12 @@ export class AudioManager {
     return this.playVoice(voiceId, options);
   }
 
-  triggerHaptic(durationMs = getTuning().hapticPulseMs): void {
-    if (!this.settings.hapticsEnabled || this.settings.muted) return;
+  triggerHaptic(pattern: number | number[] = getTuning().hapticPulseMs): void {
+    // Haptics operate independently from audio mute so silent-mode mobile players still feel tactile cues.
+    if (!this.settings.hapticsEnabled) return;
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       try {
-        navigator.vibrate(durationMs);
+        navigator.vibrate(pattern);
       } catch {
         // Ignore unsupported environments
       }

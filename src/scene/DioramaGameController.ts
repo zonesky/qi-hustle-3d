@@ -55,6 +55,7 @@ import {
   type DioramaPostFxOptions,
   type DioramaSyncParams,
   type DragMagnetPreview,
+  type DragRecycleUiState,
   type JokerSlotVisualState,
   type JuiceFlyEvent,
   type LayoutDebugSnapshot,
@@ -78,6 +79,7 @@ export type {
   DioramaCallbacks,
   DioramaPostFxOptions,
   DragMagnetPreview,
+  DragRecycleUiState,
   JuiceFlyEvent,
   LayoutDebugSnapshot,
   OrderDeliveryFlightEvent,
@@ -363,6 +365,10 @@ export class DioramaGameController {
       recycleBinGroup: this.recycleBinGroup,
       recycleBinWorldPos: this.recycleBinWorldPos,
     });
+
+    // On portrait mobile, collapse the bulky 3D joker shelf row into a compact UI drawer pill
+    // to reclaim vertical space for the central merge board and unobscured customer order rail.
+    this.jokerShelfGroup.visible = !this.isPortraitLayout;
 
     const boboX = this.isPortraitLayout
       ? STAGE_METRICS.boboWorldXMobile

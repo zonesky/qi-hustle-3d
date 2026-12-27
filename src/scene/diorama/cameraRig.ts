@@ -117,24 +117,26 @@ export class DioramaCameraRig {
     this.lastViewportWidth = w;
 
     this.camera.aspect = aspect;
-    this.baseFov = isPortrait ? 32.0 : 30.5;
+    this.baseFov = isPortrait ? 26.0 : 30.5;
     this.camera.fov = this.baseFov;
     this.appliedFovPunch = 0;
     this.camera.updateProjectionMatrix();
 
     const bounds = this.computeBoardOuterBounds(rows, cols);
-    const targetBottomDvh = isPortrait ? 5.4 : 3.0;
+    const targetBottomDvh = isPortrait ? 10.6 : 3.0;
     let targetBoardVw = isPortrait
-      ? 94.0
+      ? 98.0
       : aspect > 1.82
       ? THREE.MathUtils.lerp(60.0, 58.2, THREE.MathUtils.clamp((aspect - 1.82) / 0.45, 0, 1))
       : 60.0;
 
     let pitchDeg: number;
     if (isPortrait) {
-      // Steeper portrait diorama angle frames the 3D village roofs naturally
-      // and keeps Bobo's face & hat 100% clear above customer order slips on 360x800 / 390x844.
-      pitchDeg = 53.5;
+      // Dedicated portrait mobile merge-board angle:
+      // - 52.5° + telephoto 26° FOV reduces top-row foreshortening so every board cell is taller/squarer
+      //   while keeping Bobo's face visible under the awning and warm alley houses framed at top
+      // - Paired with 98vw board width + 10.6dvh bottom dock runway + collapsed 3D joker shelf.
+      pitchDeg = 52.5;
     } else if (aspect <= 1.78) {
       const tAspect = THREE.MathUtils.clamp((aspect - 1.0) / (1.78 - 1.0), 0, 1);
       pitchDeg = THREE.MathUtils.lerp(38.0, 33.4, tAspect);
@@ -227,7 +229,7 @@ export class DioramaCameraRig {
     if (isPortrait && solved.skyTopNdcY < 1.02) {
       // Viewport stage-bounds clamp: prevent ultra-tall portrait screens from exposing empty void above the skyline backdrop.
       for (let step = 0; step < 6 && solved.skyTopNdcY < 1.02; step++) {
-        pitchDeg = Math.min(55.5, pitchDeg + 1.2);
+        pitchDeg = Math.min(64.0, pitchDeg + 1.0);
         solved = solveForPitch(pitchDeg, targetBoardVw);
       }
     } else if (!isPortrait && solved.roofNdcY > 0.96) {

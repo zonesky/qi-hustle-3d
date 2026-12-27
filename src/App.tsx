@@ -6,6 +6,7 @@ import {
   DioramaGameController,
   type CameraFocusMode,
   type ComboHeatState,
+  type DragRecycleUiState,
   type JuiceFlyEvent,
   type LayoutDebugSnapshot,
   type SceneAnchorsSnapshot,
@@ -13,6 +14,8 @@ import {
 import { useGameStore } from './store/useGameStore';
 import { CornerHud } from './ui/CornerHud';
 import type { GachaTheaterUiState } from './ui/GachaTheaterOverlay';
+import { MobileBottomDock } from './ui/mobile/MobileBottomDock';
+import { useIsMobileLayout } from './ui/mobile/useIsMobileLayout';
 import { RaceWorldOverlay } from './ui/RaceWorldOverlay';
 import { WeekendCupHud } from './ui/WeekendCupHud';
 import { WeekendMarketOverlay } from './ui/WeekendMarketOverlay';
@@ -36,6 +39,14 @@ export function App() {
   const [hoveredJokerIndex, setHoveredJokerIndex] = useState<number | null>(null);
   const [webglFailed, setWebglFailed] = useState(false);
   const [debugDrawerOpen, setDebugDrawerOpen] = useState(false);
+  const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
+  const [mobileJokerDrawerOpen, setMobileJokerDrawerOpen] = useState(false);
+  const [dragRecycleState, setDragRecycleState] = useState<DragRecycleUiState>({
+    isDragging: false,
+    isOverRecycle: false,
+    itemId: null,
+  });
+  const isMobileLayout = useIsMobileLayout(anchors?.isPortrait);
   const [juiceEvents, setJuiceEvents] = useState<JuiceFlyEvent[]>([]);
   const [comboHeat, setComboHeat] = useState<ComboHeatState | null>(null);
   const [coinBounceSeq, setCoinBounceSeq] = useState(0);
@@ -276,6 +287,7 @@ export function App() {
       },
       onStartDragging: (row, col) => useGameStore.getState().startDragging(row, col),
       onEndDragging: () => useGameStore.getState().endDragging(),
+      onDragRecycleStateChange: setDragRecycleState,
       onHoverOrder: (orderId) => useGameStore.getState().setDragHoveredOrderId(orderId),
       onReorderJokers: (fromIdx, toIdx) =>
         useGameStore.getState().reorderJokers(fromIdx, toIdx),
@@ -552,6 +564,7 @@ export function App() {
         <WorldAnchorsOverlay
           anchors={anchors}
           hoveredJokerIndex={hoveredJokerIndex}
+          isDraggingTile={dragRecycleState.isDragging}
           onOrderDelivered={(orderId) => controllerRef.current?.triggerOrderDeliveryFx(orderId)}
         />
       )}
@@ -563,13 +576,34 @@ export function App() {
       {!activeGachaTheater && <WeekendMarketOverlay anchors={anchors} />}
       <WeekendCupHud />
 
-      {/* Ultra-Minimal Floating Corner HUD */}
+      {/* Ultra-Minimal Floating Corner HUD (Desktop) / Full-Width Status Plaque (Portrait Mobile) */}
       {!isRacing && !activeGachaTheater && (
         <CornerHud
           isDebugEnabled={isDebugEnabled}
           onToggleDebug={() => setDebugDrawerOpen((v) => !v)}
           coinBounceSeq={coinBounceSeq}
           spiritStoneBounceSeq={spiritStoneBounceSeq}
+          sceneIsPortrait={Boolean(anchors?.isPortrait)}
+          mobileSettingsOpen={mobileSettingsOpen}
+          onMobileSettingsOpenChange={setMobileSettingsOpen}
+          onOpenMobileJokers={() => setMobileJokerDrawerOpen(true)}
+        />
+      )}
+
+      {/* Dedicated Portrait Mobile Hinoki Bottom Thumb Dock + Magnetic Drag-to-Recycle Tray */}
+      {isMobileLayout && !activeGachaTheater && (
+        <MobileBottomDock
+          dragRecycleState={dragRecycleState}
+          jokerDrawerOpen={mobileJokerDrawerOpen}
+          onCloseJokerDrawer={() => setMobileJokerDrawerOpen(false)}
+          onOpenSettings={() => setMobileSettingsOpen(true)}
+          hidden={
+            phase === 'TITLE_LOCKED' ||
+            phase === 'DIALOGUE_LOCK' ||
+            phase === 'SHOP_PHASE' ||
+            phase === 'STAGE_SETTLE' ||
+            Boolean(previewCells)
+          }
         />
       )}
 
