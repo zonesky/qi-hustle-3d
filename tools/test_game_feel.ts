@@ -17,7 +17,6 @@
  */
 
 import assert from 'node:assert/strict';
-import * as THREE from 'three';
 import {
   AudioManager,
   resolveStageBgm,
@@ -45,21 +44,10 @@ import {
 } from '../src/scene/diorama/gameFeel';
 import {
   computeComboHeatState,
-  type CellVisualState,
-  type CustomerVisualState,
   type DragMagnetPreview,
   type JuiceFlyEvent,
   type OrderDeliveryFlightEvent,
 } from '../src/scene/diorama/types';
-import {
-  DioramaVfxManager,
-  computeBoardBorderGlowModulation,
-} from '../src/scene/diorama/vfxAndAnimation';
-import {
-  evaluateQuadraticBezier2D,
-  formatJuicePopupLabel,
-  resolveHudTargetCoords,
-} from '../src/ui/world/JuiceFlyOverlay';
 
 function testOverlappingHitStops(): void {
   const hs = new HitStopController();
@@ -323,109 +311,6 @@ function testMagnetHoverActivationAndReset(): void {
   assert.equal(handoff.clearedCellKey, '1,2');
   assert.deepEqual(handoff.coord, { row: 1, col: 2 });
   assert.equal(ctrl.isActive(), false);
-
-  // Verify 3D DioramaVfxManager magnet tilt + clean reset + merge pop handoff
-  const effectsGroup = new THREE.Group();
-  const vfx = new DioramaVfxManager(effectsGroup, false);
-  const cellGroup = new THREE.Group();
-  const itemGroup = new THREE.Group();
-  const dummyGeo = new THREE.PlaneGeometry(0.5, 0.5);
-  const dummyMat = new THREE.MeshBasicMaterial();
-  const vis: CellVisualState = {
-    cellGroup,
-    slotMesh: new THREE.Mesh(dummyGeo, dummyMat),
-    terrainOverlay: null,
-    itemGroup,
-    obstacleGroup: null,
-    iceWarningRing: null,
-    highlightPad: new THREE.Mesh(dummyGeo, dummyMat),
-    highlightRing: new THREE.Mesh(dummyGeo, dummyMat),
-    bouncePhase: 0,
-    iceCountdown: null,
-    iceSpreadGrowPhase: 0,
-    itemSignature: 'tea_1',
-    obstacleSignature: 'NONE',
-    terrainSignature: 'NORMAL:0',
-    worldPos: new THREE.Vector3(targetWorld.x, targetWorld.y, targetWorld.z),
-  };
-  const cellVisuals = new Map<string, CellVisualState>([['1,2', vis]]);
-
-  vfx.updateFrame({
-    dt: 0.05,
-    elapsed: 0.5,
-    isFeverActive: false,
-    lanternGroups: [],
-    lanternLight: null,
-    boboGroup: null,
-    customerMeshes: new Map(),
-    recycleLidPivot: null,
-    recycleGlowRing: null,
-    isDraggingOverRecycle: false,
-    dustPoints: null,
-    cellVisuals,
-    isDraggingCell: true,
-    hoveredCell: { row: 1, col: 2 },
-    getDragTargetKind: () => 'merge',
-    boboBaseY: 0,
-    dragMagnetPreview: previewA,
-    dragPointerWorld: nearPointer,
-  });
-  assert.ok(Math.abs(itemGroup.rotation.z) > 0.001, 'Magnet hover must tilt standee toward pointer');
-  assert.ok(itemGroup.scale.x > 1.0 && itemGroup.scale.x <= 1.071);
-
-  // Handoff into merge pop bounce clears tilt immediately
-  vis.bouncePhase = 1.0;
-  vfx.updateFrame({
-    dt: 0.02,
-    elapsed: 0.52,
-    isFeverActive: false,
-    lanternGroups: [],
-    lanternLight: null,
-    boboGroup: null,
-    customerMeshes: new Map(),
-    recycleLidPivot: null,
-    recycleGlowRing: null,
-    isDraggingOverRecycle: false,
-    dustPoints: null,
-    cellVisuals,
-    isDraggingCell: false,
-    hoveredCell: null,
-    getDragTargetKind: () => 'none',
-    boboBaseY: 0,
-  });
-  assert.equal(itemGroup.rotation.x, 0, 'Merge pop handoff must zero magnet tiltX');
-  assert.equal(itemGroup.rotation.z, 0, 'Merge pop handoff must zero magnet tiltZ');
-
-  // Hover leave / cancel guarantees exact rest transform (zero stuck-tilted standees)
-  vis.bouncePhase = 0;
-  itemGroup.rotation.set(0.09, 0, -0.11);
-  vfx.updateFrame({
-    dt: 0.016,
-    elapsed: 0.6,
-    isFeverActive: false,
-    lanternGroups: [],
-    lanternLight: null,
-    boboGroup: null,
-    customerMeshes: new Map(),
-    recycleLidPivot: null,
-    recycleGlowRing: null,
-    isDraggingOverRecycle: false,
-    dustPoints: null,
-    cellVisuals,
-    isDraggingCell: false,
-    hoveredCell: null,
-    getDragTargetKind: () => 'none',
-    boboBaseY: 0,
-  });
-  assert.equal(itemGroup.rotation.x, 0);
-  assert.equal(itemGroup.rotation.z, 0);
-  assert.equal(itemGroup.scale.x, 1);
-  assert.equal(itemGroup.scale.y, 1);
-  assert.equal(itemGroup.position.y, 0.025);
-
-  vfx.dispose();
-  dummyGeo.dispose();
-  dummyMat.dispose();
 }
 
 function testParabolicDeliveryFlightAndCleanup(): void {
@@ -483,125 +368,6 @@ function testParabolicDeliveryFlightAndCleanup(): void {
   assert.equal(stepEnd.landed.length, 1);
   assert.equal(stepEnd.landed[0].id, 'flight-test-1');
   assert.equal(queue.getActiveCount(), 0, 'Completed flight must be removed from queue');
-
-  // End-to-end DioramaVfxManager delivery flight -> landing -> customer bounce + JuiceFlyEvent + cleanup
-  const effectsGroup = new THREE.Group();
-  const emittedJuice: JuiceFlyEvent[] = [];
-  const vfx = new DioramaVfxManager(effectsGroup, false, undefined, {
-    onJuiceFlyEvent: (ev) => emittedJuice.push(ev),
-    projectToScreen: () => ({ x: 512, y: 224, visible: true }),
-  });
-
-  const custGroup = new THREE.Group();
-  const bodyGroup = new THREE.Group();
-  custGroup.add(bodyGroup);
-  const customerMeshes = new Map<string, CustomerVisualState>([
-    [
-      'order-1',
-      {
-        group: custGroup,
-        bodyGroup,
-        anchorWorld: new THREE.Vector3(0.34, 1.38, -2.92),
-        ready: true,
-        order: {
-          id: 'order-1',
-          customerId: 'cust_dandan',
-          customerName: '旦旦',
-          requirements: [],
-          rewardChips: 130,
-          rewardGold: 15,
-          isRush: false,
-          patienceLeft: 5,
-          maxPatience: 5,
-        } as unknown as CustomerVisualState['order'],
-      },
-    ],
-  ]);
-
-  vfx.launchOrderDeliveryFlight(flightEvent, {
-    rewardAmount: 130,
-    rewardKind: 'spirit_stone',
-    bonusGold: 15,
-    comboHeat: computeComboHeatState(3, false),
-    artifactLabel: '法寶 ×1.5!',
-  });
-  assert.equal(vfx.getActiveDeliveryFlightCount(), 1);
-
-  // Mid-flight step
-  vfx.updateFrame({
-    dt: 0.2,
-    elapsed: 0.2,
-    isFeverActive: false,
-    lanternGroups: [],
-    lanternLight: null,
-    boboGroup: null,
-    customerMeshes,
-    recycleLidPivot: null,
-    recycleGlowRing: null,
-    isDraggingOverRecycle: false,
-    dustPoints: null,
-    cellVisuals: new Map(),
-    isDraggingCell: false,
-    hoveredCell: null,
-    getDragTargetKind: () => 'none',
-    boboBaseY: 0,
-  });
-  assert.equal(vfx.getActiveDeliveryFlightCount(), 1);
-  assert.equal(emittedJuice.length, 0);
-
-  // Landing step
-  vfx.updateFrame({
-    dt: 0.3,
-    elapsed: 0.5,
-    isFeverActive: false,
-    lanternGroups: [],
-    lanternLight: null,
-    boboGroup: null,
-    customerMeshes,
-    recycleLidPivot: null,
-    recycleGlowRing: null,
-    isDraggingOverRecycle: false,
-    dustPoints: null,
-    cellVisuals: new Map(),
-    isDraggingCell: false,
-    hoveredCell: null,
-    getDragTargetKind: () => 'none',
-    boboBaseY: 0,
-  });
-  assert.equal(vfx.getActiveDeliveryFlightCount(), 0, '3D cup flight must clean up on landing');
-  assert.equal(emittedJuice.length, 4, 'Landing should emit spirit_stone, bonus coin, combo, and artifact_boost');
-  assert.equal(emittedJuice[0].kind, 'spirit_stone');
-  assert.equal(emittedJuice[0].screenX, 512);
-  assert.equal(emittedJuice[0].screenY, 224);
-  assert.equal(emittedJuice[0].amount, 130);
-  assert.equal(emittedJuice[1].kind, 'coin');
-  assert.equal(emittedJuice[2].kind, 'combo');
-  assert.equal(emittedJuice[3].kind, 'artifact_boost');
-
-  // Next frame exercises customer joyful bounce
-  vfx.updateFrame({
-    dt: 0.08,
-    elapsed: 0.58,
-    isFeverActive: false,
-    lanternGroups: [],
-    lanternLight: null,
-    boboGroup: null,
-    customerMeshes,
-    recycleLidPivot: null,
-    recycleGlowRing: null,
-    isDraggingOverRecycle: false,
-    dustPoints: null,
-    cellVisuals: new Map(),
-    isDraggingCell: false,
-    hoveredCell: null,
-    getDragTargetKind: () => 'none',
-    boboBaseY: 0,
-  });
-  assert.ok(bodyGroup.position.y > 0, 'Customer standee must perform joyful bounce on delivery landing');
-
-  // Dispose removes all remaining VFX children cleanly
-  vfx.dispose();
-  assert.equal(effectsGroup.children.length, 0, 'VFX dispose must leave zero leaked Three.js children');
 }
 
 function testComboHeatEscalationAndJuiceQueue(): void {
@@ -699,35 +465,6 @@ function testComboHeatEscalationAndJuiceQueue(): void {
     });
   }
   assert.equal(jQueue.getActiveCount(), 4, 'Queue must stay strictly bounded to maxConcurrent');
-
-  // Overlay pure helpers (Bezier & label formatting)
-  const bezMid = evaluateQuadraticBezier2D(
-    { x: 0, y: 100 },
-    { x: 50, y: 0 },
-    { x: 100, y: 100 },
-    0.5
-  );
-  assert.deepEqual(bezMid, { x: 50, y: 50 });
-  assert.equal(
-    formatJuicePopupLabel({ id: 'a', kind: 'spirit_stone', screenX: 0, screenY: 0, amount: 130, createdAt: 0 }),
-    '+130 💎'
-  );
-  assert.equal(
-    formatJuicePopupLabel({ id: 'b', kind: 'combo', screenX: 0, screenY: 0, amount: 3, createdAt: 0 }),
-    '3x 連擊！'
-  );
-  assert.deepEqual(
-    resolveHudTargetCoords({
-      id: 'c',
-      kind: 'coin',
-      screenX: 10,
-      screenY: 10,
-      targetScreenX: 120,
-      targetScreenY: 32,
-      createdAt: 0,
-    }),
-    { x: 120, y: 32 }
-  );
 }
 
 function testComboGlowFlashThrottlingAndReducedMotion(): void {
@@ -745,7 +482,7 @@ function testComboGlowFlashThrottlingAndReducedMotion(): void {
 
   // Rapid combo tier-up pulses inside 1.0s window MUST be throttled after 3 flashes (WCAG 2.3.1)
   const feverHeat = computeComboHeatState(5, true);
-  const p1 = computeBoardBorderGlowModulation({
+  const p1 = evaluateBoardBorderGlow({
     comboHeat: feverHeat,
     elapsedSec: 1.0,
     reducedMotion: false,
@@ -753,7 +490,7 @@ function testComboGlowFlashThrottlingAndReducedMotion(): void {
     nowSec: 1.0,
     pulseRequested: true,
   });
-  const p2 = computeBoardBorderGlowModulation({
+  const p2 = evaluateBoardBorderGlow({
     comboHeat: feverHeat,
     elapsedSec: 1.1,
     reducedMotion: false,
@@ -761,7 +498,7 @@ function testComboGlowFlashThrottlingAndReducedMotion(): void {
     nowSec: 1.1,
     pulseRequested: true,
   });
-  const p3 = computeBoardBorderGlowModulation({
+  const p3 = evaluateBoardBorderGlow({
     comboHeat: feverHeat,
     elapsedSec: 1.2,
     reducedMotion: false,
@@ -769,7 +506,7 @@ function testComboGlowFlashThrottlingAndReducedMotion(): void {
     nowSec: 1.2,
     pulseRequested: true,
   });
-  const p4 = computeBoardBorderGlowModulation({
+  const p4 = evaluateBoardBorderGlow({
     comboHeat: feverHeat,
     elapsedSec: 1.3,
     reducedMotion: false,
@@ -784,7 +521,7 @@ function testComboGlowFlashThrottlingAndReducedMotion(): void {
   assert.ok(p4.opacity <= 0.62);
 
   // reducedMotion clamps board glow opacity & removes breathing oscillation completely
-  const rmA = computeBoardBorderGlowModulation({
+  const rmA = evaluateBoardBorderGlow({
     comboHeat: feverHeat,
     elapsedSec: 2.0,
     reducedMotion: true,
@@ -792,7 +529,7 @@ function testComboGlowFlashThrottlingAndReducedMotion(): void {
     nowSec: 2.0,
     pulseRequested: true,
   });
-  const rmB = computeBoardBorderGlowModulation({
+  const rmB = evaluateBoardBorderGlow({
     comboHeat: feverHeat,
     elapsedSec: 2.45,
     reducedMotion: true,

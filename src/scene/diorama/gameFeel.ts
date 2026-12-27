@@ -1,10 +1,10 @@
 import { FEEDBACK_TIERS, type FeedbackTier } from '../../data/uiTokens';
-import type { GridCoord } from '../../types/board';
 import {
   COMBO_HEAT_GLOW_HEX,
   computeComboHeatState,
   type ComboHeatState,
   type DragMagnetPreview,
+  type GridCoord,
   type JuiceFlyEvent,
   type OrderDeliveryFlightEvent,
   type WorldPoint3D,

@@ -109,21 +109,22 @@ if [[ "$RUN_TESTS" -eq 1 ]]; then
 
   echo ""
   echo "============================================================"
-  echo "🧪 Step 2/4: 無頭引擎、Store、扭蛋劇場與資源完整性單元測試"
+  echo "🧪 Step 2/4: V2 無頭引擎、扭蛋劇場、GLB 與資源完整性單元測試"
   echo "============================================================"
   npm run test:unit
 
   echo ""
   echo "============================================================"
-  echo "🧪 Step 3/4: Playwright 桌面與手機端視覺／功能測試"
+  echo "🧪 Step 3/4: 時裝縮圖與 P2 低模 GLB 資產預算檢查"
   echo "============================================================"
-  npx tsx tools/verify_3d_visual.ts
+  npm run assets:thumbs:check
+  npm run audit:glb
 
   echo ""
   echo "============================================================"
-  echo "🧪 Step 4/4: Phase 4 綜合驗收（5斷點 / ModalStack Escape / GPU洩漏 / 零404）"
+  echo "🧪 Step 4/4: Playwright V2 主線（桌機 / 手機直屏 / 手機橫屏）自動化驗收"
   echo "============================================================"
-  npx tsx tools/test_phase4_gate.ts
+  npx tsx tools/test_v2_3d_gate1b.ts
   echo "✅ 所有自動化測試皆通過！"
   echo ""
 
@@ -138,7 +139,7 @@ echo "============================================================"
 echo "  🖥️  Desktop Local : http://localhost:${PORT}/"
 if [[ -n "$LAN_IP" ]]; then
   echo "  📱 Mobile LAN    : http://${LAN_IP}:${PORT}/"
-  echo "  🔧 Mobile Debug  : http://${LAN_IP}:${PORT}/?debug=1&jump=day_1"
+  echo "  🔧 Mobile Boss   : http://${LAN_IP}:${PORT}/?stage=stage_2_boss_corruption&captain=danny"
 else
   echo "  📱 Mobile LAN    : (無法自動偵測區網 IP，請執行 ipconfig 查詢)"
 fi

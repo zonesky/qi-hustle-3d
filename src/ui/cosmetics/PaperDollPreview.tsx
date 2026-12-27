@@ -13,7 +13,7 @@ import {
   type PaperDollTransformOverrides,
   computePaperDollLayerMetrics,
   resolveEffectiveRigAnchor,
-} from '../debug/paperDollDiagnostics';
+} from './paperDollDiagnostics';
 
 export type PaperDollBackdropMode = 'wood' | 'checker' | 'dark' | 'light';
 

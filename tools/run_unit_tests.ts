@@ -3,7 +3,7 @@
  *
  * Runs:
  *  1. Asset manifest & cosmetics file-existence integrity check (guards against 404/broken images)
- *  2. All 11 headless engine, store, and gacha theater test suites in isolated tsx child processes
+ *  2. All active V2 engine, game-feel, paper-doll, gacha theater, and GLB loader suites in isolated tsx child processes
  *
  * Usage:
  *   npm run test:unit
@@ -30,20 +30,10 @@ interface TestSuite {
 }
 
 const SUITES: TestSuite[] = [
-  { name: '營業執照 Phase 1 單元與場景測試', script: 'tools/test_licenses.ts' },
-  { name: '冰塊倒數與擴散 v2 測試', script: 'tools/test_ice.ts' },
-  { name: 'bounty 槽小託付與交單預覽測試', script: 'tools/test_bounty_errands.ts' },
-  { name: '難度分檔與月制賽季框架測試', script: 'tools/test_season_brackets.ts' },
-  { name: '營業執照 Phase 2 測試', script: 'tools/test_license_phase2.ts' },
-  { name: '扭蛋造型收集與紙娃娃衣櫃測試', script: 'tools/test_gacha.ts' },
-  { name: '紙娃娃與全衣櫃除錯檢視台測試', script: 'tools/test_paperdoll_debug.ts' },
+  { name: 'V2 核心無頭引擎確定性單元測試', script: 'tools/test_engine_v2.ts' },
+  { name: '紙娃娃與全衣櫃多層合成診斷測試', script: 'tools/test_paperdoll_debug.ts' },
   { name: '扭蛋劇場時間軸與演出導演測試', script: 'tools/test_gacha_theater.ts' },
-  { name: '競速對戰單元與 10,000 場模擬測試', script: 'tools/test_race.ts' },
-  { name: '排行榜分檔分榜與月結算測試', script: 'tools/test_leaderboard.ts' },
-  { name: '週末特別玩法與活動復刻測試', script: 'tools/test_weekend.ts' },
-  { name: '月制劇情章節資料驗證與觸發測試', script: 'tools/test_narrative.ts' },
   { name: '手感 Hit-Stop、震動、無障礙與音效語音系統測試', script: 'tools/test_game_feel.ts' },
-  { name: '每日街坊顧客池與立牌語音映射測試', script: 'tools/test_orders_customers.ts' },
   { name: 'P2 低模 GLB 載入管線、材質校準與零洩漏測試', script: 'tools/test_glb_loader.ts' },
 ];
 

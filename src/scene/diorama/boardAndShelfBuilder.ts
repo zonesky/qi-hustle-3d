@@ -1,7 +1,5 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { STARTERS_BY_ID } from '../../data';
-import type { BoardCell, StarterId } from '../../types/board';
 import type { DisposalRegistry } from '../core/disposalRegistry';
 import {
   clearAndDisposeGroup,
@@ -15,7 +13,8 @@ import {
   BOARD_Z_OFFSET,
   CELL_SIZE,
   CELL_STEP,
-  getStarterTrayColors,
+  getBoardTrayColors,
+  type BoardTrayThemeId,
   type CellVisualState,
   type JokerSlotVisualState,
 } from './types';
@@ -57,55 +56,14 @@ function bindOpacityToVisibility(
   });
 }
 
-export function positionSideProps(params: {
-  cols: number;
-  rows: number;
-  isPortraitLayout: boolean;
-  viewportWidth: number;
-  currentBoard?: BoardCell[][];
-  recycleBinGroup: THREE.Group;
-  recycleBinWorldPos: THREE.Vector3;
-}): void {
-  const {
-    cols,
-    rows,
-    isPortraitLayout,
-    viewportWidth,
-    currentBoard,
-    recycleBinGroup,
-    recycleBinWorldPos,
-  } = params;
-  const halfW = (cols * CELL_STEP) / 2;
-  const halfH = (rows * CELL_STEP) / 2;
-  const bottomRightVoid = currentBoard?.[rows - 1]?.[cols - 1]?.terrain === 'VOID';
-
-  // Fixed anchor: recycle bin is outside bottom-right on desktop (>=16px gap from board frame);
-  // slides to mid-right on very narrow tablet (<960px) if needed; tucks into bottom-right VOID on mobile portrait.
-  if (isPortraitLayout) {
-    if (bottomRightVoid) {
-      recycleBinWorldPos.set(halfW - 0.34, 0.0, BOARD_Z_OFFSET + halfH - 0.40);
-    } else {
-      recycleBinWorldPos.set(halfW - 0.34, 0.0, BOARD_Z_OFFSET + halfH + 0.44);
-    }
-    recycleBinGroup.scale.setScalar(0.78);
-  } else if (viewportWidth < 960) {
-    recycleBinWorldPos.set(halfW + 0.90, 0.0, BOARD_Z_OFFSET + 0.35);
-    recycleBinGroup.scale.setScalar(0.82);
-  } else {
-    recycleBinWorldPos.set(halfW + 0.92, 0.0, BOARD_Z_OFFSET + halfH - 0.48);
-    recycleBinGroup.scale.setScalar(0.90);
-  }
-  recycleBinGroup.position.copy(recycleBinWorldPos);
-}
-
 export function rebuildBoardFrame(params: {
   boardFrameGroup: THREE.Group;
   boardGroup: THREE.Group;
   cellVisuals: Map<string, CellVisualState>;
   rows: number;
   cols: number;
-  starterId: StarterId;
-  currentBoard: BoardCell[][];
+  themeId?: BoardTrayThemeId;
+  voidMask?: boolean[][];
   disposals?: DisposalRegistry;
 }): void {
   const {
@@ -114,15 +72,15 @@ export function rebuildBoardFrame(params: {
     cellVisuals,
     rows,
     cols,
-    starterId,
-    currentBoard,
+    themeId = 'classic_hinoki',
+    voidMask,
   } = params;
 
   clearAndDisposeGroup(boardFrameGroup);
   cellVisuals.clear();
   clearAndDisposeGroup(boardGroup);
 
-  const colors = getStarterTrayColors(starterId);
+  const colors = getBoardTrayColors(themeId);
 
   const frameMat = new THREE.MeshStandardMaterial({
     color: colors.frame,
@@ -153,8 +111,8 @@ export function rebuildBoardFrame(params: {
   });
   applyMiniatureCraftShader(slotVisualMat);
 
-  // Starter skin cell texture
-  const skinKey = STARTERS_BY_ID[starterId]?.boardSkinId ?? 'skin_boba_king';
+  // Board tray cell texture
+  const skinKey = colors.skinKey;
   const cellSkinKey = `${skinKey}_cell`;
 
   const startX = -((cols - 1) * CELL_STEP) / 2;
@@ -187,11 +145,11 @@ export function rebuildBoardFrame(params: {
 
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      const cell = currentBoard[r]?.[c];
+      const isVoid = Boolean(voidMask?.[r]?.[c]);
       const x = startX + c * CELL_STEP;
       const z = startZ + r * CELL_STEP;
 
-      if (!cell || cell.terrain === 'VOID') {
+      if (isVoid) {
         // Crisp VOID cutout: tabletop shows through cleanly (no corner ornaments)
         continue;
       }
@@ -328,7 +286,7 @@ export function rebuildBoardFrame(params: {
       tex.wrapT = THREE.RepeatWrapping;
       tex.repeat.set(1.5, 1.5);
       frameMat.map = tex;
-      if (starterId === 'starter_boba_king') {
+      if (themeId === 'classic_hinoki') {
         frameMat.color.setHex(0xfff5e6);
       } else {
         frameMat.color.setHex(colors.frame).lerp(new THREE.Color(0xffffff), 0.35);
@@ -402,18 +360,24 @@ export function rebuildJokerShelf(params: {
   jokerShelfGroup: THREE.Group;
   maxJokerSlots: number;
   rows: number;
-  starterId: StarterId;
+  themeId?: BoardTrayThemeId;
+  slotCount?: number;
   disposals?: DisposalRegistry;
 }): JokerSlotVisualState[] {
-  const { jokerShelfGroup, maxJokerSlots, rows, starterId } = params;
+  const {
+    jokerShelfGroup,
+    maxJokerSlots,
+    rows,
+    themeId = 'classic_hinoki',
+    slotCount = 5,
+  } = params;
   clearAndDisposeGroup(jokerShelfGroup);
   const jokerSlotVisuals: JokerSlotVisualState[] = [];
 
   // Fixed anchor: 3D recessed wooden Joker rack mounted directly along the upper edge of the merge board (gap <= 10px)
-  const colors = getStarterTrayColors(starterId);
+  const colors = getBoardTrayColors(themeId);
   const boardTopZ = BOARD_Z_OFFSET - (rows * CELL_STEP) / 2;
   const shelfZ = boardTopZ - 0.48;
-  const slotCount = 5;
   const slotStep = 0.88;
   const slotW = 0.74;
   const slotD = 0.58;

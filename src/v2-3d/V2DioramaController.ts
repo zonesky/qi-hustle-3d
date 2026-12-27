@@ -8,7 +8,6 @@ import type {
   TurnResolution,
 } from '../engine-v2';
 import { doesCupMatchUnfinishedOrder } from '../engine-v2';
-import type { BoardCell as LegacyBoardCell } from '../types/board';
 import { getAssetEntry } from '../data';
 import { audioManager } from '../audio';
 import {
@@ -92,22 +91,9 @@ export interface V2DioramaCallbacks {
   onWebGLFailed?: () => void;
 }
 
-function buildSyntheticLegacyBoard(rows: number, cols: number): LegacyBoardCell[][] {
-  return Array.from({ length: rows }, (_, row) =>
-    Array.from({ length: cols }, (_, col) => ({
-      row,
-      col,
-      itemId: null,
-      obstacle: 'NONE' as const,
-      terrain: 'NORMAL' as const,
-      isLocked: false,
-    })),
-  );
-}
-
 /**
- * Gate 1B 獨立薄 3D 控制器（零修改舊 DioramaGameController.ts）：
- * 組合既有微縮茶舖舞台、燈光、PostFX 與檜木棋盤框，並以 boardRootGroup 統一承載 s = 5/N 縮放。
+ * V2 主線 3D 控制器：
+ * 組合微縮茶舖舞台、燈光、PostFX 與檜木棋盤框，並以 boardRootGroup 統一承載 s = 5/N 縮放。
  */
 export class V2DioramaController {
   private container: HTMLElement;
@@ -366,8 +352,7 @@ export class V2DioramaController {
       cellVisuals: this.cellVisuals,
       rows,
       cols,
-      starterId: 'starter_boba_king',
-      currentBoard: buildSyntheticLegacyBoard(rows, cols),
+      themeId: 'classic_hinoki',
       disposals: this.disposals,
     });
 
