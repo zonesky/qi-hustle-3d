@@ -6,6 +6,7 @@ import {
   COSMETIC_ITEMS_BY_ID,
   COSMETIC_SLOT_LABELS,
   COSMETIC_SLOT_ORDER,
+  STANDEE_COMBO_ASSETS,
   getCosmeticThumbPath,
 } from '../../data/gacha';
 import { useGameStore } from '../../store/useGameStore';
@@ -424,6 +425,13 @@ function PaperDollDebugModalContent() {
           });
         }
       }
+    }
+    for (const [comboKey, comboPath] of Object.entries(STANDEE_COMBO_ASSETS)) {
+      targets.push({
+        key: `combo:${comboKey}`,
+        label: `組合立牌（${comboKey}）`,
+        src: comboPath,
+      });
     }
 
     const results: TextureProbeResult[] = await Promise.all(
