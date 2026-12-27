@@ -253,8 +253,14 @@ function GachaDressingModalContent() {
     [currentCharEquipped, currentCharTryOn, hasActiveTryOn]
   );
   const slotItems = useMemo(
-    () => COSMETIC_ITEMS.filter((item) => item.slot === wardrobeSlot),
-    [wardrobeSlot]
+    () =>
+      COSMETIC_ITEMS.filter(
+        (item) =>
+          item.slot === wardrobeSlot &&
+          (item.compatibility === 'universal' ||
+            item.compatibility.exclusiveCharacterIds.includes(wardrobeCharId))
+      ),
+    [wardrobeSlot, wardrobeCharId]
   );
   const codexItems = useMemo(
     () =>
@@ -723,23 +729,17 @@ function GachaDressingModalContent() {
                     const outfitItem = previewCharEquipped.outfit
                       ? COSMETIC_ITEMS_BY_ID[previewCharEquipped.outfit]
                       : undefined;
-                    const exprItem = previewCharEquipped.expression
-                      ? COSMETIC_ITEMS_BY_ID[previewCharEquipped.expression]
-                      : undefined;
                     const hgItem = previewCharEquipped.headgear
                       ? COSMETIC_ITEMS_BY_ID[previewCharEquipped.headgear]
                       : undefined;
                     const hasVariantPriorityShadow =
-                      (outfitItem?.renderMode === 'character_variant' &&
-                        Boolean(outfitItem.perCharacterAssets?.[wardrobeCharId]) &&
-                        (exprItem?.renderMode === 'character_variant' ||
-                          hgItem?.renderMode === 'character_variant')) ||
-                      (hgItem?.renderMode === 'character_variant' &&
-                        Boolean(hgItem.perCharacterAssets?.[wardrobeCharId]) &&
-                        exprItem?.renderMode === 'character_variant');
+                      outfitItem?.renderMode === 'character_variant' &&
+                      Boolean(outfitItem.perCharacterAssets?.[wardrobeCharId]) &&
+                      hgItem?.renderMode === 'character_variant' &&
+                      Boolean(hgItem.perCharacterAssets?.[wardrobeCharId]);
                     return hasVariantPriorityShadow ? (
                       <p className="max-w-[208px] rounded-lg border border-[#C89B6E]/60 bg-[#FFF8EE] px-2 py-1 text-center text-xs font-bold leading-snug text-[#8C5E35]">
-                        整套立牌優先顯示，卸下服裝／假髮即可套用其他立牌表情
+                        整套服裝立牌優先顯示，卸下服裝即可顯示假髮整身立牌
                       </p>
                     ) : null;
                   })()}

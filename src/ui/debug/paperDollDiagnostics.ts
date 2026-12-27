@@ -65,6 +65,8 @@ export interface PaperDollTransformOverrides {
 export interface PaperDollLayerMetrics {
   slot: CosmeticSlot;
   item: CosmeticItem;
+  /** Resolved image URL (uses perCharacterAssets[charId] when available, else item.assetPath) */
+  resolvedAssetPath: string;
   baseAnchor: AnchorTransform;
   effectiveAnchor: { x: number; y: number; scale: number; rotation: number };
   anchorOffset: { x: number; y: number };
@@ -235,7 +237,9 @@ export function computePaperDollLayerMetrics(
     const itemTf = resolveEffectiveItemTransform(item, overrides);
     const followsRider = slot !== 'mount' && slot !== 'pet_follower';
     const riderScale = followsRider ? riderTransform.scale : 1.0;
-    const totalScale = effectiveAnchor.scale * itemTf.physicalScale * riderScale;
+    const totalScale = item.fullCanvas
+      ? itemTf.physicalScale * riderScale
+      : effectiveAnchor.scale * itemTf.physicalScale * riderScale;
     const zIndex = itemTf.renderBehind ? 2 : PAPER_DOLL_SLOT_Z[slot];
 
     const isVariantItem = item.renderMode === 'character_variant';
@@ -251,12 +255,13 @@ export function computePaperDollLayerMetrics(
       !variantFailed;
 
     const skipOverlayRender = isVariantItem;
+    const resolvedAssetPath = item.perCharacterAssets?.[charId] ?? item.assetPath;
 
     const rawEffX = item.fullCanvas
-      ? effectiveAnchor.x
+      ? 128 + itemTf.anchorOffsetX
       : effectiveAnchor.x + itemTf.anchorOffsetX;
     const rawEffY = item.fullCanvas
-      ? effectiveAnchor.y
+      ? 128 + itemTf.anchorOffsetY
       : effectiveAnchor.y + itemTf.anchorOffsetY;
 
     const effX = followsRider
@@ -291,6 +296,7 @@ export function computePaperDollLayerMetrics(
     layers.push({
       slot,
       item,
+      resolvedAssetPath,
       baseAnchor,
       effectiveAnchor,
       anchorOffset: { x: itemTf.anchorOffsetX, y: itemTf.anchorOffsetY },
@@ -473,23 +479,24 @@ export function auditAllPaperDollCombinations(
       issues.push(...singleIssues);
     }
 
-    // 2. Variant pair conflict check (compatible outfit variant × compatible expression variant)
+    // 2. Variant pair conflict check (compatible outfit variant × compatible headgear variant)
     const outfitVariants = COSMETIC_ITEMS.filter(
       (i) =>
         i.slot === 'outfit' &&
         i.renderMode === 'character_variant' &&
         isCosmeticCompatibleWithChar(i, charId)
     );
-    const exprVariants = COSMETIC_ITEMS.filter(
+    const otherVariants = COSMETIC_ITEMS.filter(
       (i) =>
-        i.slot === 'expression' &&
+        i.slot !== 'outfit' &&
         i.renderMode === 'character_variant' &&
         isCosmeticCompatibleWithChar(i, charId)
     );
-    if (outfitVariants.length > 0 && exprVariants.length > 0) {
+    if (outfitVariants.length > 0 && otherVariants.length > 0) {
+      const second = otherVariants[0];
       const sampleIssues = auditPaperDollLoadout(
         charId,
-        { outfit: outfitVariants[0].id, expression: exprVariants[0].id },
+        { outfit: outfitVariants[0].id, [second.slot]: second.id },
         overrides
       ).filter((iss) => iss.code === 'VARIANT_CONFLICT');
       issues.push(...sampleIssues);

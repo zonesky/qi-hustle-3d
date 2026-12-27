@@ -126,20 +126,30 @@ const MobileBoboCounterPortrait = memo(function MobileBoboCounterPortrait({
         />
         {layers.map((layer) => {
           if (layer.skipOverlayRender) return null;
-          const { slot, item, effectiveAnchor, attachPoint, leftPct, topPct, sizePct, zIndex } =
-            layer;
+          const {
+            slot,
+            item,
+            resolvedAssetPath,
+            effectiveAnchor,
+            attachPoint,
+            leftPct,
+            topPct,
+            sizePct,
+            zIndex,
+          } = layer;
+          const rot = item.fullCanvas ? 0 : effectiveAnchor.rotation;
           const imgStyle: React.CSSProperties = {
             left: `${leftPct}%`,
             top: `${topPct}%`,
             width: `${sizePct}%`,
             height: `${sizePct}%`,
             zIndex,
-            transform: `translate(-${attachPoint.x * 100}%, -${attachPoint.y * 100}%) rotate(${effectiveAnchor.rotation}deg)`,
+            transform: `translate(-${attachPoint.x * 100}%, -${attachPoint.y * 100}%) rotate(${rot}deg)`,
           };
           return (
             <div key={`${slot}-${item.id}`} className="contents">
               <img
-                src={item.assetPath}
+                src={resolvedAssetPath}
                 alt={item.name}
                 decoding="async"
                 draggable={false}
