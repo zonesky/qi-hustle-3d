@@ -281,8 +281,16 @@ export class V2DragController {
 
     if (!this.isDragging && dist >= threshold) {
       if (!this.pointerDownCell) return;
+      if (state.pendingDraftChoices !== null) {
+        this.host.onFeedbackHint?.('請先完成中段 3 選 1，再進行拖曳合併');
+        return;
+      }
       const cup = state.board.grid[this.pointerDownCell.row]?.[this.pointerDownCell.col];
       if (!cup) return;
+      if (cup.iceLayers > 0) {
+        this.host.onFeedbackHint?.('冰封杯不可拖曳合併，請用炸彈波及破冰');
+        return;
+      }
       if (cup.corruptionCountdown !== null) {
         this.host.onFeedbackHint?.('汙染／焦糊杯不可拖曳，請用 Lv.2+ 炸彈杯捲入清除');
         return;

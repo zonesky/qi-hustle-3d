@@ -151,16 +151,18 @@
   - **嚴禁（Phase 2B-1 Non-Goals）**：**零新增 3D 模型或貼圖資產**（全數複用 `src/data/assetsManifest.ts` 既有核准鍵值）；**不實作**抽獎券／碎片經濟、3D 扭蛋機與時裝衣櫃（切至 Phase 2B-2）；**不破壞**「盤內僅允許同類同階拖曳合併、空格零倍率、單擊鎖定預覽 === 實際 `BlastWave`、單回合總演出 `<= 3.5 秒`」既有核心鐵律。
 
 ### 7.1 乘區天花板護欄（三池分槽 ＋ 雙重軟上限）
-為徹底杜絕舊版 163.6 倍數值斷層，同時保留《Balatro》式「左加基數 × 右乘倍率」構築爽感，V2 主動引爆計分管線升級為嚴格三池架構：
+為徹底杜絕舊版 163.6 倍數值斷層，同時保留《Balatro》式「左加基數 × 右乘倍率」構築爽感，V2 主動引爆計分管線升級為嚴格三池架構（`captainEfficiency` 先行正規化 `rawCellScore`，確保 `BaseAdd` 對 5 位隊長完全等值）：
 
 ```text
-totalBlastScore = round((rawCellScore + BaseAdd) × BoardMult × BuildMult) + orderBonusScore
+normalizedRawScore = rawCellScore × captainEfficiency
+totalBlastScore = round((normalizedRawScore + BaseAdd) × BoardMult × effectiveBuildMult) + orderBonusScore
 ```
 
 1. **基礎加分池（`BaseAdd`）**：
-   - 收納左區加分法寶（單格加分／固定籌碼）、旦旦連環引爆每顆副彈基礎加分、丹尼副手技汙染加碼、以及中段 3 選 1 條件式基礎加分。
+   - `rawCellScore` 先乘以該隊長之 `captainEfficiency` 完成盤面面積正規化後，再疊加 `BaseAdd`，避免高效率小範圍隊長與低效率廣域隊長吃同一件加分法寶時產生失衡落差。
+   - 收納左區加分法寶（單格加分／固定籌碼）、旦旦連環引爆每顆副彈基礎加分、丹尼副手技汙染／保底加碼、以及中段 3 選 1 條件式基礎加分。
 2. **盤面操作乘區（`BoardMult`）**：
-   - `BoardMult = captainEfficiency × solidCoverageMult × fullSolidMult × chainMult`
+   - `BoardMult = solidCoverageMult × fullSolidMult × chainMult`（`captainEfficiency` 已前移至 `rawCellScore` 正規化階段，不於 `BoardMult` 重複計乘）。
    - 保留 `solidCoverageMult = 0.5 + 0.5 × (solidCount / totalFootprintCount)` 與一般滿格加權 `fullSolidMult = 1.25`（阿宏滿格強化為 `1.35`）。
    - **`chainMult` 邊際遞減與硬頂**：前 2 連各 `+0.35`（1 連 `1.35×`、2 連 `1.70×`），第 3 連起改為每連 `+0.15`，**硬封頂 `2.20×`**（可於 `stageConfig.ts` 熱調）。
 3. **構築乘區（`BuildMult`，右區倍率法寶 ＋ 中段 3 選 1 倍率 ＋ 副手增傷共用）**：
@@ -170,7 +172,9 @@ totalBlastScore = round((rawCellScore + BaseAdd) × BoardMult × BuildMult) + or
      - `rawBuildMult <= 2.50`：取原值；
      - `rawBuildMult > 2.50`：溢出部分折半（`2.50 + (rawBuildMult - 2.50) × 0.5`）；
      - **硬封頂 `3.50×`**（確保空裝基線 vs 頂配滿條件構築的總倍率差距嚴格鎖在 **`<= 3.5 倍`**）。
-4. **確定性預覽一致性**：`BlastScoreBreakdown` 明確回傳 `baseAddScore`、`rawBuildMult`、`effectiveBuildMult`、`softCapApplied` 與逐件法寶觸發明細，確保鎖定預覽分數與實際 `BlastWave` 結算 **100% 一致**。
+4. **3 格法寶木架自動左→右排序（`BaseAdd → BuildMult → ConditionalMult`）**：
+   - 不論玩家於 `V2LoadoutDrawer` 勾選順序為何，`normalizeEquippedJokers()` 一律自動依槽位類型由左至右排定為「**`BaseAdd`（加分）→ `BuildMult`（倍率）→ `ConditionalMult`（條件獨立乘）**」，確保 3D 法寶木架 `90ms` 左→右並行快閃順序與三池計分管線完全一致。
+5. **確定性預覽一致性**：`BlastScoreBreakdown` 明確回傳 `captainEfficiency`、`baseAddScore`、`rawBuildMult`、`effectiveBuildMult`、`softCapApplied` 與逐件法寶觸發明細，確保鎖定預覽分數與實際 `BlastWave` 結算 **100% 一致**。
 
 ### 7.2 5 位完整隊長陣容（幾何零重疊 ＋ 輕量不破防機制）
 全數 5 位主角依 `src/data/narrative/characters.json` 鎖定性別代名詞，3D 櫃台立牌複用既有資產（**阿宏直接使用既有 `char_ahong_base` 掛載立牌，零新增貼圖**），各隊長 `captainCellEfficiency` 透過 `tools/sim_engine_v2.ts` 校準維持全陣容 `±15%` 公平強度帶：

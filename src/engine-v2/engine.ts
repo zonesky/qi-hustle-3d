@@ -1,12 +1,16 @@
 /**
  * src/engine-v2/engine.ts
- * 無頭核心狀態機主入口：建局、嚴格同類同階合併、鎖定預覽、實體引爆結算、
+ * 無頭核心狀態機主入口：建局、嚴格同類同階合併、鎖定預覽、副手主動技、
+ * 實體引爆結算（三池＋12法寶＋碎冰＋浮空炮台＋Boss雙核破盾）、第2回合末三軸3選1、
  * Boss 汙染倒數與擴散、勝負差額摘要與 Debug 軟鎖構造輔助。
  */
 
-import { applyBlastClearToBoard, evaluateBlast } from './blast';
+import { executeAssistantSkill, resolveValidAssistantId } from './assistants';
+import { applyBlastClearToBoard, evaluateBlast, type BlastEvaluationContext } from './blast';
+import { applyMidStageDraftOption, drawMidStageDraftChoices } from './drafts';
 import { inBounds } from './footprints';
 import { resolveDropAndCascades } from './gravityCascade';
+import { DEFAULT_EQUIPPED_JOKERS, normalizeEquippedJokers } from './jokers';
 import { createPrng, nextInt, pickWeighted } from './prng';
 import {
   PLAYBACK_BUDGET_MS,
@@ -15,9 +19,11 @@ import {
   getActiveCupKinds,
 } from './stageConfig';
 import type {
+  AssistantId,
   BoardCell,
   BoardSizePreset,
   BoardState,
+  BossShieldState,
   CaptainId,
   Coord,
   CupEntity,
@@ -26,6 +32,8 @@ import type {
   DeficitSummary,
   EndOfTurnCorruptionEvent,
   FlavorCountPreset,
+  JokerId,
+  MidStageDraftChoice,
   OrderProgressState,
   PrngState,
   ScoreBreakdownStats,
@@ -40,6 +48,8 @@ import type {
 export interface CreateStageRunOptions {
   readonly stageId?: StageId;
   readonly captainId?: CaptainId;
+  readonly assistantId?: AssistantId;
+  readonly equippedJokers?: readonly JokerId[];
   readonly boardSize?: BoardSizePreset;
   readonly flavorCount?: FlavorCountPreset;
   readonly seed?: string;
@@ -63,7 +73,6 @@ function createInitialBoard(
 
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      // 開局避開立即形成 3 連的口味，保持盤面乾淨且具備充足配對可合
       const forbidden = new Set<CupKind>();
       const left1 = c >= 1 ? grid[r][c - 1] : null;
       const left2 = c >= 2 ? grid[r][c - 2] : null;
@@ -87,6 +96,7 @@ function createInitialBoard(
         kind: picked.item,
         tier: 1,
         corruptionCountdown: null,
+        iceLayers: 0,
       };
     }
   }
@@ -98,11 +108,61 @@ function createInitialBoard(
   };
 }
 
+function injectInitialIce(
+  board: BoardState,
+  prng: PrngState,
+  count: number,
+): { board: BoardState; prng: PrngState } {
+  if (count <= 0) return { board, prng };
+  const nextGrid = board.grid.map((row) => [...row]);
+  let curPrng = prng;
+
+  // 優先在中央內圈區域分散放冰（避開正中心格，讓起手排陣容易以連環重疊破冰）
+  const innerPool: Coord[] = [];
+  const outerPool: Coord[] = [];
+  const centerR = Math.floor(board.rows / 2);
+  const centerC = Math.floor(board.cols / 2);
+
+  for (let r = 0; r < board.rows; r++) {
+    for (let c = 0; c < board.cols; c++) {
+      const cup = nextGrid[r][c];
+      if (!cup || cup.iceLayers > 0) continue;
+      if (r === centerR && c === centerC) {
+        outerPool.push({ row: r, col: c });
+        continue;
+      }
+      if (r >= 1 && r <= board.rows - 2 && c >= 1 && c <= board.cols - 2) {
+        innerPool.push({ row: r, col: c });
+      } else {
+        outerPool.push({ row: r, col: c });
+      }
+    }
+  }
+
+  for (let i = 0; i < count; i++) {
+    const pool = innerPool.length > 0 ? innerPool : outerPool;
+    if (pool.length === 0) break;
+    const picked = nextInt(curPrng, 0, pool.length - 1);
+    curPrng = picked.nextPrng;
+    const coord = pool.splice(picked.value, 1)[0];
+    const oldCup = nextGrid[coord.row][coord.col]!;
+    nextGrid[coord.row][coord.col] = {
+      ...oldCup,
+      iceLayers: 2,
+    };
+  }
+
+  return {
+    board: { rows: board.rows, cols: board.cols, grid: nextGrid },
+    prng: curPrng,
+  };
+}
+
 export function hasAnyBombCup(board: BoardState): boolean {
   for (let r = 0; r < board.rows; r++) {
     for (let c = 0; c < board.cols; c++) {
       const cup = board.grid[r][c];
-      if (cup && cup.tier >= 2) return true;
+      if (cup && cup.tier >= 2 && cup.iceLayers === 0) return true;
     }
   }
   return false;
@@ -130,7 +190,7 @@ export function doesCupMatchUnfinishedOrder(
 
 /**
  * 驗證是否為合法免費拖曳合併：
- * 僅允許全盤同類且同階杯（tier < 4、非空格、非汙染），嚴禁拖進空格或異階／異類換位。
+ * 僅允許全盤同類且同階杯（tier < 4、非空格、非汙染、非冰殼），嚴禁拖進空格或異階／異類換位。
  */
 export function validateMerge(
   board: BoardState,
@@ -154,6 +214,9 @@ export function validateMerge(
   if (!dst) {
     return { ok: false, reason: '禁止拖進空格（僅限同類同階合併）' };
   }
+  if (src.iceLayers > 0 || dst.iceLayers > 0) {
+    return { ok: false, reason: '冰封杯不可拖曳合併，請用炸彈波及破冰' };
+  }
   if (src.corruptionCountdown !== null || dst.corruptionCountdown !== null) {
     return { ok: false, reason: '汙染／鎖盤杯不可拖曳合併，請用炸彈引爆清除' };
   }
@@ -174,7 +237,7 @@ export function hasAnyLegalMerge(board: BoardState): boolean {
   for (let r = 0; r < board.rows; r++) {
     for (let c = 0; c < board.cols; c++) {
       const cup = board.grid[r][c];
-      if (!cup || cup.tier >= 4 || cup.corruptionCountdown !== null) continue;
+      if (!cup || cup.tier >= 4 || cup.corruptionCountdown !== null || cup.iceLayers > 0) continue;
       const key = `${cup.kind}:${cup.tier}`;
       const next = (counts.get(key) ?? 0) + 1;
       if (next >= 2) return true;
@@ -200,7 +263,7 @@ function injectCorruptions(
     for (let r = 0; r < board.rows; r++) {
       for (let c = 0; c < board.cols; c++) {
         const cup = nextGrid[r][c];
-        if (!cup || cup.corruptionCountdown !== null) continue;
+        if (!cup || cup.corruptionCountdown !== null || cup.iceLayers > 0) continue;
         if (cup.tier === 1) {
           lv1Pool.push({ row: r, col: c });
         } else {
@@ -247,7 +310,6 @@ function advanceBossCorruption(
   const eruptedSludgeCoords: Coord[] = [];
   const spreadCoords: Coord[] = [];
 
-  // 1. 推進既有倒數（汙2 -> 汙1；汙1 -> 0 爆發鎖盤並擴散）
   for (let r = 0; r < board.rows; r++) {
     for (let c = 0; c < board.cols; c++) {
       const cup = nextGrid[r][c];
@@ -261,7 +323,6 @@ function advanceBossCorruption(
     }
   }
 
-  // 2. 剛歸 0 爆發的格位向正交鄰格擴散
   const dirs: readonly [number, number][] = [
     [-1, 0],
     [1, 0],
@@ -276,7 +337,7 @@ function advanceBossCorruption(
         const nc = erupted.col + dc;
         if (!inBounds(nr, nc, board.rows, board.cols)) continue;
         const neighbor = nextGrid[nr][nc];
-        if (neighbor && neighbor.corruptionCountdown === null) {
+        if (neighbor && neighbor.corruptionCountdown === null && neighbor.iceLayers === 0) {
           candidates.push({ row: nr, col: nc });
         }
       }
@@ -296,7 +357,6 @@ function advanceBossCorruption(
   let updatedBoard: BoardState = { rows: board.rows, cols: board.cols, grid: nextGrid };
   let newlyInjectedCoords: Coord[] = [];
 
-  // 3. 每隔 spawnIntervalTurns 回合投放新一波汙染
   if (cfg.spawnIntervalTurns > 0 && completedTurnNumber % cfg.spawnIntervalTurns === 0) {
     const injected = injectCorruptions(
       updatedBoard,
@@ -340,6 +400,7 @@ function buildStats(
     corruptionCounterCount: prev.corruptionCounterCount ?? 0,
     fallbackClearCount: prev.fallbackClearCount ?? 0,
     totalMergesUsed: prev.totalMergesUsed ?? 0,
+    assistantUsesCount: prev.assistantUsesCount ?? 0,
   };
 }
 
@@ -350,6 +411,7 @@ function evaluateOutcomeAndDeficit(
   targetScore: number,
   totalScore: number,
   orders: readonly OrderProgressState[],
+  bossShield: BossShieldState | null,
 ): { outcome: StageOutcome; deficit: DeficitSummary | null } {
   const unfinishedOrders = orders
     .filter((o) => o.completedCount < o.requiredCount)
@@ -360,11 +422,12 @@ function evaluateOutcomeAndDeficit(
     }));
 
   const scoreShortfall = Math.max(0, targetScore - totalScore);
-  if (scoreShortfall === 0 && unfinishedOrders.length === 0) {
+  const remainingBossShield = bossShield ? Math.max(0, bossShield.remainingShield) : 0;
+
+  if (scoreShortfall === 0 && unfinishedOrders.length === 0 && remainingBossShield === 0) {
     return { outcome: 'VICTORY', deficit: null };
   }
 
-  // 檢查 Boss 焦糊鎖盤強制敗北
   const corruptionCfg = STAGE_CONFIGS[stageId].corruption;
   let sludgeCount = 0;
   const totalCells = board.rows * board.cols;
@@ -390,6 +453,9 @@ function evaluateOutcomeAndDeficit(
     if (scoreShortfall > 0) {
       parts.push(`差 ${scoreShortfall} 分`);
     }
+    if (remainingBossShield > 0) {
+      parts.push(`尚餘 ${remainingBossShield} 層護盾未破`);
+    }
     for (const u of unfinishedOrders) {
       parts.push(`缺 ${u.remaining} 杯 ${u.label}`);
     }
@@ -398,6 +464,7 @@ function evaluateOutcomeAndDeficit(
       deficit: {
         scoreShortfall,
         unfinishedOrders,
+        remainingBossShield,
         lockedBySludge,
         headline: parts.join('／') || '未達過關目標',
       },
@@ -407,12 +474,66 @@ function evaluateOutcomeAndDeficit(
   return { outcome: 'PLAYING', deficit: null };
 }
 
+export function buildBlastContextFromState(
+  state: StageRunState,
+  scoring: ScoringFormulaConfig = SCORING_CONFIG,
+): BlastEvaluationContext {
+  const stage = STAGE_CONFIGS[state.stageId];
+  return {
+    equippedJokers: state.equippedJokers,
+    armedAssistantBuff: state.armedAssistantBuff,
+    activeDraftOptionId: state.activeDraftOptionId,
+    armedDraftBaseAdd: state.armedDraftBaseAdd,
+    disableNextFullSolidBonus: state.disableNextFullSolidBonus,
+    mergesThisTurn: state.mergesThisTurn,
+    turnsLeftBeforeDetonate: state.turnsLeft,
+    ripeOnlyForCounterBonus:
+      stage.modifiers.ripeOnlyForCounterBonus || scoring.ripeOnlyForCounterBonus,
+    bossShield: state.bossShield,
+    nextCupSeq: state.nextCupSeq,
+  };
+}
+
+function recomputePreviewIfSelected(
+  state: StageRunState,
+  scoring: ScoringFormulaConfig,
+): StageRunState {
+  if (!state.selectedCoord || state.outcome !== 'PLAYING') {
+    return { ...state, preview: null };
+  }
+  const cup = state.board.grid[state.selectedCoord.row]?.[state.selectedCoord.col] ?? null;
+  if (!cup || cup.iceLayers > 0) {
+    return { ...state, selectedCoord: null, preview: null };
+  }
+  const fallbackAllowed = isSoftlockFallbackAvailable(state.board, scoring);
+  if (cup.tier === 1 && !fallbackAllowed) {
+    return { ...state, selectedCoord: null, preview: null };
+  }
+  const evaluated = evaluateBlast(
+    state.board,
+    state.selectedCoord,
+    state.captainId,
+    state.orders,
+    cup.tier === 1,
+    scoring,
+    buildBlastContextFromState(state, scoring),
+  );
+  return {
+    ...state,
+    preview: evaluated ? evaluated.preview : null,
+  };
+}
+
 /**
- * 建立一局全新測試關卡（無教學彈窗、1 秒直達滿盤）。
+ * 建立一局全新關卡（無教學彈窗、1 秒直達滿盤）。
  */
 export function createStageRun(options: CreateStageRunOptions = {}): StageRunState {
   const stageId: StageId = options.stageId ?? 'stage_1_order';
   const captainId: CaptainId = options.captainId ?? 'bobo';
+  const assistantId: AssistantId = resolveValidAssistantId(captainId, options.assistantId);
+  const equippedJokers = normalizeEquippedJokers(
+    options.equippedJokers ?? DEFAULT_EQUIPPED_JOKERS,
+  );
   const stage = STAGE_CONFIGS[stageId];
   const boardSize: BoardSizePreset = options.boardSize ?? stage.defaultBoardSize;
   const flavorCount: FlavorCountPreset =
@@ -433,7 +554,12 @@ export function createStageRun(options: CreateStageRunOptions = {}): StageRunSta
   let board = created.board;
   let prng = created.prng;
 
-  // Boss 關開局即投放首批汙染（汙2），讓玩家第 1 回合就面臨「立刻清 vs 硬扛組連環」抉擇
+  if (stage.modifiers.initialIceCount > 0) {
+    const iced = injectInitialIce(board, prng, stage.modifiers.initialIceCount);
+    board = iced.board;
+    prng = iced.prng;
+  }
+
   if (stage.corruption.enabled && stage.corruption.spawnCount > 0) {
     const injected = injectCorruptions(
       board,
@@ -450,9 +576,22 @@ export function createStageRun(options: CreateStageRunOptions = {}): StageRunSta
     completedCount: 0,
   }));
 
+  const bossShield: BossShieldState | null =
+    stage.modifiers.bossShieldMax > 0
+      ? {
+          maxShield: stage.modifiers.bossShieldMax,
+          remainingShield: stage.modifiers.bossShieldMax,
+          breaksTriggered: 0,
+        }
+      : null;
+
   return {
     stageId,
     captainId,
+    assistantId,
+    assistantChargesLeft: 1,
+    armedAssistantBuff: null,
+    equippedJokers,
     boardSize,
     flavorCount,
     board,
@@ -463,6 +602,13 @@ export function createStageRun(options: CreateStageRunOptions = {}): StageRunSta
     maxTurns: stage.maxTurns,
     targetScore: stage.targetScore,
     orders,
+    bossShield,
+    mergesThisTurn: 0,
+    activeDraftOptionId: null,
+    armedDraftBaseAdd: 0,
+    disableNextFullSolidBonus: false,
+    pendingDraftChoices: null,
+    midStageDraftResolved: false,
     selectedCoord: null,
     preview: null,
     isSoftlockFallbackActive: isSoftlockFallbackAvailable(board, scoring),
@@ -470,12 +616,13 @@ export function createStageRun(options: CreateStageRunOptions = {}): StageRunSta
     outcome: 'PLAYING',
     deficit: null,
     lastResolution: null,
+    lastAssistantEvent: null,
     lastError: null,
   };
 }
 
 /**
- * 裸測專用 Debug 工具：將盤面清空至僅剩 3 顆互異口味的 Lv.1 杯（0 炸彈、0 合法合併），
+ * 裸測專用 Debug 工具：將盤面清空至僅剩 3/4 顆互異口味的 Lv.1 杯（0 炸彈、0 合法合併），
  * 立刻進入軟鎖保底狀態以便驗證「點選 Lv.1 單格清除 → 重力補滿全盤」。
  */
 export function debugForceLv1SoftlockBoard(
@@ -499,6 +646,7 @@ export function debugForceLv1SoftlockBoard(
       kind: activeKinds[i],
       tier: 1,
       corruptionCountdown: null,
+      iceLayers: 0,
     };
   }
 
@@ -508,6 +656,7 @@ export function debugForceLv1SoftlockBoard(
     board: nextBoard,
     nextCupSeq: seq,
     turnsLeft: Math.max(1, state.turnsLeft),
+    pendingDraftChoices: null,
     outcome: 'PLAYING',
     deficit: null,
     selectedCoord: null,
@@ -526,10 +675,28 @@ export function dispatchV2Action(
   scoring: ScoringFormulaConfig = SCORING_CONFIG,
 ): StageRunState {
   switch (action.type) {
+    case 'CONFIGURE_LOADOUT': {
+      const { loadout } = action;
+      const targetStage = STAGE_CONFIGS[loadout.stageId];
+      const validAssistant = resolveValidAssistantId(loadout.captainId, loadout.assistantId);
+      return createStageRun({
+        stageId: loadout.stageId,
+        captainId: loadout.captainId,
+        assistantId: validAssistant,
+        equippedJokers: normalizeEquippedJokers(loadout.equippedJokers),
+        boardSize: targetStage.defaultBoardSize,
+        flavorCount: targetStage.defaultFlavorCount,
+        seed: action.seed,
+        scoring,
+      });
+    }
+
     case 'RESTART_STAGE': {
       return createStageRun({
         stageId: state.stageId,
         captainId: state.captainId,
+        assistantId: state.assistantId,
+        equippedJokers: state.equippedJokers,
         boardSize: state.boardSize,
         flavorCount: state.flavorCount,
         seed: action.seed ?? state.prng.seed,
@@ -542,6 +709,8 @@ export function dispatchV2Action(
       return createStageRun({
         stageId: action.stageId,
         captainId: state.captainId,
+        assistantId: state.assistantId,
+        equippedJokers: state.equippedJokers,
         boardSize: targetStage.defaultBoardSize,
         flavorCount: targetStage.defaultFlavorCount,
         seed: action.seed,
@@ -553,6 +722,8 @@ export function dispatchV2Action(
       return createStageRun({
         stageId: state.stageId,
         captainId: state.captainId,
+        assistantId: state.assistantId,
+        equippedJokers: state.equippedJokers,
         boardSize: action.size,
         flavorCount: action.size === 6 ? 4 : 3,
         seed: action.seed ?? `${state.stageId}:${action.size}:${state.prng.calls + 1}`,
@@ -562,28 +733,14 @@ export function dispatchV2Action(
 
     case 'SWITCH_CAPTAIN': {
       if (action.captainId === state.captainId) return state;
-      let nextPreview = state.preview;
-      if (state.selectedCoord && state.outcome === 'PLAYING') {
-        const cup = state.board.grid[state.selectedCoord.row]?.[state.selectedCoord.col] ?? null;
-        if (cup) {
-          const isFallback = cup.tier === 1;
-          const evaluated = evaluateBlast(
-            state.board,
-            state.selectedCoord,
-            action.captainId,
-            state.orders,
-            isFallback,
-            scoring,
-          );
-          nextPreview = evaluated ? evaluated.preview : null;
-        }
-      }
-      return {
+      const nextAssistant = resolveValidAssistantId(action.captainId, state.assistantId);
+      const switched: StageRunState = {
         ...state,
         captainId: action.captainId,
-        preview: nextPreview,
+        assistantId: nextAssistant,
         lastError: null,
       };
+      return recomputePreviewIfSelected(switched, scoring);
     }
 
     case 'CLEAR_SELECTION': {
@@ -595,9 +752,104 @@ export function dispatchV2Action(
       };
     }
 
+    case 'PICK_DRAFT_OPTION': {
+      if (state.outcome !== 'PLAYING') {
+        return { ...state, lastError: '本局已結束，無法選擇中段增益' };
+      }
+      if (!state.pendingDraftChoices || state.pendingDraftChoices.length === 0) {
+        return { ...state, lastError: '目前無待選之中段 3 選 1' };
+      }
+      const validChoice = state.pendingDraftChoices.find((c) => c.id === action.optionId);
+      if (!validChoice) {
+        return { ...state, lastError: '所選項目不在本次 3 選 1 清單中' };
+      }
+
+      const stage = STAGE_CONFIGS[state.stageId];
+      const activeKinds = getActiveCupKinds(state.flavorCount);
+      const applied = applyMidStageDraftOption({
+        optionId: action.optionId,
+        board: state.board,
+        prng: state.prng,
+        nextCupSeq: state.nextCupSeq,
+        assistantChargesLeft: state.assistantChargesLeft,
+        armedDraftBaseAdd: state.armedDraftBaseAdd,
+        disableNextFullSolidBonus: state.disableNextFullSolidBonus,
+        flavorWeights: stage.flavorWeights,
+        activeKinds,
+      });
+
+      const nextState: StageRunState = {
+        ...state,
+        board: applied.board,
+        prng: applied.prng,
+        nextCupSeq: applied.nextCupSeq,
+        assistantChargesLeft: applied.assistantChargesLeft,
+        armedDraftBaseAdd: applied.armedDraftBaseAdd,
+        disableNextFullSolidBonus: applied.disableNextFullSolidBonus,
+        activeDraftOptionId: applied.persistentOptionId ?? state.activeDraftOptionId,
+        pendingDraftChoices: null,
+        midStageDraftResolved: true,
+        isSoftlockFallbackActive: isSoftlockFallbackAvailable(applied.board, scoring),
+        lastError: null,
+      };
+      return recomputePreviewIfSelected(nextState, scoring);
+    }
+
+    case 'USE_ASSISTANT_SKILL': {
+      if (state.outcome !== 'PLAYING') {
+        return { ...state, lastError: '本局已結束，請按 1 秒重開' };
+      }
+      if (state.pendingDraftChoices !== null) {
+        return { ...state, lastError: '請先完成中段 3 選 1，再發動副手主動技' };
+      }
+      if (state.assistantChargesLeft <= 0) {
+        return { ...state, lastError: '本關副手主動技已用畢' };
+      }
+      if (state.assistantId === state.captainId) {
+        return { ...state, lastError: '副手不可與隊長同人' };
+      }
+
+      const stage = STAGE_CONFIGS[state.stageId];
+      const activeKinds = getActiveCupKinds(state.flavorCount);
+      const exec = executeAssistantSkill({
+        assistantId: state.assistantId,
+        board: state.board,
+        prng: state.prng,
+        nextCupSeq: state.nextCupSeq,
+        armedAssistantBuff: state.armedAssistantBuff,
+        flavorWeights: stage.flavorWeights,
+        activeKinds,
+      });
+
+      if (!exec.ok) {
+        return { ...state, lastError: exec.reason };
+      }
+
+      const updated: StageRunState = {
+        ...state,
+        board: exec.board,
+        prng: exec.prng,
+        nextCupSeq: exec.nextCupSeq,
+        assistantChargesLeft: Math.max(0, state.assistantChargesLeft - 1),
+        armedAssistantBuff: exec.armedAssistantBuff,
+        isSoftlockFallbackActive: isSoftlockFallbackAvailable(exec.board, scoring),
+        stats: {
+          ...state.stats,
+          assistantUsesCount: state.stats.assistantUsesCount + 1,
+        },
+        lastAssistantEvent: exec.event,
+        lastError: null,
+      };
+
+      return recomputePreviewIfSelected(updated, scoring);
+    }
+
     case 'MERGE': {
       if (state.outcome !== 'PLAYING') {
         return { ...state, lastError: '本局已結束，請按 1 秒重開' };
+      }
+      if (state.pendingDraftChoices !== null) {
+        return { ...state, lastError: '請先完成中段 3 選 1，再進行合併' };
       }
       const check = validateMerge(state.board, action.from, action.to);
       if (!check.ok) {
@@ -614,8 +866,8 @@ export function dispatchV2Action(
         kind: targetCup.kind,
         tier: nextTier,
         corruptionCountdown: null,
+        iceLayers: 0,
       };
-      // 合併後來源格暫留空格不即時補料
       nextGrid[action.from.row][action.from.col] = null;
 
       const nextBoard: BoardState = {
@@ -628,7 +880,7 @@ export function dispatchV2Action(
         ...state,
         board: nextBoard,
         nextCupSeq: nextSeq,
-        // 合法合併後自動取消先前鎖定，避免誤炸
+        mergesThisTurn: state.mergesThisTurn + 1,
         selectedCoord: null,
         preview: null,
         isSoftlockFallbackActive: isSoftlockFallbackAvailable(nextBoard, scoring),
@@ -636,6 +888,7 @@ export function dispatchV2Action(
           ...state.stats,
           totalMergesUsed: state.stats.totalMergesUsed + 1,
         },
+        lastAssistantEvent: null,
         lastError: null,
       };
     }
@@ -654,6 +907,14 @@ export function dispatchV2Action(
           selectedCoord: null,
           preview: null,
           lastError: '空格無法引爆，請先拖曳合併出 Lv.2+ 炸彈杯',
+        };
+      }
+      if (cup.iceLayers > 0) {
+        return {
+          ...state,
+          selectedCoord: null,
+          preview: null,
+          lastError: '冰封杯不可直接引爆，請以相鄰炸彈波及破冰',
         };
       }
 
@@ -676,6 +937,7 @@ export function dispatchV2Action(
         state.orders,
         isFallback,
         scoring,
+        buildBlastContextFromState(state, scoring),
       );
       if (!evaluated) {
         return { ...state, lastError: '無法鎖定此格位' };
@@ -694,6 +956,9 @@ export function dispatchV2Action(
       if (state.outcome !== 'PLAYING') {
         return { ...state, lastError: '本局已結束，請按 1 秒重開' };
       }
+      if (state.pendingDraftChoices !== null) {
+        return { ...state, lastError: '請先完成中段 3 選 1，再進行出餐引爆' };
+      }
       if (!state.selectedCoord || !state.preview) {
         return {
           ...state,
@@ -702,12 +967,12 @@ export function dispatchV2Action(
       }
 
       const originCup = state.board.grid[state.selectedCoord.row][state.selectedCoord.col];
-      if (!originCup) {
+      if (!originCup || originCup.iceLayers > 0) {
         return {
           ...state,
           selectedCoord: null,
           preview: null,
-          lastError: '鎖定目標已不存在，請重新選擇',
+          lastError: '鎖定目標已不可引爆，請重新選擇',
         };
       }
 
@@ -719,6 +984,7 @@ export function dispatchV2Action(
         state.orders,
         isFallback,
         scoring,
+        buildBlastContextFromState(state, scoring),
       );
       if (!evaluated) {
         return { ...state, lastError: '目標無法引爆' };
@@ -727,7 +993,7 @@ export function dispatchV2Action(
       const { wave: blastWave } = evaluated;
       const stage = STAGE_CONFIGS[state.stageId];
 
-      // 1. 套用精準訂單進度（僅主動引爆推進，天降不罰不亂改）
+      // 1. 套用精準訂單與 Boss 雙核破盾進度
       const nextOrders: OrderProgressState[] = state.orders.map((order) => {
         const delta = blastWave.orderDeltas[order.id] ?? 0;
         if (delta <= 0) return order;
@@ -737,19 +1003,35 @@ export function dispatchV2Action(
         };
       });
 
-      // 2. 清除爆炸格位
-      const boardAfterBlast = applyBlastClearToBoard(state.board, blastWave);
+      const nextBossShield: BossShieldState | null = state.bossShield
+        ? {
+            maxShield: state.bossShield.maxShield,
+            remainingShield: Math.max(
+              0,
+              state.bossShield.remainingShield - blastWave.bossShieldDamage,
+            ),
+            breaksTriggered:
+              state.bossShield.breaksTriggered + (blastWave.bossShieldDamage > 0 ? 1 : 0),
+          }
+        : null;
 
-      // 3. 重力掉落補滿 ＋ Lv.1 3+ 天降連消迴圈（保底回合套用天降封頂，杜絕洗盤白嫖）
+      // 2. 清除爆炸格位＋裂冰降層＋米米保溫留底
+      const boardAfterBlast = applyBlastClearToBoard(state.board, blastWave);
+      const seqAfterBlast = blastWave.mimiResidualSpawn
+        ? state.nextCupSeq + 1
+        : state.nextCupSeq;
+
+      // 3. 重力掉落補滿（含第 4 關浮空炮台繞行）＋ Lv.1 3+ 天降連消迴圈
       const activeKinds = getActiveCupKinds(state.flavorCount);
       const dropAndCascade = resolveDropAndCascades(
         boardAfterBlast,
         state.prng,
-        state.nextCupSeq,
+        seqAfterBlast,
         stage.flavorWeights,
         activeKinds,
         scoring,
         isFallback ? scoring.fallbackCascadeScoreCap : null,
+        { floatingBombs: stage.modifiers.floatingBombs },
       );
 
       const nextTurnNumber = state.turnIndex + 1;
@@ -770,9 +1052,9 @@ export function dispatchV2Action(
           state.stats.corruptionCounterCount + blastWave.breakdown.corruptionCounterCells,
         fallbackClearCount: state.stats.fallbackClearCount + (isFallback ? 1 : 0),
         totalMergesUsed: state.stats.totalMergesUsed,
+        assistantUsesCount: state.stats.assistantUsesCount,
       });
 
-      // 先檢查是否已立即達標勝利（若已勝利不需再投放新一波 Boss 汙染）
       const preCorruptionOutcome = evaluateOutcomeAndDeficit(
         state.stageId,
         dropAndCascade.board,
@@ -780,6 +1062,7 @@ export function dispatchV2Action(
         state.targetScore,
         nextStats.totalScore,
         nextOrders,
+        nextBossShield,
       );
 
       let finalBoard = dropAndCascade.board;
@@ -806,9 +1089,23 @@ export function dispatchV2Action(
           state.targetScore,
           nextStats.totalScore,
           nextOrders,
+          nextBossShield,
         );
         finalOutcome = postCorruptionOutcome.outcome;
         finalDeficit = postCorruptionOutcome.deficit;
+      }
+
+      // 第 2～5 關第 2 回合末固定觸發中段三軸 3 選 1（若已過關／失敗則直接結算不彈出）
+      let pendingDraftChoices: readonly MidStageDraftChoice[] | null = null;
+      if (
+        finalOutcome === 'PLAYING' &&
+        stage.modifiers.enableMidStageDraft &&
+        !state.midStageDraftResolved &&
+        nextTurnNumber === 2
+      ) {
+        const drawn = drawMidStageDraftChoices(finalPrng);
+        pendingDraftChoices = drawn.choices;
+        finalPrng = drawn.nextPrng;
       }
 
       const rawPlaybackMs =
@@ -836,6 +1133,12 @@ export function dispatchV2Action(
         turnIndex: nextTurnNumber,
         turnsLeft: nextTurnsLeft,
         orders: nextOrders,
+        bossShield: nextBossShield,
+        armedAssistantBuff: null,
+        armedDraftBaseAdd: 0,
+        disableNextFullSolidBonus: false,
+        mergesThisTurn: 0,
+        pendingDraftChoices,
         selectedCoord: null,
         preview: null,
         isSoftlockFallbackActive: isSoftlockFallbackAvailable(finalBoard, scoring),
@@ -843,6 +1146,7 @@ export function dispatchV2Action(
         outcome: finalOutcome,
         deficit: finalDeficit,
         lastResolution: resolution,
+        lastAssistantEvent: null,
         lastError: null,
       };
     }

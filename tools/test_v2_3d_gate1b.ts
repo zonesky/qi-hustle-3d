@@ -55,17 +55,23 @@ interface DebugSnap {
   state: {
     stageId: string;
     captainId: string;
+    assistantId: string;
+    assistantChargesLeft: number;
+    equippedJokers: string[];
     boardSize: number;
     turnsLeft: number;
     outcome: string;
     isSoftlockFallbackActive: boolean;
     selectedCoord: { row: number; col: number } | null;
+    pendingDraftChoices: Array<{ id: string; axis: string }> | null;
+    bossShield: { maxShield: number; remainingShield: number } | null;
     preview: {
       isFallbackSingleClear: boolean;
       chainLinks: unknown[];
       breakdown: {
         totalBlastScore: number;
         corruptionCounterCells: number;
+        jokerTriggers: Array<{ jokerId: string; triggered: boolean }>;
       };
     } | null;
     stats: {
@@ -76,7 +82,15 @@ interface DebugSnap {
     board: {
       rows: number;
       cols: number;
-      grid: Array<Array<{ id: string; kind: string; tier: number; corruptionCountdown: number | null } | null>>;
+      grid: Array<
+        Array<{
+          id: string;
+          kind: string;
+          tier: number;
+          corruptionCountdown: number | null;
+          iceLayers: number;
+        } | null>
+      >;
     };
     lastResolution: {
       cascadeScoreDelta: number;
@@ -142,11 +156,17 @@ function findMergePair(snap: DebugSnap): { from: { row: number; col: number }; t
   for (let r1 = 0; r1 < rows; r1++) {
     for (let c1 = 0; c1 < cols; c1++) {
       const a = grid[r1][c1];
-      if (!a || a.corruptionCountdown !== null || a.tier >= 4) continue;
+      if (!a || a.corruptionCountdown !== null || a.iceLayers > 0 || a.tier >= 4) continue;
       for (let r2 = r1; r2 < rows; r2++) {
         for (let c2 = r2 === r1 ? c1 + 1 : 0; c2 < cols; c2++) {
           const b = grid[r2][c2];
-          if (b && b.corruptionCountdown === null && b.kind === a.kind && b.tier === a.tier) {
+          if (
+            b &&
+            b.corruptionCountdown === null &&
+            b.iceLayers === 0 &&
+            b.kind === a.kind &&
+            b.tier === a.tier
+          ) {
             return { from: { row: r1, col: c1 }, to: { row: r2, col: c2 } };
           }
         }
@@ -354,9 +374,9 @@ async function runDesktopSuite(page: Page, errors: string[]) {
   check(
     'desktop mid-animation cancel() clears playback cleanly with zero ghost cups',
     !afterCancel.isAnimating &&
-      afterCancel.state.turnsLeft === 5 &&
+      afterCancel.state.turnsLeft === stressReady.state.turnsLeft &&
       afterCancel.activeCupCount === countNonNullCups(afterCancel),
-    `cups=${afterCancel.activeCupCount}/${countNonNullCups(afterCancel)}`,
+    `turns=${afterCancel.state.turnsLeft}/${stressReady.state.turnsLeft}, cups=${afterCancel.activeCupCount}/${countNonNullCups(afterCancel)}`,
   );
 
   // 5b. 完整跑完極端 6×6 多核連環＋天降＋汙染壓測，斷言 <= 3500ms
@@ -417,24 +437,132 @@ async function runDesktopSuite(page: Page, errors: string[]) {
     `cascadeDelta=${afterSoft.state.lastResolution?.cascadeScoreDelta}, ms=${afterSoft.lastPlaybackMs}`,
   );
 
-  // 7. 連續切換隊長／關卡／重開 10 次穩定性檢查
+  // 7. Phase 2B-1：單層備戰抽屜（先回到乾淨盤面，再驗證全解鎖開關＋雙條件獨乘提醒＋關2碎冰＋阿宏隊長＋副手技＋第2回合末3選1收合）
+  await page.evaluate(() => {
+    (window as unknown as { __V2_3D_DEBUG__: { restart: (seed?: string) => void } }).__V2_3D_DEBUG__.restart('p2b1-loadout-prep');
+  });
+  await page.waitForTimeout(180);
+  await page.click('[data-v2-action="open-loadout"]');
+  await page.waitForSelector('[data-testid="v2-loadout-drawer"]');
+  await page.click('[data-v2-action="toggle-dev-unlock"]');
+  await page.waitForTimeout(150);
+
+  // 驗證同時選取兩枚條件獨乘法寶（霓虹招財符 + 旦旦無限黑卡）出現清楚提醒
+  await page.click('[data-v2-joker-option="joker_bobo_smile"]');
+  await page.click('[data-v2-joker-option="joker_neon_talisman"]');
+  await page.waitForTimeout(120);
+  const hasDualWarn = (await page.locator('[data-v2-warning="dual-conditional-mult"]').count()) === 1;
+  check('desktop loadout drawer warns on dual conditional-mult jokers', hasDualWarn);
+
+  // 還原 1 加分 + 1 倍率 + 1 獨乘並選取第 2 關（碎冰）＋阿宏隊長＋米米副手開戰
+  await page.click('[data-v2-joker-option="joker_dandan_blackcard"]');
+  await page.click('[data-v2-joker-option="joker_bobo_smile"]');
+  await page.click('[data-v2-stage-option="stage_2_ice"]');
+  await page.click('[data-v2-captain-option="ahong"]');
+  await page.click('[data-v2-assistant-option="mimi"]');
+  await page.click('[data-v2-action="start-loadout"]');
+  await page.waitForTimeout(350);
+
+  const s2Snap = await getSnap(page);
+  const iceCount = s2Snap.state.board.grid
+    .flat()
+    .filter((c) => c !== null && c.iceLayers === 2).length;
+  check(
+    'desktop loadout launches stage_2_ice with ahong + mimi + 4 iced cups + 3 jokers',
+    s2Snap.state.stageId === 'stage_2_ice' &&
+      s2Snap.state.captainId === 'ahong' &&
+      s2Snap.state.assistantId === 'mimi' &&
+      s2Snap.state.equippedJokers.length === 3 &&
+      iceCount === 4,
+    `stage=${s2Snap.state.stageId}, cap=${s2Snap.state.captainId}, ice=${iceCount}, jokers=${s2Snap.state.equippedJokers.length}`,
+  );
+  await page.screenshot({ path: 'qa_output/v2_p2b1_desktop_stage2_ice_ahong.png' });
+
+  // 驗證副手主動技不扣回合且立即耗用次數
+  await page.click('[data-v2-action="use-assistant"]');
+  await page.waitForTimeout(200);
+  const afterAsst = await getSnap(page);
+  check(
+    'desktop assistant active skill fires without consuming turn',
+    afterAsst.state.assistantChargesLeft === 0 && afterAsst.state.turnsLeft === 5,
+    `charges=${afterAsst.state.assistantChargesLeft}, turns=${afterAsst.state.turnsLeft}`,
+  );
+
+  // 驗證第 2 關連打 2 回合觸發中段三軸 3 選 1（含收合看盤面零遮擋＋展開選擇）
+  for (let turn = 0; turn < 2; turn++) {
+    const snapBefore = await getSnap(page);
+    if (snapBefore.state.outcome !== 'PLAYING') break;
+    const p = findMergePair(snapBefore);
+    if (p) {
+      const ca = await getCellCenter(page, p.from.row, p.from.col);
+      const cb = await getCellCenter(page, p.to.row, p.to.col);
+      await page.mouse.move(ca.x, ca.y);
+      await page.mouse.down();
+      await page.mouse.move(cb.x, cb.y, { steps: 6 });
+      await page.mouse.up();
+      await page.waitForTimeout(180);
+      await page.mouse.click(cb.x, cb.y);
+      await page.waitForTimeout(160);
+      await page.click('[data-v2-action="detonate"]');
+      await page.waitForFunction(
+        () => !(window as unknown as { __V2_3D_DEBUG__: { getSnapshot: () => DebugSnap } }).__V2_3D_DEBUG__.getSnapshot().isAnimating,
+        { timeout: 6000 },
+      );
+      await page.waitForTimeout(180);
+    }
+  }
+  const afterTurn2 = await getSnap(page);
+  if (afterTurn2.state.outcome === 'PLAYING') {
+    check(
+      'desktop turn 2 end triggers 3-axis heterogeneous mid-stage draft',
+      (afterTurn2.state.pendingDraftChoices?.length ?? 0) === 3 &&
+        new Set(afterTurn2.state.pendingDraftChoices?.map((c) => c.axis)).size === 3,
+    );
+    await page.click('[data-v2-action="draft-collapse"]');
+    await page.waitForTimeout(180);
+    await verifyLayoutGeometry(page, 'desktop-draft-collapsed', 'desktop', 1280, 720);
+    await page.click('[data-v2-action="draft-expand"]');
+    await page.waitForTimeout(150);
+    const firstOptId = afterTurn2.state.pendingDraftChoices![0].id;
+    await page.click(`[data-v2-draft-option="${firstOptId}"]`);
+    await page.waitForTimeout(180);
+    const afterPick = await getSnap(page);
+    check(
+      'desktop mid-stage draft pick resolves cleanly',
+      afterPick.state.pendingDraftChoices === null,
+    );
+  }
+
+  // 8. 連續切換 5 隊長／5 關卡／重開 10 次穩定性檢查
   for (let i = 0; i < 10; i++) {
     await page.evaluate((idx) => {
       const dbg = (
         window as unknown as {
           __V2_3D_DEBUG__: {
-            switchCaptain: (c: 'bobo' | 'danny') => void;
-            switchStage: (s: 'stage_1_order' | 'stage_2_boss_corruption', seed?: string) => void;
+            switchCaptain: (c: 'bobo' | 'danny' | 'ahong' | 'dandan' | 'mimi') => void;
+            switchStage: (
+              s:
+                | 'stage_1_order'
+                | 'stage_2_ice'
+                | 'stage_3_grand_order'
+                | 'stage_4_floating_turret'
+                | 'stage_5_boss_landlady',
+              seed?: string,
+            ) => void;
             restart: (seed?: string) => void;
           };
         }
       ).__V2_3D_DEBUG__;
-      if (idx % 3 === 0) dbg.switchCaptain(idx % 2 === 0 ? 'danny' : 'bobo');
-      else if (idx % 3 === 1)
-        dbg.switchStage(
-          idx % 2 === 0 ? 'stage_2_boss_corruption' : 'stage_1_order',
-          `cycle-${idx}`,
-        );
+      const caps = ['bobo', 'danny', 'ahong', 'dandan', 'mimi'] as const;
+      const stages = [
+        'stage_1_order',
+        'stage_2_ice',
+        'stage_3_grand_order',
+        'stage_4_floating_turret',
+        'stage_5_boss_landlady',
+      ] as const;
+      if (idx % 3 === 0) dbg.switchCaptain(caps[idx % caps.length]);
+      else if (idx % 3 === 1) dbg.switchStage(stages[idx % stages.length], `cycle-${idx}`);
       else dbg.restart(`cycle-r-${idx}`);
     }, i);
     await page.waitForTimeout(60);
@@ -442,9 +570,17 @@ async function runDesktopSuite(page: Page, errors: string[]) {
   await page.waitForTimeout(250);
   const afterCycles = await getSnap(page);
   check(
-    'desktop 10x restart/switch stability & cup count sync',
+    'desktop 10x restart/switch stability (5 captains & 5 stages) & cup count sync',
     afterCycles.activeCupCount === countNonNullCups(afterCycles),
     `cups=${afterCycles.activeCupCount}, geos=${afterCycles.rendererStats?.geometries}`,
+  );
+
+  const savedProgressRaw = await page.evaluate(() =>
+    window.localStorage.getItem('qi_hustle_v2_progress_v1'),
+  );
+  check(
+    'desktop localStorage persists qi_hustle_v2_progress_v1 cleanly',
+    Boolean(savedProgressRaw && savedProgressRaw.includes('"schemaVersion":1')),
   );
   check('desktop zero console/page errors', errors.length === 0, errors.slice(0, 5).join(' | '));
 }
@@ -563,15 +699,13 @@ async function runMainlineRouteCompatChecks(page: Page, errors: string[]) {
     const hasLegacyModal = Boolean(
       document.querySelector('[data-legacy-modal], .craft-hinoki-modal')
     );
-    const hasCaptainBtns =
-      document.body.innerText.includes('波波') && document.body.innerText.includes('丹尼');
-    const hasStageBtns =
-      document.body.innerText.includes('關 1') || document.body.innerText.includes('常規訂單');
+    const hasLoadoutBtn = Boolean(document.querySelector('[data-v2-action="open-loadout"]'));
+    const hasAssistantBtn = Boolean(document.querySelector('[data-v2-action="use-assistant"]'));
     return {
       canvasCount: document.querySelectorAll('canvas').length,
       hasLegacyModal,
-      hasCaptainBtns,
-      hasStageBtns,
+      hasLoadoutBtn,
+      hasAssistantBtn,
     };
   });
   check(
@@ -580,9 +714,9 @@ async function runMainlineRouteCompatChecks(page: Page, errors: string[]) {
     `canvas=${rootCheck.canvasCount} legacyModal=${rootCheck.hasLegacyModal} err=${errors.join(' | ')}`,
   );
   check(
-    'default / keeps captain (波波/丹尼) & stage toggle controls',
-    rootCheck.hasCaptainBtns && rootCheck.hasStageBtns,
-    `captain=${rootCheck.hasCaptainBtns} stage=${rootCheck.hasStageBtns}`,
+    'default / exposes single-layer loadout drawer & assistant skill controls',
+    rootCheck.hasLoadoutBtn && rootCheck.hasAssistantBtn,
+    `loadout=${rootCheck.hasLoadoutBtn} assistant=${rootCheck.hasAssistantBtn}`,
   );
 
   // 2. `?mode=v2` compatibility alias loads the same V2 3D mainline cleanly

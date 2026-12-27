@@ -1,6 +1,6 @@
 /**
  * src/engine-v2/footprints.ts
- * 隊長引爆形狀計算（純無頭、依盤面尺寸動態裁切）。
+ * 5 位隊長引爆形狀計算（純無頭、幾何零重疊、依盤面尺寸動態裁切）。
  */
 
 import type { CaptainId, Coord, CupTier } from './types';
@@ -14,16 +14,28 @@ export function inBounds(row: number, col: number, rows: number, cols: number): 
 }
 
 /**
- * 計算指定隊長與階級在 origin 起爆時的覆蓋格位（已裁切至盤面範圍並去重）。
+ * 計算指定隊長與階級在 origin 起爆時的覆蓋格位（已裁切至盤面範圍並去重）：
  * - Lv.1（軟鎖保底單格清除）：僅自身 1 格
  * - 波波（bobo，橫排貫穿）：
  *   - Lv.2：橫排 3 格（左、中、右）
- *   - Lv.3：整條橫排（5×5 為 5 格、6×6 為 6 格）
- *   - Lv.4：整條橫排 ＋ 中心同欄往上 1 格與往下 1 格（5×5 共 7 格、6×6 共 8 格）
+ *   - Lv.3：整條橫排
+ *   - Lv.4：整條橫排 ＋ 中心上下各 1 格
  * - 丹尼（danny，九宮格毒爆）：
- *   - Lv.2：十字菱形 5 格（|dr|+|dc| <= 1）
- *   - Lv.3：標準九宮格 9 格（|dr| <= 1 && |dc| <= 1）
- *   - Lv.4：擴散毒爆 13 格（|dr|+|dc| <= 2）
+ *   - Lv.2：十字 5 格（|dr|+|dc| <= 1）
+ *   - Lv.3：標準九宮格 9 格（|dr|<=1 && |dc|<=1）
+ *   - Lv.4：擴散菱形 13 格（|dr|+|dc| <= 2）
+ * - 阿宏（ahong，直欄貫穿，與波波 90° 鏡像）：
+ *   - Lv.2：直欄 3 格（上、中、下）
+ *   - Lv.3：整條直欄
+ *   - Lv.4：整條直欄 ＋ 中心左右各 1 格
+ * - 旦旦（dandan，雙對角線斜向 X）：
+ *   - Lv.2：小 X 5 格（中心＋4 斜角）
+ *   - Lv.3：全盤雙對角線 X（|dr| === |dc|）
+ *   - Lv.4：全盤雙對角線 X ＋ 4 正交護劍
+ * - 米米（mimi，緊湊 2×2 → 長十字 → 星芒）：
+ *   - Lv.2：緊湊 2×2（4 格，靠右／靠下自動內縮恆維持 4 格）
+ *   - Lv.3：長十字 9 格（中心＋上下左右各延伸 2 格）
+ *   - Lv.4：星芒 13 格（長十字 9 格＋4 斜角）
  */
 export function getBlastFootprint(
   captainId: CaptainId,
@@ -55,14 +67,84 @@ export function getBlastFootprint(
       pushIfValid(origin.row, origin.col + 1);
       return result;
     }
-    // Lv.3 與 Lv.4 皆包含整條橫排
     for (let c = 0; c < cols; c++) {
       pushIfValid(origin.row, c);
     }
     if (tier === 4) {
-      // Lv.4 追加：中心同欄往上 1 格與往下 1 格
       pushIfValid(origin.row - 1, origin.col);
       pushIfValid(origin.row + 1, origin.col);
+    }
+    return result;
+  }
+
+  if (captainId === 'ahong') {
+    if (tier === 2) {
+      pushIfValid(origin.row - 1, origin.col);
+      pushIfValid(origin.row, origin.col);
+      pushIfValid(origin.row + 1, origin.col);
+      return result;
+    }
+    for (let r = 0; r < rows; r++) {
+      pushIfValid(r, origin.col);
+    }
+    if (tier === 4) {
+      pushIfValid(origin.row, origin.col - 1);
+      pushIfValid(origin.row, origin.col + 1);
+    }
+    return result;
+  }
+
+  if (captainId === 'dandan') {
+    if (tier === 2) {
+      pushIfValid(origin.row, origin.col);
+      pushIfValid(origin.row - 1, origin.col - 1);
+      pushIfValid(origin.row - 1, origin.col + 1);
+      pushIfValid(origin.row + 1, origin.col - 1);
+      pushIfValid(origin.row + 1, origin.col + 1);
+      return result;
+    }
+    const maxSpan = Math.max(rows, cols);
+    pushIfValid(origin.row, origin.col);
+    for (let d = 1; d < maxSpan; d++) {
+      pushIfValid(origin.row - d, origin.col - d);
+      pushIfValid(origin.row - d, origin.col + d);
+      pushIfValid(origin.row + d, origin.col - d);
+      pushIfValid(origin.row + d, origin.col + d);
+    }
+    if (tier === 4) {
+      pushIfValid(origin.row - 1, origin.col);
+      pushIfValid(origin.row + 1, origin.col);
+      pushIfValid(origin.row, origin.col - 1);
+      pushIfValid(origin.row, origin.col + 1);
+    }
+    return result;
+  }
+
+  if (captainId === 'mimi') {
+    if (tier === 2) {
+      // 緊湊 2×2：靠右或靠下邊界時向內縮，確保恆為 4 格
+      const topRow = origin.row + 1 < rows ? origin.row : Math.max(0, origin.row - 1);
+      const leftCol = origin.col + 1 < cols ? origin.col : Math.max(0, origin.col - 1);
+      pushIfValid(topRow, leftCol);
+      pushIfValid(topRow, leftCol + 1);
+      pushIfValid(topRow + 1, leftCol);
+      pushIfValid(topRow + 1, leftCol + 1);
+      return result;
+    }
+    // Lv.3 長十字 9 格（中心＋上下左右各 2 格）
+    pushIfValid(origin.row, origin.col);
+    for (let d = 1; d <= 2; d++) {
+      pushIfValid(origin.row - d, origin.col);
+      pushIfValid(origin.row + d, origin.col);
+      pushIfValid(origin.row, origin.col - d);
+      pushIfValid(origin.row, origin.col + d);
+    }
+    if (tier === 4) {
+      // Lv.4 星芒 13 格（追加 4 斜角）
+      pushIfValid(origin.row - 1, origin.col - 1);
+      pushIfValid(origin.row - 1, origin.col + 1);
+      pushIfValid(origin.row + 1, origin.col - 1);
+      pushIfValid(origin.row + 1, origin.col + 1);
     }
     return result;
   }
